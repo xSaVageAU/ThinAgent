@@ -165,31 +165,109 @@ func buildMessages(sess session, sysPrompt string) []map[string]any {
 		{"role": "system", "content": sysPrompt},
 	}
 	for _, m := range sess.Messages {
-		if m.Role != "user" && m.Role != "assistant" {
-			continue
-		}
-		text := m.Text
-		if text == "" && len(m.Parts) > 0 {
-			var sb strings.Builder
-			for _, p := range m.Parts {
-				if p.Type == "text" && p.Text != "" {
-					if sb.Len() > 0 {
-						sb.WriteByte('\n')
-					}
-					sb.WriteString(p.Text)
-				}
+		if m.Role == "user" {
+			text := m.Text
+			if text == "" {
+				text = joinTextParts(m.Parts)
 			}
-			text = sb.String()
-		}
-		if strings.TrimSpace(text) == "" {
+			if strings.TrimSpace(text) != "" {
+				out = append(out, map[string]any{"role": "user", "content": text})
+			}
 			continue
 		}
-		out = append(out, map[string]any{
-			"role":    m.Role,
-			"content": text,
-		})
+		if m.Role != "assistant" {
+			continue
+		}
+		if len(m.Parts) == 0 {
+			if strings.TrimSpace(m.Text) != "" {
+				out = append(out, map[string]any{"role": "assistant", "content": m.Text})
+			}
+			continue
+		}
+
+		// Reconstruct interleaved assistant text + tool_call / tool result turns
+		// so the model retains full visibility of prior tool calls across turns.
+		var (
+			curText    strings.Builder
+			curCalls   []map[string]any
+			curResults []map[string]any
+		)
+		flush := func() {
+			if curText.Len() == 0 && len(curCalls) == 0 {
+				return
+			}
+			msg := map[string]any{"role": "assistant", "content": curText.String()}
+			if len(curCalls) > 0 {
+				msg["tool_calls"] = curCalls
+			}
+			out = append(out, msg)
+			out = append(out, curResults...)
+			curText.Reset()
+			curCalls = nil
+			curResults = nil
+		}
+
+		for _, p := range m.Parts {
+			switch p.Type {
+			case "text":
+				if p.Text == "" {
+					continue
+				}
+				if len(curCalls) > 0 {
+					flush()
+				}
+				if curText.Len() > 0 {
+					curText.WriteByte('\n')
+				}
+				curText.WriteString(p.Text)
+			case "tool_call":
+				name, _ := p.Data["name"].(string)
+				if name == "" {
+					continue
+				}
+				callID, _ := p.Data["callId"].(string)
+				if callID == "" {
+					callID = p.ID
+				}
+				args, _ := p.Data["arguments"].(string)
+				if strings.TrimSpace(args) == "" {
+					args = "{}"
+				}
+				output, _ := p.Data["output"].(string)
+				if len(output) > 12*1024 {
+					output = output[:12*1024] + "\n... [truncated in history]"
+				}
+				curCalls = append(curCalls, map[string]any{
+					"id":   callID,
+					"type": "function",
+					"function": map[string]any{
+						"name":      name,
+						"arguments": args,
+					},
+				})
+				curResults = append(curResults, map[string]any{
+					"role":         "tool",
+					"tool_call_id": callID,
+					"content":      output,
+				})
+			}
+		}
+		flush()
 	}
 	return out
+}
+
+func joinTextParts(parts []part) string {
+	var sb strings.Builder
+	for _, p := range parts {
+		if p.Type == "text" && p.Text != "" {
+			if sb.Len() > 0 {
+				sb.WriteByte('\n')
+			}
+			sb.WriteString(p.Text)
+		}
+	}
+	return sb.String()
 }
 
 func addNum(dst map[string]any, src map[string]any, key string) {

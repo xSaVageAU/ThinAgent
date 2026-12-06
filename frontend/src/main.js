@@ -383,7 +383,11 @@ function handleChatEvent(rawEv) {
                     entry.parts.set(ev.partId, pn);
                     entry.bubble.append(pn);
                 }
-                pn.append(document.createTextNode(ev.delta ?? ""));
+                if (typeof pn._update === "function") {
+                    pn._update(p, msg);
+                } else {
+                    pn.append(document.createTextNode(ev.delta ?? ""));
+                }
             }
         } else if (ev.type === "part.updated" && ev.part) {
             const idx = msg.parts?.findIndex((x) => x.id === ev.part.id) ?? -1;

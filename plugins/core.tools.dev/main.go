@@ -64,6 +64,12 @@ func toolDefs() []map[string]any {
 			},
 		}
 	}
+	shellDesc := "Run a shell command in the active project directory and return stdout/stderr + exit code."
+	if runtime.GOOS == "windows" {
+		shellDesc += " Shell is Windows PowerShell 5.1 (not bash): do not use '&&' or '||' (use ';' and check $LASTEXITCODE or $?), and use PowerShell cmdlets instead of POSIX flags."
+	} else {
+		shellDesc += " Shell is POSIX sh (" + runtime.GOOS + ")."
+	}
 	return []map[string]any{
 		fn("read_file", "Read a text file with line numbers. Relative paths resolve against the active project folder.",
 			map[string]any{
@@ -87,7 +93,7 @@ func toolDefs() []map[string]any {
 				"path":      map[string]any{"type": "string", "description": "Directory path (default: project root)"},
 				"max_depth": map[string]any{"type": "integer", "description": "Maximum depth (default: 2, max: 4)"},
 			}, []string{}),
-		fn("run_shell", "Run a shell command in the active project directory and return stdout/stderr + exit code.",
+		fn("run_shell", shellDesc,
 			map[string]any{
 				"command": map[string]any{"type": "string", "description": "Command to execute"},
 				"cwd":     map[string]any{"type": "string", "description": "Optional working directory"},
