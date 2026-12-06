@@ -237,7 +237,18 @@ func signature(dir string) string {
 	}
 	add(filepath.Join(dir, "plugin.json"))
 	if m, err := loadManifest(dir); err == nil && m.Backend != nil {
-		add(backendPath(dir, m.Backend))
+		if p, isRel := resolveBackend(dir, m.Backend); isRel {
+			add(p)
+		}
+		// Watch relative script args (e.g. ["main.py"] or ["index.js"]) for hot reload.
+		for _, arg := range m.Backend.Args {
+			if !strings.HasPrefix(arg, "-") && !filepath.IsAbs(arg) {
+				cand := filepath.Join(dir, filepath.FromSlash(arg))
+				if fi, serr := os.Stat(cand); serr == nil && !fi.IsDir() {
+					add(cand)
+				}
+			}
+		}
 	}
 	_ = filepath.WalkDir(filepath.Join(dir, "ui"), func(p string, d os.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
@@ -248,12 +259,19 @@ func signature(dir string) string {
 	return sb.String()
 }
 
-func backendPath(dir string, b *Backend) string {
+// resolveBackend resolves Backend.Command. Bare names without a path separator
+// (e.g. "node", "python") are looked up on PATH; relative paths resolve inside dir.
+func resolveBackend(dir string, b *Backend) (exe string, isRel bool) {
+	if !strings.ContainsAny(b.Command, `/\`) {
+		if found, err := exec.LookPath(b.Command); err == nil {
+			return found, false
+		}
+	}
 	p := filepath.Join(dir, filepath.FromSlash(b.Command))
 	if runtime.GOOS == "windows" && filepath.Ext(p) == "" {
 		p += ".exe"
 	}
-	return p
+	return p, true
 }
 
 // startLocked must be called with h.mu held.
@@ -273,9 +291,11 @@ func (h *Host) startLocked(p *Plugin) {
 }
 
 func (h *Host) spawn(p *Plugin) error {
-	exe := backendPath(p.Dir, p.Manifest.Backend)
-	if _, err := os.Stat(exe); err != nil {
-		return fmt.Errorf("backend not built: %s", filepath.Base(exe))
+	exe, isRel := resolveBackend(p.Dir, p.Manifest.Backend)
+	if isRel {
+		if _, err := os.Stat(exe); err != nil {
+			return fmt.Errorf("backend not built: %s", filepath.Base(exe))
+		}
 	}
 	dataDir := filepath.Join(h.dataRoot, p.Manifest.ID)
 	_ = os.MkdirAll(dataDir, 0o755)
@@ -509,6 +529,41 @@ func (h *Host) handleHostCall(ctx context.Context, pluginID, method string, para
 			return nil, err
 		}
 		return map[string]any{"handled": handled, "pluginId": pid, "result": res}, nil
+	case "plugins.status":
+		userDir := ""
+		if len(h.dirs) > 0 {
+			userDir = h.dirs[len(h.dirs)-1]
+		}
+		h.mu.Lock()
+		items := make([]map[string]any, 0, len(h.plugins))
+		for _, p := range h.plugins {
+			items = append(items, map[string]any{
+				"id":      p.Manifest.ID,
+				"name":    p.Manifest.Name,
+				"dir":     p.Dir,
+				"state":   p.State,
+				"error":   p.Err,
+				"enabled": p.Enabled,
+				"rev":     p.Rev,
+			})
+		}
+		h.mu.Unlock()
+		sort.Slice(items, func(i, j int) bool {
+			return fmt.Sprint(items[i]["id"]) < fmt.Sprint(items[j]["id"])
+		})
+		return map[string]any{
+			"userPluginsDir": userDir,
+			"plugins":        items,
+		}, nil
+	case "plugins.reload":
+		var a struct{ ID string }
+		_ = json.Unmarshal(params, &a)
+		if a.ID != "" {
+			go h.Reload(a.ID)
+		} else {
+			go h.scan()
+		}
+		return map[string]any{"ok": true}, nil
 	case "log":
 		var a struct{ Message string }
 		_ = json.Unmarshal(params, &a)

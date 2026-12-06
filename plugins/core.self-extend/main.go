@@ -1,0 +1,403 @@
+// Core plugin: Self-Extension Helper — queryable Hearth plugin guide, live plugin status,
+// and safe file operations scoped strictly to Hearth's user plugins directory.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/hearth-project/hearth/pkg/rpc"
+	"github.com/hearth-project/hearth/pkg/sdk"
+)
+
+var idRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+
+func main() {
+	log.SetFlags(0)
+	if err := sdk.ServeContext(handle); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func handle(ctx context.Context, host *sdk.Host, method string, params json.RawMessage) (any, error) {
+	switch method {
+	case "hook.run":
+		var req struct {
+			Hook    string         `json:"hook"`
+			Payload map[string]any `json:"payload"`
+		}
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, err
+		}
+		if req.Hook == "agent.beforeTurn" {
+			isFirst, _ := req.Payload["isFirstTurn"].(bool)
+			if isFirst {
+				sp, _ := req.Payload["systemPrompt"].(string)
+				note := "\n\nYou can extend Hearth itself by creating or editing plugins (UI widgets, themes, tools, slash commands, Inspector sections, Settings pages). Call `hearth_plugin_guide` before creating or modifying a Hearth plugin."
+				return map[string]any{"payload": map[string]any{"systemPrompt": sp + note}}, nil
+			}
+		}
+		return map[string]any{}, nil
+
+	case "tools.list":
+		return map[string]any{"tools": toolDefs()}, nil
+
+	case "tools.call":
+		var req struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, &rpc.Error{Code: -32602, Message: err.Error()}
+		}
+		out, isErr := executeTool(ctx, host, req.Name, req.Arguments)
+		return map[string]any{"output": out, "isError": isErr}, nil
+
+	default:
+		return nil, &rpc.Error{Code: -32601, Message: "unknown method: " + method}
+	}
+}
+
+func toolDefs() []map[string]any {
+	fn := func(name, desc string, props map[string]any, req []string) map[string]any {
+		return map[string]any{
+			"type": "function",
+			"function": map[string]any{
+				"name":        name,
+				"description": desc,
+				"parameters": map[string]any{
+					"type":       "object",
+					"properties": props,
+					"required":   req,
+				},
+			},
+		}
+	}
+	return []map[string]any{
+		fn("hearth_plugin_guide", "Read Hearth's plugin authoring reference (manifest schema, UI slots/API, CSS theme tokens, stdio JSON-RPC backend protocol, and examples).",
+			map[string]any{
+				"topic": map[string]any{
+					"type":        "string",
+					"enum":        []string{"overview", "manifest", "ui-api", "backend-rpc", "themes", "examples"},
+					"description": "Guide section to read (default: overview)",
+				},
+			}, []string{}),
+		fn("hearth_plugins_status", "Inspect all discovered Hearth plugins (id, dir, state: running/disabled/failed, error message) and the userPluginsDir path.",
+			map[string]any{}, []string{}),
+		fn("hearth_plugin_file", "Create, read, list, delete, or reload files inside Hearth's user plugins directory (%AppData%/Hearth/plugins/<pluginId>/). Changes hot-reload automatically.",
+			map[string]any{
+				"action":   map[string]any{"type": "string", "enum": []string{"list", "read", "write", "delete", "reload"}, "description": "Operation to perform"},
+				"pluginId": map[string]any{"type": "string", "description": "Plugin ID folder name (lowercase alphanumeric + . _ -, e.g. user.pomodoro)"},
+				"path":     map[string]any{"type": "string", "description": "Relative file path inside the plugin folder (e.g. plugin.json, ui/index.js, main.py)"},
+				"content":  map[string]any{"type": "string", "description": "File content (for action=write)"},
+			}, []string{"action", "pluginId"}),
+	}
+}
+
+func getUserPluginsDir(ctx context.Context, host *sdk.Host) (string, error) {
+	var res struct {
+		UserPluginsDir string `json:"userPluginsDir"`
+	}
+	if err := host.CallContext(ctx, "plugins.status", nil, &res); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(res.UserPluginsDir) == "" {
+		return "", errors.New("userPluginsDir unavailable")
+	}
+	return res.UserPluginsDir, nil
+}
+
+func resolvePluginFile(userDir, pluginID, relPath string) (string, error) {
+	if !idRe.MatchString(pluginID) {
+		return "", fmt.Errorf("invalid pluginId %q (must match ^[a-z0-9][a-z0-9._-]*$)", pluginID)
+	}
+	pluginRoot := filepath.Join(userDir, pluginID)
+	if strings.TrimSpace(relPath) == "" {
+		return pluginRoot, nil
+	}
+	if filepath.IsAbs(relPath) {
+		return "", errors.New("path must be relative to the plugin folder")
+	}
+	full := filepath.Clean(filepath.Join(pluginRoot, filepath.FromSlash(relPath)))
+	rel, err := filepath.Rel(pluginRoot, full)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return "", fmt.Errorf("path %q escapes plugin folder", relPath)
+	}
+	return full, nil
+}
+
+func executeTool(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawMessage) (string, bool) {
+	var argStr string
+	if json.Unmarshal(rawArgs, &argStr) == nil && strings.TrimSpace(argStr) != "" {
+		rawArgs = json.RawMessage(argStr)
+	}
+	if len(bytes.TrimSpace(rawArgs)) == 0 {
+		rawArgs = json.RawMessage("{}")
+	}
+
+	switch name {
+	case "hearth_plugin_guide":
+		var a struct {
+			Topic string `json:"topic"`
+		}
+		_ = json.Unmarshal(rawArgs, &a)
+		return guideFor(a.Topic), false
+
+	case "hearth_plugins_status":
+		var res struct {
+			UserPluginsDir string `json:"userPluginsDir"`
+			Plugins        []struct {
+				ID      string `json:"id"`
+				Name    string `json:"name"`
+				Dir     string `json:"dir"`
+				State   string `json:"state"`
+				Error   string `json:"error"`
+				Enabled bool   `json:"enabled"`
+				Rev     int    `json:"rev"`
+			} `json:"plugins"`
+		}
+		if err := host.CallContext(ctx, "plugins.status", nil, &res); err != nil {
+			return "plugins.status failed: " + err.Error(), true
+		}
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "userPluginsDir: %s\n\nPlugins (%d):\n", res.UserPluginsDir, len(res.Plugins))
+		for _, p := range res.Plugins {
+			line := fmt.Sprintf("- %s (%s): state=%s rev=%d dir=%s", p.ID, p.Name, p.State, p.Rev, p.Dir)
+			if p.Error != "" {
+				line += " ERROR=" + p.Error
+			}
+			sb.WriteString(line + "\n")
+		}
+		return sb.String(), false
+
+	case "hearth_plugin_file":
+		var a struct {
+			Action   string `json:"action"`
+			PluginID string `json:"pluginId"`
+			Path     string `json:"path"`
+			Content  string `json:"content"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil {
+			return "invalid arguments: " + err.Error(), true
+		}
+		if a.Action == "reload" {
+			_ = host.CallContext(ctx, "plugins.reload", map[string]string{"id": a.PluginID}, nil)
+			return "Triggered reload for " + a.PluginID, false
+		}
+		userDir, err := getUserPluginsDir(ctx, host)
+		if err != nil {
+			return err.Error(), true
+		}
+		full, err := resolvePluginFile(userDir, a.PluginID, a.Path)
+		if err != nil {
+			return err.Error(), true
+		}
+
+		switch a.Action {
+		case "list":
+			var sb strings.Builder
+			_ = filepath.WalkDir(full, func(p string, d fs.DirEntry, werr error) error {
+				if werr != nil || p == full {
+					return nil
+				}
+				rel, _ := filepath.Rel(full, p)
+				suffix := ""
+				if d.IsDir() {
+					suffix = "/"
+				}
+				fmt.Fprintf(&sb, "%s%s\n", filepath.ToSlash(rel), suffix)
+				return nil
+			})
+			if sb.Len() == 0 {
+				return "(no files in " + full + ")", false
+			}
+			return sb.String(), false
+
+		case "read":
+			b, err := os.ReadFile(full)
+			if err != nil {
+				return err.Error(), true
+			}
+			return string(b), false
+
+		case "write":
+			if strings.TrimSpace(a.Path) == "" {
+				return "path is required for write", true
+			}
+			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+				return err.Error(), true
+			}
+			if err := os.WriteFile(full, []byte(a.Content), 0o644); err != nil {
+				return err.Error(), true
+			}
+			_ = host.CallContext(ctx, "plugins.reload", map[string]string{"id": a.PluginID}, nil)
+			return fmt.Sprintf("Wrote %d bytes to %s (hot-reload triggered)", len(a.Content), full), false
+
+		case "delete":
+			if err := os.RemoveAll(full); err != nil {
+				return err.Error(), true
+			}
+			_ = host.CallContext(ctx, "plugins.reload", map[string]string{"id": ""}, nil)
+			return "Deleted " + full, false
+
+		default:
+			return "unknown action: " + a.Action, true
+		}
+
+	default:
+		return "unknown tool: " + name, true
+	}
+}
+
+func guideFor(topic string) string {
+	switch strings.ToLower(strings.TrimSpace(topic)) {
+	case "manifest":
+		return `# Hearth Plugin Manifest (plugin.json)
+Every plugin is a directory containing plugin.json (id must match ^[a-z0-9][a-z0-9._-]*$, apiVersion MUST be "0").
+All parts (backend, ui, contributes) are optional:
+- Theme-only plugin: only plugin.json with contributes.themes
+- UI-only plugin: plugin.json + ui/index.js (ES module exporting activate(api))
+- Backend plugin: plugin.json + backend process speaking newline-delimited JSON-RPC 2.0 on stdin/stdout
+
+{
+  "id": "user.example",
+  "name": "Example Plugin",
+  "version": "0.1.0",
+  "description": "What this plugin does.",
+  "apiVersion": "0",
+  "backend": { "command": "node", "args": ["index.js"] }, // or "python", ["main.py"], or "bin/myexe"
+  "ui": { "entry": "ui/index.js" },
+  "contributes": {
+    "themes":   [{ "id": "nord", "label": "Nord", "dark": true, "vars": { "bg": "#2e3440", ... } }],
+    "commands": [{ "name": "ping", "description": "Reply pong" }],
+    "roles":    [{ "role": "tools.provider", "description": "..." }], // or "agent.runner", "llm.provider"
+    "hooks":    [{ "hook": "agent.beforeTurn", "priority": 50 }],      // or "chat.beforeSend", "tool.beforeCall"
+    "events":   ["run.finished"],                                      // or "*"
+    "settings": [
+      { "key": "enabled", "type": "bool", "label": "Enabled", "default": true },
+      { "key": "mode", "type": "enum", "label": "Mode", "default": "a", "options": [{"value":"a","label":"A"}] },
+      { "key": "count", "type": "number", "label": "Count", "default": 10, "min": 1, "max": 100, "step": 1 },
+      { "key": "label", "type": "string", "label": "Label", "default": "" },
+      { "key": "apiKey", "type": "secret", "label": "API Key" } // encrypted via OS DPAPI
+    ]
+  }
+}`
+
+	case "ui-api":
+		return `# Hearth Plugin UI API (ui/index.js)
+Export: export function activate(api) { ...; return () => cleanup(); }
+Everything registered via api is auto-disposed on hot-reload; return a cleanup function for custom <style> tags or timers.
+
+Available on api:
+- api.id                                         // plugin id string
+- api.topbar.add(el, { side: "left"|"right", order: 0 })
+- api.composer.add(el, { order: 0 })             // bar below chat composer
+- api.inspector.addSection({ id, title, order, render(el, ctx) })
+    // ctx = { session, project, plugins, tools, getSetting }
+- api.settings.all() / .get(key) / .set(key, val) / .onChange(cb)
+- api.settings.addPage({ id, label, subtitle, group: "General", render(container) })
+- api.messages.decorate(fn(messageEl, message))  // append UI to each message
+- api.messages.registerRenderer(partType, fn(part, message) => HTMLElement|null)
+    // Optional: attach el._update = (part, message) => ... for live streaming updates!
+- api.chat.getSession() / .onSessionChange(cb(session))
+- api.requestRender()                            // re-render chat view
+- api.call(method, params)                       // JSON-RPC call to this plugin's own backend`
+
+	case "backend-rpc":
+		return `# Hearth Backend Protocol (newline-delimited JSON-RPC 2.0 on stdio)
+Each message is one JSON line terminated by \n. Log ONLY to stderr (stdout is the RPC channel).
+Backends can be compiled binaries ("command": "bin/foo") OR PATH runtimes ("command": "node", "args": ["index.js"] or "command": "python", "args": ["main.py"]).
+
+Host -> Plugin requests:
+- "initialize" { apiVersion, pluginDir, dataDir } -> {}   (REQUIRED: respond immediately on startup!)
+- "shutdown" null -> null                                  (exit cleanly)
+- "command.run" { command, args, sessionId } -> { text }   (for contributes.commands)
+- "tools.list" {} -> { tools: [OpenAI function schemas] }  (for role: "tools.provider")
+- "tools.call" { name, arguments, projectRoot, projectId } -> { output, isError }
+- "hook.run" { hook, payload } -> { payload?, handled?, result? }
+- "event" { topic, payload }                               (notification for contributes.events)
+- Custom methods called by your own UI via api.call(method, params)
+
+Plugin -> Host requests:
+- "settings.get" { key } -> value                          (scoped to this plugin)
+- "secrets.get" { key } -> { value, found }                (scoped to this plugin)
+- "sessions.list" / "session.get" { id } / "session.setMeta" { id, key, value }
+- "projects.list"
+- "service.list" { role } / "service.call" { role?, pluginId?, method, params }
+- "plugins.status" / "plugins.reload" { id }
+- "log" { message }`
+
+	case "themes":
+		return `# Hearth CSS Theme Tokens
+Theme-only plugins only need plugin.json with contributes.themes[].vars (keys without leading "--"):
+- bg             Main chat background
+- sidebar-bg     Left sidebar & right Inspector background
+- surface        Cards, bubbles, composer, menus
+- surface-hover  Hover state
+- surface-active Selected / active state
+- border         Subtle hairline borders (e.g. "rgba(255, 255, 255, 0.08)")
+- text           Primary text
+- muted          Secondary text
+- faint          Timestamps / subtle hints
+- accent-rgb     RGB triplet, e.g. "124, 156, 255" (used as rgb(var(--accent-rgb)))
+- on-accent      Text color on accent buttons`
+
+	case "examples":
+		return `# Minimal UI-Only Plugin Example (e.g. user.timer)
+1. plugin.json:
+{
+  "id": "user.timer", "name": "Focus Timer", "version": "0.1.0", "apiVersion": "0",
+  "ui": { "entry": "ui/index.js" }
+}
+2. ui/index.js:
+export function activate(api) {
+  const btn = document.createElement("button");
+  btn.textContent = "25:00";
+  btn.style.cssText = "--wails-draggable:no-drag;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:7px;padding:2px 8px;font-size:12px;cursor:pointer";
+  let left = 1500, timer = null;
+  const draw = () => btn.textContent = Math.floor(left/60) + ":" + String(left%60).padStart(2,"0");
+  btn.onclick = () => {
+    if (timer) { clearInterval(timer); timer = null; return; }
+    timer = setInterval(() => { if (--left <= 0) { clearInterval(timer); timer = null; } draw(); }, 1000);
+  };
+  api.topbar.add(btn, { side: "right", order: 5 });
+  return () => { if (timer) clearInterval(timer); };
+}
+
+# Minimal Node.js Backend Example (zero compile step!)
+1. plugin.json:
+{
+  "id": "user.hello", "name": "Hello Cmd", "version": "0.1.0", "apiVersion": "0",
+  "backend": { "command": "node", "args": ["index.js"] },
+  "contributes": { "commands": [{ "name": "hello", "description": "Say hi" }] }
+}
+2. index.js:
+const rl = require("readline").createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const m = JSON.parse(line);
+  const reply = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\n");
+  if (m.method === "initialize") return reply({});
+  if (m.method === "shutdown") { reply(null); process.exit(0); }
+  if (m.method === "command.run") return reply({ text: "Hello " + (m.params.args || "world") + "!" });
+});`
+
+	default:
+		return `# Hearth Self-Extension Overview
+Hearth discovers plugins in its userPluginsDir (%AppData%/Hearth/plugins) and hot-reloads changes automatically (~0.7s).
+Workflow to build or edit a Hearth plugin:
+1. Call hearth_plugin_guide with topics: "manifest", "ui-api", "backend-rpc", "themes", or "examples" as needed.
+2. Call hearth_plugins_status to see existing plugins, errors, and userPluginsDir.
+3. Use hearth_plugin_file(action="write", pluginId="user.<name>", path="plugin.json", content=...) and ui/index.js (or index.js / main.py for zero-compile Node/Python backends).
+4. Wait ~1s or call hearth_plugins_status to verify state="running" (if state="failed", read the error field and fix it!).
+Note: Prefix custom user plugin IDs with "user." (e.g. "user.pomodoro") so they never collide with bundled "core.*" plugins.`
+	}
+}

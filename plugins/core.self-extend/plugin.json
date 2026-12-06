@@ -1,0 +1,22 @@
+{
+  "id": "core.self-extend",
+  "name": "Self-Extension Helper",
+  "version": "0.1.0",
+  "description": "Gives the agent a queryable Hearth plugin reference, live plugin status/error inspection, and scoped file access to the user plugins directory.",
+  "apiVersion": "0",
+  "backend": { "command": "bin/selfextend" },
+  "contributes": {
+    "roles": [
+      {
+        "role": "tools.provider",
+        "description": "Hearth plugin authoring guide, status inspection, and user-plugin file management"
+      }
+    ],
+    "hooks": [
+      {
+        "hook": "agent.beforeTurn",
+        "priority": 80
+      }
+    ]
+  }
+}
