@@ -329,7 +329,11 @@ export function activate(api) {
                 const tt = u.total_tokens ?? (pt + (u.completion_tokens ?? 0));
                 if (pt > 0) {
                     lastPrompt = pt;
-                    lastCached = u.prompt_tokens_details?.cached_tokens ?? u.cache_read_input_tokens ?? 0;
+                    lastCached =
+                        u.cached_tokens ??
+                        u.prompt_tokens_details?.cached_tokens ??
+                        u.cache_read_input_tokens ??
+                        0;
                 } else if (tt > 0) {
                     lastPrompt = tt;
                 }

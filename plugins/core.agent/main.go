@@ -445,6 +445,11 @@ func runAgent(ctx context.Context, host *sdk.Host, req runReq) (any, error) {
 			addNum(totalUsage, resp.Usage, "completion_tokens")
 			addNum(totalUsage, resp.Usage, "total_tokens")
 			addNum(totalUsage, resp.Usage, "cost")
+			if det, ok := resp.Usage["prompt_tokens_details"].(map[string]any); ok {
+				addNum(totalUsage, det, "cached_tokens")
+				addNum(totalUsage, det, "cache_write_tokens")
+			}
+			addNum(totalUsage, resp.Usage, "cache_read_input_tokens")
 		}
 
 		if len(resp.ToolCalls) == 0 {
