@@ -37,6 +37,8 @@ type Deps struct {
 	Sessions func() (any, error)
 	// GetSession returns a single session by ID.
 	GetSession func(id string) (any, error)
+	// SetSessionMeta persists one metadata key on a session (used for frozen prompt snapshots, etc.).
+	SetSessionMeta func(id, key string, val any) error
 	// Projects returns the list of projects.
 	Projects func() (any, error)
 	// Settings returns all stored settings.
@@ -368,6 +370,19 @@ func (h *Host) handleHostCall(ctx context.Context, pluginID, method string, para
 		var a struct{ ID string }
 		_ = json.Unmarshal(params, &a)
 		return h.deps.GetSession(a.ID)
+	case "session.setMeta":
+		if h.deps.SetSessionMeta == nil {
+			return nil, errors.New("unavailable")
+		}
+		var a struct {
+			ID    string `json:"id"`
+			Key   string `json:"key"`
+			Value any    `json:"value"`
+		}
+		if err := json.Unmarshal(params, &a); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true}, h.deps.SetSessionMeta(a.ID, a.Key, a.Value)
 	case "projects.list":
 		if h.deps.Projects == nil {
 			return nil, errors.New("unavailable")

@@ -86,6 +86,52 @@ func getSettingFloat(host *sdk.Host, key string, def float64) float64 {
 	return def
 }
 
+func applyAnthropicCacheControl(model string, msgs []map[string]any) []map[string]any {
+	low := strings.ToLower(model)
+	if !strings.Contains(low, "claude") && !strings.Contains(low, "anthropic") {
+		return msgs
+	}
+	if len(msgs) == 0 {
+		return msgs
+	}
+	out := make([]map[string]any, len(msgs))
+	for i, m := range msgs {
+		cp := make(map[string]any, len(m))
+		for k, v := range m {
+			cp[k] = v
+		}
+		out[i] = cp
+	}
+	mark := func(idx int) {
+		if idx < 0 || idx >= len(out) {
+			return
+		}
+		if text, ok := out[idx]["content"].(string); ok && text != "" {
+			out[idx]["content"] = []map[string]any{
+				{
+					"type":          "text",
+					"text":          text,
+					"cache_control": map[string]any{"type": "ephemeral"},
+				},
+			}
+		}
+	}
+	// Breakpoint 1: frozen system prompt header.
+	if out[0]["role"] == "system" {
+		mark(0)
+	}
+	// Breakpoint 2: end of prior conversation history (just before the newest user message).
+	if len(out) >= 3 {
+		for i := len(out) - 2; i >= 1; i-- {
+			if text, ok := out[i]["content"].(string); ok && text != "" {
+				mark(i)
+				break
+			}
+		}
+	}
+	return out
+}
+
 func complete(ctx context.Context, host *sdk.Host, req completeReq) (completeResp, error) {
 	var sec struct {
 		Value string `json:"value"`
@@ -108,7 +154,7 @@ func complete(ctx context.Context, host *sdk.Host, req completeReq) (completeRes
 
 	body := map[string]any{
 		"model":          model,
-		"messages":       req.Messages,
+		"messages":       applyAnthropicCacheControl(model, req.Messages),
 		"temperature":    temp,
 		"stream":         true,
 		"stream_options": map[string]any{"include_usage": true},

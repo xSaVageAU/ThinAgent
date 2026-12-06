@@ -317,6 +317,7 @@ export function activate(api) {
         render(el, ctx) {
             const msgs = ctx.session?.messages ?? [];
             let lastPrompt = 0;
+            let lastCached = 0;
             let totalTok = 0;
             let totalCost = 0;
             let lastModel = ctx.getSetting?.("plugin.core.provider.openrouter.model") || "";
@@ -326,8 +327,12 @@ export function activate(api) {
                 if (!u || typeof u !== "object") continue;
                 const pt = u.prompt_tokens ?? 0;
                 const tt = u.total_tokens ?? (pt + (u.completion_tokens ?? 0));
-                if (pt > 0) lastPrompt = pt;
-                else if (tt > 0) lastPrompt = tt;
+                if (pt > 0) {
+                    lastPrompt = pt;
+                    lastCached = u.prompt_tokens_details?.cached_tokens ?? u.cache_read_input_tokens ?? 0;
+                } else if (tt > 0) {
+                    lastPrompt = tt;
+                }
                 totalTok += tt;
                 if (typeof u.cost === "number") totalCost += u.cost;
             }
@@ -344,6 +349,10 @@ export function activate(api) {
             bar.append(fill);
             el.append(bar);
 
+            if (lastCached > 0 && lastPrompt > 0) {
+                const hitPct = Math.min(100, Math.round((lastCached / lastPrompt) * 100));
+                el.append(kv("Cached reads", `${fmtK(lastCached)} (${hitPct}%)`));
+            }
             el.append(kv("Session tokens", totalTok > 0 ? Math.round(totalTok).toLocaleString() : "0"));
             el.append(kv("Session cost", totalCost > 0 ? (totalCost < 0.01 ? `$${totalCost.toFixed(4)}` : `$${totalCost.toFixed(3)}`) : "$0.00"));
             el.append(kv("Messages", String(msgs.length)));

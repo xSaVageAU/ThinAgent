@@ -46,12 +46,13 @@ func main() {
 
 	chatSvc := chat.NewService(store, nil)
 	host := plugins.NewHost(pluginDirs(cfg), filepath.Join(cfg, appinfo.Name, "plugin-data"), plugins.Deps{
-		Sessions:   func() (any, error) { return chatSvc.ListSessions() },
-		GetSession: func(id string) (any, error) { return chatSvc.GetSession(id) },
-		Projects:   func() (any, error) { return chatSvc.ListProjects() },
-		Settings:   prefs.GetAll,
-		SetSetting: prefs.Set,
-		Secrets:    secretStore,
+		Sessions:       func() (any, error) { return chatSvc.ListSessions() },
+		GetSession:     func(id string) (any, error) { return chatSvc.GetSession(id) },
+		SetSessionMeta: store.SetSessionMeta,
+		Projects:       func() (any, error) { return chatSvc.ListProjects() },
+		Settings:       prefs.GetAll,
+		SetSetting:     prefs.Set,
+		Secrets:        secretStore,
 	})
 	chatSvc.Commands = host
 	chatSvc.Hooks = host

@@ -413,7 +413,13 @@ func TestMemoryPluginHookAndTools(t *testing.T) {
 	projDir := t.TempDir()
 	_ = os.WriteFile(filepath.Join(projDir, "AGENTS.md"), []byte("Always run go test."), 0o644)
 
-	h := NewHost([]string{dir}, t.TempDir(), Deps{})
+	sessMeta := map[string]any{}
+	h := NewHost([]string{dir}, t.TempDir(), Deps{
+		SetSessionMeta: func(_ string, key string, val any) error {
+			sessMeta[key] = val
+			return nil
+		},
+	})
 	h.Start()
 	defer h.Stop()
 
@@ -428,14 +434,16 @@ func TestMemoryPluginHookAndTools(t *testing.T) {
 		t.Fatalf("memory.save: %v", err)
 	}
 
-	// Verify agent.beforeTurn injects both AGENTS.md and the 1-line memory index.
+	// Turn 1: agent.beforeTurn injects both AGENTS.md and the 1-line memory index into systemPrompt.
 	res, handled, _, err := h.RunHook(context.Background(), "agent.beforeTurn", map[string]any{
 		"sessionId":    "s1",
 		"systemPrompt": "Base prompt.",
+		"isFirstTurn":  true,
+		"sessionMeta":  sessMeta,
 		"project":      map[string]any{"id": "p1", "name": "Demo", "rootPath": projDir},
 	})
 	if err != nil || handled {
-		t.Fatalf("RunHook: handled=%v err=%v", handled, err)
+		t.Fatalf("RunHook turn 1: handled=%v err=%v", handled, err)
 	}
 	sp, _ := res["systemPrompt"].(string)
 	if !strings.Contains(sp, "Always run go test.") {
@@ -447,5 +455,44 @@ func TestMemoryPluginHookAndTools(t *testing.T) {
 	// Full content should NOT be inlined in the prompt index (loaded on demand via memory_read).
 	if strings.Contains(sp, "Windows Defender blocks") {
 		t.Fatalf("expected only 1-line summary in index, got full content: %s", sp)
+	}
+
+	// Turn 2 (no changes): must NOT mutate systemPrompt and must emit no tailNote.
+	res2, _, _, err := h.RunHook(context.Background(), "agent.beforeTurn", map[string]any{
+		"sessionId":    "s1",
+		"systemPrompt": sp,
+		"isFirstTurn":  false,
+		"sessionMeta":  sessMeta,
+		"project":      map[string]any{"id": "p1", "name": "Demo", "rootPath": projDir},
+	})
+	if err != nil {
+		t.Fatalf("RunHook turn 2: %v", err)
+	}
+	if _, hasTail := res2["tailNote"]; hasTail {
+		t.Fatalf("expected no tailNote when nothing changed, got: %+v", res2)
+	}
+
+	// Turn 3 (new global memory added mid-session): emits append-only <context-update> tailNote.
+	if _, err := h.Call("core.memory", "memory.save", map[string]any{
+		"scope":   "global",
+		"title":   "User Name",
+		"summary": "User is Alex",
+		"content": "Address user as Alex.",
+	}); err != nil {
+		t.Fatalf("memory.save global: %v", err)
+	}
+	res3, _, _, err := h.RunHook(context.Background(), "agent.beforeTurn", map[string]any{
+		"sessionId":    "s1",
+		"systemPrompt": sp,
+		"isFirstTurn":  false,
+		"sessionMeta":  sessMeta,
+		"project":      map[string]any{"id": "p1", "name": "Demo", "rootPath": projDir},
+	})
+	if err != nil {
+		t.Fatalf("RunHook turn 3: %v", err)
+	}
+	tn, _ := res3["tailNote"].(string)
+	if !strings.Contains(tn, "<context-update>") || !strings.Contains(tn, "User is Alex") {
+		t.Fatalf("expected <context-update> tailNote for new memory, got: %q", tn)
 	}
 }

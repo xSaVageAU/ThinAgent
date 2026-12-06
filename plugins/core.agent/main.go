@@ -35,10 +35,11 @@ type message struct {
 }
 
 type session struct {
-	ID        string    `json:"id"`
-	ProjectID string    `json:"projectId,omitempty"`
-	Title     string    `json:"title"`
-	Messages  []message `json:"messages"`
+	ID        string         `json:"id"`
+	ProjectID string         `json:"projectId,omitempty"`
+	Title     string         `json:"title"`
+	Messages  []message      `json:"messages"`
+	Meta      map[string]any `json:"meta,omitempty"`
 }
 
 type project struct {
@@ -280,8 +281,6 @@ func addNum(dst map[string]any, src map[string]any, key string) {
 }
 
 func runAgent(ctx context.Context, host *sdk.Host, req runReq) (any, error) {
-	sysPrompt := getSystemPrompt(host, req.Project)
-	msgs := buildMessages(req.Session, sysPrompt)
 	maxSteps := getMaxSteps(host)
 	projectRoot := ""
 	projectID := ""
@@ -290,7 +289,16 @@ func runAgent(ctx context.Context, host *sdk.Host, req runReq) (any, error) {
 		projectID = req.Project.ID
 	}
 
-	// Allow plugins on "agent.beforeTurn" to enrich the system prompt.
+	// Preserve KV prompt caching: freeze msgs[0] (system prompt) on Turn 1, and on
+	// Turn 2+ keep msgs[0] byte-for-byte identical while appending any context deltas
+	// to the tail of the latest user message via "tailNote".
+	snapshot, hasSnapshot := req.Session.Meta["systemPromptSnapshot"].(string)
+	isFirstTurn := !hasSnapshot || snapshot == ""
+	sysPrompt := snapshot
+	if isFirstTurn {
+		sysPrompt = getSystemPrompt(host, req.Project)
+	}
+
 	var hookRes struct {
 		Handled bool           `json:"handled"`
 		Result  map[string]any `json:"result"`
@@ -301,11 +309,41 @@ func runAgent(ctx context.Context, host *sdk.Host, req runReq) (any, error) {
 			"sessionId":    req.Session.ID,
 			"project":      req.Project,
 			"systemPrompt": sysPrompt,
+			"isFirstTurn":  isFirstTurn,
+			"sessionMeta":  req.Session.Meta,
 		},
 	}, &hookRes)
+
+	var tailNote string
 	if !hookRes.Handled && hookRes.Result != nil {
-		if sp, ok := hookRes.Result["systemPrompt"].(string); ok && sp != "" {
-			msgs[0]["content"] = sp
+		if isFirstTurn {
+			if sp, ok := hookRes.Result["systemPrompt"].(string); ok && sp != "" {
+				sysPrompt = sp
+			}
+		}
+		if tn, ok := hookRes.Result["tailNote"].(string); ok && strings.TrimSpace(tn) != "" {
+			tailNote = strings.TrimSpace(tn)
+		}
+	}
+
+	if isFirstTurn && req.Session.ID != "" {
+		_ = host.CallContext(ctx, "session.setMeta", map[string]any{
+			"id":    req.Session.ID,
+			"key":   "systemPromptSnapshot",
+			"value": sysPrompt,
+		}, nil)
+	}
+
+	msgs := buildMessages(req.Session, sysPrompt)
+	if tailNote != "" && len(msgs) > 1 {
+		// Append context deltas to the latest user message so the entire prior prefix stays cached.
+		for i := len(msgs) - 1; i >= 1; i-- {
+			if msgs[i]["role"] == "user" {
+				if cur, ok := msgs[i]["content"].(string); ok {
+					msgs[i]["content"] = cur + "\n\n" + tailNote
+				}
+				break
+			}
 		}
 	}
 

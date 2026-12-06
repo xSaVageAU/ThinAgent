@@ -5,6 +5,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -171,55 +173,171 @@ func findInstructions(projectRoot string) (name string, content string) {
 	return "", ""
 }
 
+func shortHash(s string) string {
+	if s == "" {
+		return ""
+	}
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:8])
+}
+
+func currentMemoryMap(glob, proj []memoryEntry) map[string]string {
+	out := make(map[string]string, len(glob)+len(proj))
+	for _, m := range glob {
+		out["global/"+m.ID] = m.Title + " | " + m.Summary
+	}
+	for _, m := range proj {
+		out["project/"+m.ID] = m.Title + " | " + m.Summary
+	}
+	return out
+}
+
+func saveSessionMemoryState(host *sdk.Host, sessionID, instrHash string, entries map[string]string) {
+	if sessionID == "" {
+		return
+	}
+	_ = host.Call("session.setMeta", map[string]any{
+		"id":  sessionID,
+		"key": "memoryState",
+		"value": map[string]any{
+			"instructionsHash": instrHash,
+			"entries":          entries,
+		},
+	}, nil)
+}
+
 func handleBeforeTurn(host *sdk.Host, payload map[string]any) map[string]any {
+	sessionID, _ := payload["sessionId"].(string)
 	sysPrompt, _ := payload["systemPrompt"].(string)
+	isFirstTurn, okFirst := payload["isFirstTurn"].(bool)
+	if !okFirst {
+		isFirstTurn = true
+	}
 	var projectID, projectRoot string
 	if proj, ok := payload["project"].(map[string]any); ok && proj != nil {
 		projectID, _ = proj["id"].(string)
 		projectRoot, _ = proj["rootPath"].(string)
 	}
 
-	var extra strings.Builder
-
+	var instrName, instrContent string
 	if getBoolSetting(host, "loadProjectInstructions", true) && projectRoot != "" {
-		if name, content := findInstructions(projectRoot); content != "" {
-			fmt.Fprintf(&extra, "\n\n## Project Instructions (%s)\n%s", name, content)
-		}
+		instrName, instrContent = findInstructions(projectRoot)
 	}
+	instrHash := shortHash(instrContent)
 
 	glob := listMemories(host, "global", "")
 	var proj []memoryEntry
 	if projectID != "" {
 		proj = listMemories(host, "project", projectID)
 	}
+	curEntries := currentMemoryMap(glob, proj)
 
-	if len(glob) > 0 || len(proj) > 0 || getBoolSetting(host, "autoSaveGuidance", true) {
-		extra.WriteString("\n\n## Persistent Memory\n")
-		if getBoolSetting(host, "autoSaveGuidance", true) {
-			extra.WriteString("You have persistent memory tools (`memory_save`, `memory_read`, `memory_delete`, `memory_search`). ")
-			extra.WriteString("Save durable user preferences (scope: global) and project-specific gotchas/decisions (scope: project). ")
-			extra.WriteString("Only the 1-line index is shown below; call `memory_read` to inspect full notes when relevant.\n")
+	// Turn 1: inject full project instructions + initial 1-line memory index into systemPrompt
+	// and snapshot our state on the session so Turn 2+ never mutates msgs[0].
+	if isFirstTurn {
+		var extra strings.Builder
+		if instrContent != "" {
+			fmt.Fprintf(&extra, "\n\n## Project Instructions (%s)\n%s", instrName, instrContent)
 		}
-		if len(glob) > 0 {
-			extra.WriteString("\n### Global memories\n")
-			for _, m := range glob {
-				fmt.Fprintf(&extra, "- `[global/%s]` **%s**: %s\n", m.ID, m.Title, m.Summary)
+		if len(glob) > 0 || len(proj) > 0 || getBoolSetting(host, "autoSaveGuidance", true) {
+			extra.WriteString("\n\n## Persistent Memory\n")
+			if getBoolSetting(host, "autoSaveGuidance", true) {
+				extra.WriteString("You have persistent memory tools (`memory_save`, `memory_read`, `memory_delete`, `memory_search`). ")
+				extra.WriteString("Save durable user preferences (scope: global) and project-specific gotchas/decisions (scope: project). ")
+				extra.WriteString("Only the 1-line index is shown below; call `memory_read` to inspect full notes when relevant.\n")
+			}
+			if len(glob) > 0 {
+				extra.WriteString("\n### Global memories\n")
+				for _, m := range glob {
+					fmt.Fprintf(&extra, "- `[global/%s]` **%s**: %s\n", m.ID, m.Title, m.Summary)
+				}
+			}
+			if len(proj) > 0 {
+				extra.WriteString("\n### Project memories\n")
+				for _, m := range proj {
+					fmt.Fprintf(&extra, "- `[project/%s]` **%s**: %s\n", m.ID, m.Title, m.Summary)
+				}
 			}
 		}
-		if len(proj) > 0 {
-			extra.WriteString("\n### Project memories\n")
-			for _, m := range proj {
-				fmt.Fprintf(&extra, "- `[project/%s]` **%s**: %s\n", m.ID, m.Title, m.Summary)
+		saveSessionMemoryState(host, sessionID, instrHash, curEntries)
+		if extra.Len() == 0 {
+			return map[string]any{}
+		}
+		return map[string]any{
+			"payload": map[string]any{
+				"systemPrompt": sysPrompt + extra.String(),
+			},
+		}
+	}
+
+	// Turn 2+: diff against the session's last-seen memoryState and emit ONLY an append-only
+	// tailNote if something changed, keeping the cached system prefix 100% intact.
+	prevInstrHash := ""
+	prevEntries := map[string]string{}
+	if sm, ok := payload["sessionMeta"].(map[string]any); ok {
+		if ms, ok := sm["memoryState"].(map[string]any); ok {
+			prevInstrHash, _ = ms["instructionsHash"].(string)
+			if pe, ok := ms["entries"].(map[string]any); ok {
+				for k, v := range pe {
+					if s, ok := v.(string); ok {
+						prevEntries[k] = s
+					}
+				}
 			}
 		}
 	}
 
-	if extra.Len() == 0 {
+	var changes []string
+	if instrHash != prevInstrHash {
+		if instrContent != "" {
+			changes = append(changes, fmt.Sprintf("Project instructions (%s) updated:\n%s", instrName, instrContent))
+		} else if prevInstrHash != "" {
+			changes = append(changes, "Project instructions file was removed.")
+		}
+	}
+
+	curKeys := make([]string, 0, len(curEntries))
+	for k := range curEntries {
+		curKeys = append(curKeys, k)
+	}
+	sort.Strings(curKeys)
+	for _, k := range curKeys {
+		v := curEntries[k]
+		if prev, existed := prevEntries[k]; !existed {
+			changes = append(changes, fmt.Sprintf("Added memory `[%s]`: %s", k, v))
+		} else if prev != v {
+			changes = append(changes, fmt.Sprintf("Updated memory `[%s]`: %s", k, v))
+		}
+	}
+
+	prevKeys := make([]string, 0, len(prevEntries))
+	for k := range prevEntries {
+		prevKeys = append(prevKeys, k)
+	}
+	sort.Strings(prevKeys)
+	for _, k := range prevKeys {
+		if _, exists := curEntries[k]; !exists {
+			changes = append(changes, fmt.Sprintf("Deleted memory `[%s]`", k))
+		}
+	}
+
+	if len(changes) == 0 {
 		return map[string]any{}
 	}
+
+	saveSessionMemoryState(host, sessionID, instrHash, curEntries)
+	var delta strings.Builder
+	delta.WriteString("<context-update>\n")
+	for _, c := range changes {
+		delta.WriteString("- ")
+		delta.WriteString(c)
+		delta.WriteByte('\n')
+	}
+	delta.WriteString("</context-update>")
+
 	return map[string]any{
 		"payload": map[string]any{
-			"systemPrompt": sysPrompt + extra.String(),
+			"tailNote": delta.String(),
 		},
 	}
 }

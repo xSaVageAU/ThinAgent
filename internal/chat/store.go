@@ -65,6 +65,21 @@ func (s *Store) Save(sess Session) error {
 	return s.write(sess)
 }
 
+// SetSessionMeta updates one metadata key on an existing session without altering messages.
+func (s *Store) SetSessionMeta(id, key string, val any) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, err := s.read(id)
+	if err != nil {
+		return err
+	}
+	if sess.Meta == nil {
+		sess.Meta = map[string]any{}
+	}
+	sess.Meta[key] = val
+	return s.write(sess)
+}
+
 func (s *Store) write(sess Session) error {
 	for i := range sess.Messages {
 		normalizeMessage(&sess.Messages[i])
