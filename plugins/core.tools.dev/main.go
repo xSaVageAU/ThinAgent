@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -93,6 +94,12 @@ func toolDefs() []map[string]any {
 				"path":      map[string]any{"type": "string", "description": "Directory path (default: project root)"},
 				"max_depth": map[string]any{"type": "integer", "description": "Maximum depth (default: 2, max: 4)"},
 			}, []string{}),
+		fn("grep_search", "Search for a text or regex pattern across files in the project (skips .git, node_modules, and binary files).",
+			map[string]any{
+				"pattern": map[string]any{"type": "string", "description": "Search pattern (regex or plain text)"},
+				"path":    map[string]any{"type": "string", "description": "Optional subdirectory or file to search (default: project root)"},
+				"regex":   map[string]any{"type": "boolean", "description": "Treat pattern as regex (default: false = case-insensitive substring)"},
+			}, []string{"pattern"}),
 		fn("run_shell", shellDesc,
 			map[string]any{
 				"command": map[string]any{"type": "string", "description": "Command to execute"},
@@ -311,6 +318,84 @@ func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawM
 			return "(empty directory)", false
 		}
 		return sb.String(), false
+
+	case "grep_search":
+		var a struct {
+			Pattern string `json:"pattern"`
+			Path    string `json:"path"`
+			Regex   bool   `json:"regex"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil {
+			return "invalid arguments: " + err.Error(), true
+		}
+		if strings.TrimSpace(a.Pattern) == "" {
+			return "pattern must not be empty", true
+		}
+		full, err := resolvePath(host, a.Path, projectRoot)
+		if err != nil {
+			return err.Error(), true
+		}
+		var re *regexp.Regexp
+		if a.Regex {
+			re, err = regexp.Compile(a.Pattern)
+			if err != nil {
+				return "invalid regex: " + err.Error(), true
+			}
+		}
+		needle := strings.ToLower(a.Pattern)
+		var sb strings.Builder
+		matches := 0
+		const maxMatches = 100
+		_ = filepath.WalkDir(full, func(p string, d fs.DirEntry, werr error) error {
+			if werr != nil {
+				return nil
+			}
+			if d.IsDir() {
+				name := d.Name()
+				if name == ".git" || name == "node_modules" || name == ".wails" || name == ".task" || name == "bin" || name == "dist" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			info, ierr := d.Info()
+			if ierr != nil || info.Size() > 512*1024 {
+				return nil
+			}
+			b, rerr := os.ReadFile(p)
+			if rerr != nil || bytes.IndexByte(b, 0) >= 0 {
+				return nil // skip binary files
+			}
+			rel, _ := filepath.Rel(full, p)
+			if rel == "." {
+				rel = filepath.Base(p)
+			}
+			lines := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
+			for i, line := range lines {
+				hit := false
+				if re != nil {
+					hit = re.MatchString(line)
+				} else {
+					hit = strings.Contains(strings.ToLower(line), needle)
+				}
+				if hit {
+					trimmed := strings.TrimSpace(line)
+					if len(trimmed) > 200 {
+						trimmed = trimmed[:200] + "…"
+					}
+					fmt.Fprintf(&sb, "%s:%d: %s\n", filepath.ToSlash(rel), i+1, trimmed)
+					matches++
+					if matches >= maxMatches {
+						sb.WriteString("... [truncated at 100 matches]\n")
+						return fs.SkipAll
+					}
+				}
+			}
+			return nil
+		})
+		if matches == 0 {
+			return "No matches found.", false
+		}
+		return truncate(sb.String()), false
 
 	case "run_shell":
 		var a struct {

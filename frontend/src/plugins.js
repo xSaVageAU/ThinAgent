@@ -21,9 +21,24 @@ let chain = Promise.resolve();
 let decorators = [];
 /** @type {{pluginId: string, type: string, fn: (part: object, message: object) => HTMLElement | null}[]} */
 let partRenderers = [];
+/** @type {Set<(session: object | null) => void>} */
+const sessionListeners = new Set();
+let currentSessionSnapshot = null;
 
 export const getCommands = () => commands;
 export const getPlugins = () => infos;
+
+/** Called by main.js whenever the active session changes or a run finishes. */
+export function notifySessionChange(session) {
+    currentSessionSnapshot = session;
+    for (const cb of sessionListeners) {
+        try {
+            cb(session);
+        } catch (e) {
+            console.error("[plugins] session listener failed", e);
+        }
+    }
+}
 
 /** Render a message part using a plugin-registered renderer if available. */
 export function renderPluginPart(part, message) {
@@ -124,6 +139,29 @@ function makeApi(info, entry) {
                 const remove = () => el.remove();
                 entry.disposers.push(remove);
                 return remove;
+            },
+        },
+        /** Add a compact control to the bar beneath the composer. */
+        composer: {
+            add(el, {order = 0} = {}) {
+                const slot = document.getElementById("composer-bar");
+                if (!slot) return () => {};
+                el.dataset.order = String(order);
+                slot.append(el);
+                [...slot.children].sort((a, b) => Number(a.dataset.order ?? 0) - Number(b.dataset.order ?? 0)).forEach((c) => slot.append(c));
+                const remove = () => el.remove();
+                entry.disposers.push(remove);
+                return remove;
+            },
+        },
+        /** Observe the currently open chat session. */
+        chat: {
+            getSession: () => currentSessionSnapshot,
+            onSessionChange(cb) {
+                sessionListeners.add(cb);
+                const off = () => sessionListeners.delete(cb);
+                entry.disposers.push(off);
+                return off;
             },
         },
         /** Settings declared in plugin.json (`contributes.settings`). */

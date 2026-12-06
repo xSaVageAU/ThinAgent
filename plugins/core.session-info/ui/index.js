@@ -155,7 +155,48 @@ export function activate(api) {
         el.append(badge);
     });
 
-    api.settings.onChange(() => api.requestRender());
+    // 3. Running session context & cost pill in the composer bar.
+    const pill = document.createElement("span");
+    pill.style.cssText = "margin-left:auto;font-size:11.5px;color:var(--faint);white-space:nowrap";
+    pill.hidden = true;
+
+    function updateSessionPill(session) {
+        if (!api.settings.all().showUsage || !session?.messages?.length) {
+            pill.hidden = true;
+            return;
+        }
+        let totalCost = 0;
+        let lastCtx = 0;
+        for (const m of session.messages) {
+            const u = m.meta?.usage;
+            if (!u || typeof u !== "object") continue;
+            if (typeof u.cost === "number") totalCost += u.cost;
+            const ctx = u.prompt_tokens ?? u.total_tokens ?? 0;
+            if (ctx > 0) lastCtx = ctx;
+        }
+        const bits = [];
+        if (lastCtx > 0) {
+            bits.push(lastCtx >= 1000 ? `${(lastCtx / 1000).toFixed(1)}k ctx` : `${Math.round(lastCtx)} ctx`);
+        }
+        if (totalCost > 0) {
+            bits.push(totalCost < 0.01 ? `$${totalCost.toFixed(4)}` : `$${totalCost.toFixed(3)} session`);
+        }
+        if (bits.length === 0) {
+            pill.hidden = true;
+        } else {
+            pill.textContent = bits.join(" · ");
+            pill.hidden = false;
+        }
+    }
+
+    api.composer.add(pill, {order: 100});
+    updateSessionPill(api.chat.getSession());
+    api.chat.onSessionChange(updateSessionPill);
+
+    api.settings.onChange(() => {
+        updateSessionPill(api.chat.getSession());
+        api.requestRender();
+    });
 
     return () => {
         style.remove();

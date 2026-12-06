@@ -3,7 +3,7 @@ import * as Chat from "../bindings/github.com/hearth-project/hearth/internal/cha
 
 import {initMenu, openAbout, syncTopbarMenu} from "./menu.js";
 import {initHub, openHub, toggleHub} from "./hub.js";
-import {decorateMessage, getCommands, initPlugins, renderPluginPart} from "./plugins.js";
+import {decorateMessage, getCommands, initPlugins, notifySessionChange, renderPluginPart} from "./plugins.js";
 import {getSetting, init as initSettings, openSettings, setSetting, toggleSettings} from "./settings.js";
 import {backToChat, currentView, onViewChange, registerView, showView} from "./views.js";
 
@@ -450,6 +450,7 @@ function render() {
     renderSidebar();
     renderChatFull();
     updateSendState();
+    notifySessionChange(active);
 }
 
 // ----- Live Streaming Event Handler ----------------------------------------
@@ -552,6 +553,7 @@ function handleChatEvent(rawEv) {
         refreshSessions().then(() => {
             renderSidebar();
             updateSendState();
+            notifySessionChange(active);
         });
     }
 }

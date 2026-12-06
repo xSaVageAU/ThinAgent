@@ -988,5 +988,19 @@ dialog.about { width: min(340px, calc(100vw - 32px)); }
     color: var(--muted);
 }
 
+/* ----- Composer Slot Bar --------------------------------------------------- */
+
+.composer-bar {
+    max-width: 760px;
+    margin: 6px auto 0;
+    padding: 0 6px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 0;
+}
+.composer-bar:empty { display: none; }
+
+
 
 

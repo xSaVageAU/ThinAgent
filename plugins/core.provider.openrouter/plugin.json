@@ -5,6 +5,7 @@
   "description": "Streams chat completions and tool calls via OpenRouter (DeepSeek, Claude, GPT, and more).",
   "apiVersion": "0",
   "backend": { "command": "bin/openrouter" },
+  "ui": { "entry": "ui/index.js" },
   "contributes": {
     "roles": [
       {
