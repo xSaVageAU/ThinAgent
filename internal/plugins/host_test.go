@@ -404,3 +404,48 @@ func TestAgentToolCallLoop(t *testing.T) {
 		t.Fatalf("unexpected final text: %q", finalText.String())
 	}
 }
+
+func TestMemoryPluginHookAndTools(t *testing.T) {
+	dir, _ := filepath.Abs("../../plugins")
+	if _, err := os.Stat(filepath.Join(dir, "core.memory", "bin", "memory.exe")); err != nil {
+		t.Skip("core.memory not built")
+	}
+	projDir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(projDir, "AGENTS.md"), []byte("Always run go test."), 0o644)
+
+	h := NewHost([]string{dir}, t.TempDir(), Deps{})
+	h.Start()
+	defer h.Stop()
+
+	// Save a project memory via UI RPC.
+	if _, err := h.Call("core.memory", "memory.save", map[string]any{
+		"scope":     "project",
+		"projectId": "p1",
+		"title":     "Build Gotcha",
+		"summary":   "Use go run instead of server.exe",
+		"content":   "Windows Defender blocks server.exe; prefer go run .",
+	}); err != nil {
+		t.Fatalf("memory.save: %v", err)
+	}
+
+	// Verify agent.beforeTurn injects both AGENTS.md and the 1-line memory index.
+	res, handled, _, err := h.RunHook(context.Background(), "agent.beforeTurn", map[string]any{
+		"sessionId":    "s1",
+		"systemPrompt": "Base prompt.",
+		"project":      map[string]any{"id": "p1", "name": "Demo", "rootPath": projDir},
+	})
+	if err != nil || handled {
+		t.Fatalf("RunHook: handled=%v err=%v", handled, err)
+	}
+	sp, _ := res["systemPrompt"].(string)
+	if !strings.Contains(sp, "Always run go test.") {
+		t.Fatalf("expected AGENTS.md in systemPrompt, got: %s", sp)
+	}
+	if !strings.Contains(sp, "Use go run instead of server.exe") {
+		t.Fatalf("expected memory index in systemPrompt, got: %s", sp)
+	}
+	// Full content should NOT be inlined in the prompt index (loaded on demand via memory_read).
+	if strings.Contains(sp, "Windows Defender blocks") {
+		t.Fatalf("expected only 1-line summary in index, got full content: %s", sp)
+	}
+}

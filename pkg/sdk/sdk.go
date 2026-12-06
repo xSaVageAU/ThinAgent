@@ -12,7 +12,14 @@ import (
 )
 
 // Host calls back into the application (e.g. "sessions.list", "secrets.get", "service.call").
-type Host struct{ peer *rpc.Peer }
+type Host struct {
+	peer      *rpc.Peer
+	pluginDir string
+	dataDir   string
+}
+
+func (h *Host) PluginDir() string { return h.pluginDir }
+func (h *Host) DataDir() string   { return h.dataDir }
 
 func (h *Host) Call(method string, params, result any) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -70,6 +77,13 @@ func ServeContext(h ContextHandler) error {
 	host.peer = rpc.NewPeer(os.Stdout, func(ctx context.Context, method string, params json.RawMessage) (any, error) {
 		switch method {
 		case "initialize":
+			var init struct {
+				PluginDir string `json:"pluginDir"`
+				DataDir   string `json:"dataDir"`
+			}
+			_ = json.Unmarshal(params, &init)
+			host.pluginDir = init.PluginDir
+			host.dataDir = init.DataDir
 			return map[string]any{}, nil
 		case "shutdown":
 			go func() { time.Sleep(50 * time.Millisecond); close(done) }()

@@ -284,8 +284,10 @@ func runAgent(ctx context.Context, host *sdk.Host, req runReq) (any, error) {
 	msgs := buildMessages(req.Session, sysPrompt)
 	maxSteps := getMaxSteps(host)
 	projectRoot := ""
+	projectID := ""
 	if req.Project != nil {
 		projectRoot = req.Project.RootPath
+		projectID = req.Project.ID
 	}
 
 	// Allow plugins on "agent.beforeTurn" to enrich the system prompt.
@@ -297,6 +299,7 @@ func runAgent(ctx context.Context, host *sdk.Host, req runReq) (any, error) {
 		"hook": "agent.beforeTurn",
 		"payload": map[string]any{
 			"sessionId":    req.Session.ID,
+			"project":      req.Project,
 			"systemPrompt": sysPrompt,
 		},
 	}, &hookRes)
@@ -475,6 +478,7 @@ func runAgent(ctx context.Context, host *sdk.Host, req runReq) (any, error) {
 						"name":        tc.Func.Name,
 						"arguments":   tc.Func.Arguments,
 						"projectRoot": projectRoot,
+						"projectId":   projectID,
 					},
 				}, &tres)
 				if terr != nil {
