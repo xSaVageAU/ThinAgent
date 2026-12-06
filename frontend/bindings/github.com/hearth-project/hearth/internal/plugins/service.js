@@ -46,6 +46,15 @@ export function Commands() {
 /**
  * @param {string} pluginID
  * @param {string} key
+ * @returns {$CancellablePromise<any>}
+ */
+export function GetState(pluginID, key) {
+    return $Call.ByID(3755717714, pluginID, key);
+}
+
+/**
+ * @param {string} pluginID
+ * @param {string} key
  * @returns {$CancellablePromise<boolean>}
  */
 export function HasSecret(pluginID, key) {
@@ -96,6 +105,16 @@ export function SetEnabled(id, enabled) {
  */
 export function SetSecret(pluginID, key, value) {
     return $Call.ByID(840740633, pluginID, key, value);
+}
+
+/**
+ * @param {string} pluginID
+ * @param {string} key
+ * @param {any} value
+ * @returns {$CancellablePromise<void>}
+ */
+export function SetState(pluginID, key, value) {
+    return $Call.ByID(272998222, pluginID, key, value);
 }
 
 /**

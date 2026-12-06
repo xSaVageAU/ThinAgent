@@ -43,3 +43,12 @@ To keep plugins composable and avoid imperative "plugin A disables plugin B" con
 
 ## Security stance
 Out-of-process gives crash isolation, **not** sandboxing. Because this is private-first, plugins are trusted code for now — **except** API keys/secrets, which live in an OS-backed secrets store scoped per plugin (never plaintext `settings.json`). Manifest capability enforcement and OS/WASM sandboxing can be layered in before self-extension or public distribution.
+
+## Storage layout (`internal/paths`)
+All runtime data lives under `<UserConfigDir>/Hearth` (or `$HEARTH_DATA_DIR` for isolated/portable instances):
+- `settings.json` — flat dotted-key core & plugin settings (profile-snapshottable).
+- `secrets.json` — DPAPI-encrypted per-plugin credentials (never exported).
+- `sessions/` — `_projects.json` + one `<sessionId>.json` per chat.
+- `plugins/` — user-installed & self-extended plugin directories.
+- `plugin-data/<pluginId>/` — durable plugin `dataDir` (plus `cache/` passed as `cacheDir`, and `state.json` backing UI-only `api.storage`).
+

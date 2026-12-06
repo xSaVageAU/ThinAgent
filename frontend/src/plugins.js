@@ -213,6 +213,12 @@ function makeApi(info, entry) {
         },
         /** Ask the chat view to re-render (e.g. after a setting changed). */
         requestRender: () => rerender(),
+        /** Lightweight per-plugin persistent JSON store (backed by plugin-data/<id>/state.json). */
+        storage: {
+            get: (k) => PluginSvc.GetState(id, k),
+            set: (k, v) => PluginSvc.SetState(id, k, v),
+            delete: (k) => PluginSvc.SetState(id, k, null),
+        },
         /** Call a method on this plugin's own backend process. */
         call: (method, params) => PluginSvc.Call(id, method, params),
     };

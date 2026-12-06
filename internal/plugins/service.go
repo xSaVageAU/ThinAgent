@@ -38,6 +38,14 @@ func (s *Service) HasSecret(pluginID, key string) bool {
 	return s.host.HasSecret(pluginID, key)
 }
 
+func (s *Service) GetState(pluginID, key string) (any, error) {
+	return s.host.GetState(pluginID, key)
+}
+
+func (s *Service) SetState(pluginID, key string, value any) error {
+	return s.host.SetState(pluginID, key, value)
+}
+
 // Call lets a plugin's UI talk to its own backend.
 func (s *Service) Call(id, method string, params any) (any, error) {
 	raw, err := s.host.Call(id, method, params)

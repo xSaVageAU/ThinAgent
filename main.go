@@ -12,6 +12,7 @@ import (
 
 	"github.com/hearth-project/hearth/internal/appinfo"
 	"github.com/hearth-project/hearth/internal/chat"
+	"github.com/hearth-project/hearth/internal/paths"
 	"github.com/hearth-project/hearth/internal/plugins"
 	"github.com/hearth-project/hearth/internal/secrets"
 	"github.com/hearth-project/hearth/internal/settings"
@@ -25,28 +26,28 @@ import (
 var assets embed.FS
 
 func main() {
-	cfg, err := os.UserConfigDir()
+	dirs, err := paths.Resolve(appinfo.Name)
 	if err != nil {
 		log.Fatal(err)
 	}
-	store, err := chat.NewStore(filepath.Join(cfg, appinfo.Name, "sessions"))
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	prefs, err := settings.NewService(filepath.Join(cfg, appinfo.Name, "settings.json"))
+	store, err := chat.NewStore(dirs.SessionsDir())
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	secretStore, err := secrets.NewStore(filepath.Join(cfg, appinfo.Name, "secrets.json"))
+	prefs, err := settings.NewService(dirs.SettingsFile())
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	secretStore, err := secrets.NewStore(dirs.SecretsFile())
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	chatSvc := chat.NewService(store, nil)
 	var onSettingsApplied func()
-	host := plugins.NewHost(pluginDirs(cfg), filepath.Join(cfg, appinfo.Name, "plugin-data"), plugins.Deps{
+	host := plugins.NewHost(pluginDirs(dirs), dirs.PluginDataRoot(), plugins.Deps{
 		Sessions:       func() (any, error) { return chatSvc.ListSessions() },
 		GetSession:     func(id string) (any, error) { return chatSvc.GetSession(id) },
 		SetSessionMeta: store.SetSessionMeta,
@@ -178,8 +179,8 @@ func (r pluginAgentResponder) RespondStream(ctx context.Context, s chat.Session,
 }
 
 // pluginDirs lists where plugins are discovered: $HEARTH_PLUGIN_DIRS, a
-// ./plugins dev folder (cwd or next to the exe), then the user config dir.
-func pluginDirs(cfg string) []string {
+// ./plugins dev folder (cwd or next to the exe), then the user plugins dir.
+func pluginDirs(d paths.Dirs) []string {
 	var dirs []string
 	if env := os.Getenv("HEARTH_PLUGIN_DIRS"); env != "" {
 		dirs = append(dirs, filepath.SplitList(env)...)
@@ -188,8 +189,8 @@ func pluginDirs(cfg string) []string {
 		dirs = append(dirs, filepath.Join(wd, "plugins"))
 	}
 	if exe, err := os.Executable(); err == nil {
-		d := filepath.Dir(exe)
-		dirs = append(dirs, filepath.Join(d, "plugins"), filepath.Join(d, "..", "plugins"))
+		p := filepath.Dir(exe)
+		dirs = append(dirs, filepath.Join(p, "plugins"), filepath.Join(p, "..", "plugins"))
 	}
-	return append(dirs, filepath.Join(cfg, appinfo.Name, "plugins"))
+	return append(dirs, d.UserPluginsDir())
 }

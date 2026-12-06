@@ -309,6 +309,7 @@ Available on api:
 - api.messages.registerRenderer(partType, fn(part, message) => HTMLElement|null)
     // Optional: attach el._update = (part, message) => ... for live streaming updates!
 - api.chat.getSession() / .onSessionChange(cb(session))
+- api.storage.get(key) / .set(key, val) / .delete(key) // persistent JSON state in plugin-data/<id>/state.json
 - api.requestRender()                            // re-render chat view
 - api.call(method, params)                       // JSON-RPC call to this plugin's own backend`
 
@@ -318,7 +319,7 @@ Each message is one JSON line terminated by \n. Log ONLY to stderr (stdout is th
 Backends can be compiled binaries ("command": "bin/foo") OR PATH runtimes ("command": "node", "args": ["index.js"] or "command": "python", "args": ["main.py"]).
 
 Host -> Plugin requests:
-- "initialize" { apiVersion, pluginDir, dataDir } -> {}   (REQUIRED: respond immediately on startup!)
+- "initialize" { apiVersion, pluginDir, dataDir, cacheDir } -> {}   (REQUIRED: respond immediately on startup!)
 - "shutdown" null -> null                                  (exit cleanly)
 - "command.run" { command, args, sessionId } -> { text }   (for contributes.commands)
 - "tools.list" {} -> { tools: [OpenAI function schemas] }  (for role: "tools.provider")

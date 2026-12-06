@@ -298,7 +298,9 @@ func (h *Host) spawn(p *Plugin) error {
 		}
 	}
 	dataDir := filepath.Join(h.dataRoot, p.Manifest.ID)
+	cacheDir := filepath.Join(dataDir, "cache")
 	_ = os.MkdirAll(dataDir, 0o755)
+	_ = os.MkdirAll(cacheDir, 0o755)
 
 	cmd := exec.Command(exe, p.Manifest.Backend.Args...)
 	cmd.Dir = p.Dir
@@ -335,7 +337,7 @@ func (h *Host) spawn(p *Plugin) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	init := map[string]any{"apiVersion": APIVersion, "pluginDir": p.Dir, "dataDir": dataDir}
+	init := map[string]any{"apiVersion": APIVersion, "pluginDir": p.Dir, "dataDir": dataDir, "cacheDir": cacheDir}
 	if err := pr.peer.Call(ctx, "initialize", init, nil); err != nil {
 		_ = cmd.Process.Kill()
 		return fmt.Errorf("initialize: %w", err)
@@ -930,4 +932,63 @@ func (h *Host) HasSecret(pluginID, key string) bool {
 		return false
 	}
 	return h.deps.Secrets.Has(pluginID, key)
+}
+
+func (h *Host) stateFile(pluginID string) string {
+	return filepath.Join(h.dataRoot, filepath.Base(pluginID), "state.json")
+}
+
+// GetState reads one key from a plugin's lightweight state.json store (used by UI-only api.storage).
+func (h *Host) GetState(pluginID, key string) (any, error) {
+	if !idRe.MatchString(pluginID) {
+		return nil, fmt.Errorf("invalid plugin id %q", pluginID)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	b, err := os.ReadFile(h.stateFile(pluginID))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, nil
+	}
+	return m[key], nil
+}
+
+// SetState writes (or deletes when value is nil) one key in a plugin's state.json store.
+func (h *Host) SetState(pluginID, key string, value any) error {
+	if !idRe.MatchString(pluginID) {
+		return fmt.Errorf("invalid plugin id %q", pluginID)
+	}
+	if strings.TrimSpace(key) == "" {
+		return errors.New("empty key")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	p := h.stateFile(pluginID)
+	m := map[string]any{}
+	if b, err := os.ReadFile(p); err == nil {
+		_ = json.Unmarshal(b, &m)
+	}
+	if value == nil {
+		delete(m, key)
+	} else {
+		m[key] = value
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
 }
