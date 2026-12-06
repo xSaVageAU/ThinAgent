@@ -993,12 +993,12 @@ dialog.about { width: min(340px, calc(100vw - 32px)); }
 }
 
 .work-body {
-    margin-top: 8px;
-    padding-left: 12px;
+    margin-top: 6px;
+    padding-left: 10px;
     border-left: 2px solid var(--border);
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 3px;
 }
 .work-body .part-text {
     font-size: 13px;

@@ -51,39 +51,47 @@ export function activate(api) {
     const style = document.createElement("style");
     style.textContent = `
 .tc-card {
-    margin: 6px 0;
+    margin: 0;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 7px;
     background: var(--sidebar-bg);
-    font-size: 12.5px;
+    font-size: 12px;
     overflow: hidden;
+    transition: border-color 0.12s, background 0.12s;
 }
+.tc-card:hover { background: var(--surface); }
+.tc-card[open] { margin: 4px 0; background: var(--sidebar-bg); }
 .tc-card > summary {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 7px 11px;
+    gap: 7px;
+    padding: 4px 9px;
     cursor: pointer;
     list-style: none;
     user-select: none;
 }
 .tc-card > summary::-webkit-details-marker { display: none; }
 .tc-dot {
-    width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto;
+    width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto;
     background: var(--accent);
 }
 .tc-dot.running { animation: pulse-dot 1.1s ease-in-out infinite; }
 .tc-dot.done { background: #4cc38a; }
 .tc-dot.error { background: #e5736b; }
-.tc-name { font-family: ui-monospace, Consolas, monospace; font-weight: 600; color: var(--text); }
+.tc-name { font-family: ui-monospace, Consolas, monospace; font-weight: 500; color: var(--text); }
 .tc-arg {
     flex: 1; min-width: 0; color: var(--muted);
     font-family: ui-monospace, Consolas, monospace; font-size: 11.5px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.tc-chev {
+    flex: 0 0 auto; font-size: 12px; color: var(--faint);
+    transition: transform 0.14s var(--ease);
+}
+.tc-card[open] > summary .tc-chev { transform: rotate(90deg); }
 .tc-body {
     border-top: 1px solid var(--border);
-    padding: 8px 11px;
+    padding: 7px 10px;
     display: flex; flex-direction: column; gap: 6px;
 }
 .tc-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--faint); }
@@ -115,7 +123,11 @@ export function activate(api) {
         const arg = document.createElement("span");
         arg.className = "tc-arg";
         arg.textContent = argSummary(d.name, d.arguments);
-        summary.append(dot, name, arg);
+        const chev = document.createElement("span");
+        chev.className = "tc-chev";
+        chev.setAttribute("aria-hidden", "true");
+        chev.textContent = "›";
+        summary.append(dot, name, arg, chev);
         details.append(summary);
 
         const body = document.createElement("div");
