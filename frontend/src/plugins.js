@@ -2,6 +2,7 @@ import {Events} from "@wailsio/runtime";
 import * as PluginSvc from "../bindings/github.com/hearth-project/hearth/internal/plugins/service.js";
 import {onSettingChange, pluginSettings, setPluginInfos, setSetting} from "./settings.js";
 import {refreshHub} from "./hub.js";
+import {registerInspectorSection, renderInspector} from "./inspector.js";
 
 // Plugin loader. Runs each plugin's UI module (ES module exporting activate(api)),
 // and reloads it whenever the host reports a new revision, with no app restart.
@@ -14,6 +15,7 @@ import {refreshHub} from "./hub.js";
 const loaded = new Map();
 let infos = [];
 let commands = [];
+let toolGroups = [];
 let rerender = () => {};
 let chain = Promise.resolve();
 
@@ -27,6 +29,7 @@ let currentSessionSnapshot = null;
 
 export const getCommands = () => commands;
 export const getPlugins = () => infos;
+export const getToolGroups = () => toolGroups;
 
 /** Called by main.js whenever the active session changes or a run finishes. */
 export function notifySessionChange(session) {
@@ -81,6 +84,7 @@ export function sync() {
 async function doSync() {
     infos = (await PluginSvc.List()) ?? [];
     commands = (await PluginSvc.Commands()) ?? [];
+    toolGroups = (await PluginSvc.Tools()) ?? [];
 
     const active = new Map(infos.filter((i) => i.state === "running" && i.manifest.ui).map((i) => [i.manifest.id, i]));
     for (const id of [...loaded.keys()]) {
@@ -92,6 +96,7 @@ async function doSync() {
     setPluginInfos(infos);
     refreshHub(infos);
     rerender();
+    renderInspector();
 }
 
 function unload(id) {
@@ -190,6 +195,14 @@ function makeApi(info, entry) {
                 partRenderers.push({pluginId: id, type: partType, fn});
                 rerender();
                 entry.disposers.push(rerender);
+            },
+        },
+        /** Register a collapsible/toggleable section in the right-side Inspector panel. */
+        inspector: {
+            addSection(def) {
+                const off = registerInspectorSection(id, def);
+                entry.disposers.push(off);
+                return off;
             },
         },
         /** Ask the chat view to re-render (e.g. after a setting changed). */

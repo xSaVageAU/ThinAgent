@@ -708,6 +708,90 @@ export class Theme {
 }
 
 /**
+ * ToolGroup lists tools exposed by one running tools.provider plugin.
+ */
+export class ToolGroup {
+    /**
+     * Creates a new ToolGroup instance.
+     * @param {Partial<ToolGroup>} [$$source = {}] - The source object to create the ToolGroup.
+     */
+    constructor($$source = {}) {
+        if (!("pluginId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["pluginId"] = "";
+        }
+        if (!("pluginName" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["pluginName"] = "";
+        }
+        if (!("tools" in $$source)) {
+            /**
+             * @member
+             * @type {ToolInfo[]}
+             */
+            this["tools"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ToolGroup instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ToolGroup}
+     */
+    static createFrom($$source = {}) {
+        const $$createField2_0 = $$createType21;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("tools" in $$parsedSource) {
+            $$parsedSource["tools"] = $$createField2_0($$parsedSource["tools"]);
+        }
+        return new ToolGroup(/** @type {Partial<ToolGroup>} */($$parsedSource));
+    }
+}
+
+export class ToolInfo {
+    /**
+     * Creates a new ToolInfo instance.
+     * @param {Partial<ToolInfo>} [$$source = {}] - The source object to create the ToolInfo.
+     */
+    constructor($$source = {}) {
+        if (!("name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (!("description" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["description"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ToolInfo instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ToolInfo}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ToolInfo(/** @type {Partial<ToolInfo>} */($$parsedSource));
+    }
+}
+
+/**
  * UI is an ES module in the plugin dir exporting activate(api).
  */
 export class UI {
@@ -759,3 +843,5 @@ const $$createType16 = Contributes.createFrom;
 const $$createType17 = Option.createFrom;
 const $$createType18 = $Create.Array($$createType17);
 const $$createType19 = $Create.Map($Create.Any, $Create.Any);
+const $$createType20 = ToolInfo.createFrom;
+const $$createType21 = $Create.Array($$createType20);

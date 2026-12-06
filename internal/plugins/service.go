@@ -17,6 +17,8 @@ func (s *Service) List() []Info { return s.host.List() }
 
 func (s *Service) Commands() []CommandInfo { return s.host.Commands() }
 
+func (s *Service) Tools() []ToolGroup { return s.host.Tools() }
+
 func (s *Service) Reload(id string) { s.host.Reload(id) }
 
 func (s *Service) SetEnabled(id string, enabled bool) error { return s.host.SetEnabled(id, enabled) }

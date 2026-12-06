@@ -3,7 +3,8 @@ import * as Chat from "../bindings/github.com/hearth-project/hearth/internal/cha
 
 import {initMenu, openAbout, syncTopbarMenu} from "./menu.js";
 import {initHub, openHub, toggleHub} from "./hub.js";
-import {decorateMessage, getCommands, initPlugins, notifySessionChange, renderPluginPart} from "./plugins.js";
+import {decorateMessage, getCommands, getPlugins, getToolGroups, initPlugins, notifySessionChange, renderPluginPart} from "./plugins.js";
+import {initInspector, renderInspector, toggleInspector} from "./inspector.js";
 import {getSetting, init as initSettings, onSettingChange, openSettings, setSetting, toggleSettings} from "./settings.js";
 import {backToChat, currentView, onViewChange, registerView, showView} from "./views.js";
 
@@ -561,6 +562,7 @@ function render() {
     renderChatFull();
     updateSendState();
     notifySessionChange(active);
+    renderInspector();
 }
 
 // ----- Live Streaming Event Handler ----------------------------------------
@@ -662,6 +664,7 @@ function handleChatEvent(rawEv) {
             renderSidebar();
             updateSendState();
             notifySessionChange(active);
+            renderInspector();
         });
     }
 }
@@ -835,6 +838,7 @@ composer.addEventListener("submit", (e) => {
 
 const hubBtn = document.getElementById("open-hub");
 const settingsBtn = document.getElementById("open-settings");
+const inspectorToggle = document.getElementById("toggle-inspector");
 const appMenu = document.getElementById("app-menu");
 
 const TOPBAR_BUTTONS = {
@@ -871,6 +875,7 @@ onViewChange((view) => {
     settingsBtn.classList.toggle("active", isSettings);
     settingsBtn.setAttribute("aria-pressed", String(isSettings));
     sidebarToggle.disabled = view !== "chat";
+    if (inspectorToggle) inspectorToggle.disabled = view !== "chat";
 });
 
 newProjectBtn.addEventListener("click", addProject);
@@ -878,6 +883,7 @@ newChatBtn.addEventListener("click", () => startNewChat(active?.projectId ?? dra
 settingsBtn.addEventListener("click", () => toggleSettings());
 hubBtn.addEventListener("click", () => toggleHub());
 sidebarToggle.addEventListener("click", toggleSidebar);
+if (inspectorToggle) inspectorToggle.addEventListener("click", () => toggleInspector());
 
 sessionList.addEventListener("click", (e) => {
     const delProj = e.target.closest("[data-delete-project]");
@@ -926,6 +932,9 @@ document.addEventListener("keydown", (e) => {
     } else if (key === "b" && currentView() === "chat") {
         e.preventDefault();
         toggleSidebar();
+    } else if (key === "i" && currentView() === "chat") {
+        e.preventDefault();
+        toggleInspector();
     } else if (key === ",") {
         e.preventDefault();
         toggleSettings();
@@ -956,6 +965,18 @@ onSettingChange((k) => {
 });
 initSettings().then(() => {
     syncTopbarButtons();
+    initInspector({
+        contextProvider: () => {
+            const pid = active ? active.projectId : draftProjectId;
+            return {
+                session: active,
+                project: pid ? projectById(pid) : null,
+                plugins: getPlugins(),
+                tools: getToolGroups(),
+                getSetting,
+            };
+        },
+    });
     return initPlugins({onChange: render});
 });
 initMenu(

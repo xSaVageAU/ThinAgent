@@ -98,6 +98,15 @@ export function SetSecret(pluginID, key, value) {
     return $Call.ByID(840740633, pluginID, key, value);
 }
 
+/**
+ * @returns {$CancellablePromise<$models.ToolGroup[]>}
+ */
+export function Tools() {
+    return $Call.ByID(219203350).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType7($result);
+    }));
+}
+
 // Private type creation functions
 const $$createType0 = $models.CommandInfo.createFrom;
 const $$createType1 = $Create.Array($$createType0);
@@ -105,3 +114,5 @@ const $$createType2 = $models.Info.createFrom;
 const $$createType3 = $Create.Array($$createType2);
 const $$createType4 = $models.RoleProvider.createFrom;
 const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = $models.ToolGroup.createFrom;
+const $$createType7 = $Create.Array($$createType6);
