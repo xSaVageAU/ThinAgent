@@ -86,12 +86,18 @@ dialog.git-diff-modal {
     background: var(--bg);
     color: var(--text);
     box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    overflow: hidden;
+}
+dialog.git-diff-modal[open] {
+    display: flex;
+    flex-direction: column;
 }
 dialog.git-diff-modal::backdrop {
     background: rgba(0, 0, 0, 0.55);
     backdrop-filter: blur(2px);
 }
 .git-modal-head {
+    flex: 0 0 auto;
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
     padding: 12px 16px; border-bottom: 1px solid var(--border);
     background: var(--sidebar-bg);
@@ -106,7 +112,8 @@ dialog.git-diff-modal::backdrop {
 }
 .git-modal-close:hover { background: var(--surface-hover); color: var(--text); }
 .git-diff-body {
-    max-height: calc(82vh - 52px);
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
     padding: 12px 14px;
     display: flex;
@@ -116,6 +123,7 @@ dialog.git-diff-modal::backdrop {
     scrollbar-color: var(--surface-active) transparent;
 }
 .git-diff-file {
+    flex: 0 0 auto;
     border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--sidebar-bg);
