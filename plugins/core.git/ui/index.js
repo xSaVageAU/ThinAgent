@@ -107,19 +107,61 @@ dialog.git-diff-modal::backdrop {
 .git-modal-close:hover { background: var(--surface-hover); color: var(--text); }
 .git-diff-body {
     max-height: calc(82vh - 52px);
-    overflow: auto;
-    padding: 10px 0;
+    overflow-y: auto;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--surface-active) transparent;
+}
+.git-diff-file {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--sidebar-bg);
+    overflow: hidden;
+}
+.git-diff-file > summary {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+.git-diff-file:not([open]) > summary { border-bottom: 0; }
+.git-diff-file > summary::-webkit-details-marker { display: none; }
+.git-diff-file-chev {
+    color: var(--faint); font-size: 13px; transition: transform 0.14s var(--ease);
+}
+.git-diff-file[open] > summary .git-diff-file-chev { transform: rotate(90deg); }
+.git-diff-file-name {
+    flex: 1; min-width: 0;
+    font: 12.5px ui-monospace, Consolas, monospace; font-weight: 600; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.git-diff-lines {
+    overflow-x: auto;
+    padding: 6px 0;
     font: 12px/1.5 ui-monospace, Consolas, monospace;
     scrollbar-width: thin;
     scrollbar-color: var(--surface-active) transparent;
 }
 .git-diff-line {
-    padding: 0 16px;
+    padding: 0 12px;
     white-space: pre;
+    min-width: max-content;
 }
 .git-diff-line.add { background: rgba(76, 195, 138, 0.12); color: #8fe3b8; }
 .git-diff-line.del { background: rgba(229, 115, 107, 0.12); color: #f2a29c; }
-.git-diff-line.hunk { background: rgba(var(--accent-rgb), 0.1); color: var(--accent); margin-top: 6px; }
+.git-diff-line.hunk { background: rgba(var(--accent-rgb), 0.1); color: var(--accent); margin-top: 6px; padding-top: 2px; padding-bottom: 2px; }
+.git-diff-line.hunk:first-child { margin-top: 0; }
 .git-diff-line.meta { color: var(--faint); }
 `;
     document.head.append(style);
@@ -153,23 +195,79 @@ dialog.git-diff-modal::backdrop {
 
         try {
             const res = await api.call("git.diff", {path: rootPath, file: file || "", staged: !!staged, untracked: !!untracked});
-            const diffText = res?.diff ?? "(no diff)";
+            const diffText = String(res?.diff ?? "(no diff)").replace(/\r\n/g, "\n");
             body.replaceChildren();
-            for (const line of String(diffText).replace(/\r\n/g, "\n").split("\n")) {
-                const row = document.createElement("div");
-                let cls = "git-diff-line";
-                if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff ") || line.startsWith("index ")) {
-                    cls += " meta";
-                } else if (line.startsWith("@@")) {
-                    cls += " hunk";
-                } else if (line.startsWith("+")) {
-                    cls += " add";
-                } else if (line.startsWith("-")) {
-                    cls += " del";
+
+            // Split unified diff into per-file sections so multi-file diffs are clearly separated.
+            const sections = [];
+            let cur = null;
+            for (const line of diffText.split("\n")) {
+                if (line.startsWith("diff --git ")) {
+                    const m = line.match(/^diff --git a\/(.+?) b\/(.+)$/);
+                    cur = {name: m ? m[2] : line.slice(11), lines: [], add: 0, del: 0};
+                    sections.push(cur);
+                    continue;
                 }
-                row.className = cls;
-                row.textContent = line || " ";
-                body.append(row);
+                if (!cur) {
+                    cur = {name: file || "Diff", lines: [], add: 0, del: 0};
+                    sections.push(cur);
+                }
+                if (line.startsWith("index ") || line.startsWith("--- ") || line.startsWith("+++ ")) {
+                    continue;
+                }
+                if (line.startsWith("+")) cur.add++;
+                else if (line.startsWith("-")) cur.del++;
+                cur.lines.push(line);
+            }
+
+            if (!file && sections.length > 1) {
+                title.textContent = `Working tree diff (${sections.length} files)`;
+            }
+
+            for (const sec of sections) {
+                const det = document.createElement("details");
+                det.className = "git-diff-file";
+                det.open = true;
+
+                const sum = document.createElement("summary");
+                const chev = document.createElement("span");
+                chev.className = "git-diff-file-chev";
+                chev.textContent = "›";
+                const fname = document.createElement("span");
+                fname.className = "git-diff-file-name";
+                fname.textContent = sec.name;
+                fname.title = sec.name;
+                const st = document.createElement("span");
+                st.className = "git-fstat";
+                if (sec.add > 0) {
+                    const a = document.createElement("span");
+                    a.className = "git-add";
+                    a.textContent = `+${sec.add}`;
+                    st.append(a);
+                }
+                if (sec.del > 0) {
+                    const d = document.createElement("span");
+                    d.className = "git-del";
+                    d.textContent = `-${sec.del}`;
+                    st.append(d);
+                }
+                sum.append(chev, fname, st);
+                det.append(sum);
+
+                const linesEl = document.createElement("div");
+                linesEl.className = "git-diff-lines";
+                for (const line of sec.lines) {
+                    const row = document.createElement("div");
+                    let cls = "git-diff-line";
+                    if (line.startsWith("@@")) cls += " hunk";
+                    else if (line.startsWith("+")) cls += " add";
+                    else if (line.startsWith("-")) cls += " del";
+                    row.className = cls;
+                    row.textContent = line || " ";
+                    linesEl.append(row);
+                }
+                det.append(linesEl);
+                body.append(det);
             }
         } catch (e) {
             body.replaceChildren();
