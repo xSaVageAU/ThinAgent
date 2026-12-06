@@ -25,7 +25,7 @@ export const ACCENTS = [
     {id: "rose", rgb: "232, 116, 150"},
 ];
 
-const DEFAULTS = {theme: "dusk", accent: "blue", density: "compact", sidebarWidth: 224, fontSize: 14.5};
+const DEFAULTS = {theme: "dusk", accent: "blue", density: "compact", sidebarWidth: 224, fontSize: 14.5, workStyle: "interleaved"};
 const PREFIX = "appearance.";
 
 let raw = {}; // every stored key
@@ -125,8 +125,10 @@ function apply() {
 
 function setAppearance(key, value) {
     values[key] = value;
+    raw[PREFIX + key] = value;
     apply();
     Prefs.Set(PREFIX + key, value).catch(console.error);
+    for (const cb of listeners) cb(PREFIX + key, value);
 }
 
 // ----- Built-in Appearance section -------------------------------------------
@@ -178,6 +180,15 @@ function renderAppearance(container) {
     sizeOut = sizeField.querySelector(".label span");
 
     const layoutCard = el("div", {className: "settings-card"},
+        field("Agent work display", seg(
+            [
+                {id: "interleaved", label: "Interleaved"},
+                {id: "drawer", label: "Drawer"},
+                {id: "expanded", label: "Expanded"},
+            ],
+            values.workStyle,
+            (v) => setAppearance("workStyle", v),
+        ), undefined, "Interleaved groups tool batches between text (Claude style). Drawer collapses all work when done (Antigravity style). Expanded shows every step inline."),
         field("Chat list density", seg(
             [{id: "compact", label: "Compact"}, {id: "comfortable", label: "Comfortable"}],
             values.density,

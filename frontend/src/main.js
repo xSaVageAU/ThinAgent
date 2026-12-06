@@ -4,7 +4,7 @@ import * as Chat from "../bindings/github.com/hearth-project/hearth/internal/cha
 import {initMenu, openAbout, syncTopbarMenu} from "./menu.js";
 import {initHub, openHub, toggleHub} from "./hub.js";
 import {decorateMessage, getCommands, initPlugins, notifySessionChange, renderPluginPart} from "./plugins.js";
-import {getSetting, init as initSettings, openSettings, setSetting, toggleSettings} from "./settings.js";
+import {getSetting, init as initSettings, onSettingChange, openSettings, setSetting, toggleSettings} from "./settings.js";
 import {backToChat, currentView, onViewChange, registerView, showView} from "./views.js";
 
 // Enables data-wml-openURL links so they open in the system browser.
@@ -58,8 +58,10 @@ let bufferedEvents = [];
 
 // Incremental DOM caches for the currently rendered session.
 let renderedSessionId = null;
-/** @type {Map<string, {wrap: HTMLElement, bubble: HTMLElement, workDrawer: HTMLDetailsElement, workLabel: HTMLElement, workBody: HTMLElement, answer: HTMLElement, status: HTMLElement, parts: Map<string, HTMLElement>}>} */
+/** @type {Map<string, {wrap: HTMLElement, bubble: HTMLElement, body: HTMLElement, liveStatus: HTMLElement, status: HTMLElement, parts: Map<string, HTMLElement>, openGroup: {el: HTMLDetailsElement, label: HTMLElement, body: HTMLElement, parts: any[]} | null}>} */
 const msgNodes = new Map();
+
+const workStyle = () => getSetting("appearance.workStyle") || "interleaved";
 
 const timeFmt = new Intl.DateTimeFormat(undefined, {hour: "numeric", minute: "2-digit"});
 const activeId = () => active?.id ?? null;
@@ -272,53 +274,99 @@ function lastWorkIndex(parts) {
     return idx;
 }
 
-function updateWorkDrawer(entry, m) {
-    const isAssistant = m.role === "assistant";
-    const streaming = m.status === "streaming";
+function isWorkPart(p) {
+    return p.type === "tool_call" || p.type === "reasoning";
+}
+
+function summarizeWorkBatch(parts) {
+    // If any tool in this batch is currently running, show its live activity label.
+    for (let i = parts.length - 1; i >= 0; i--) {
+        if (parts[i].type === "tool_call" && parts[i].data?.status === "running") {
+            return {text: toolActivityLabel(parts[i]), active: true};
+        }
+    }
+    const counts = {read: [], list: 0, grep: 0, write: [], edit: [], shell: 0, other: [], reasoning: 0};
+    for (const p of parts) {
+        if (p.type === "reasoning") {
+            counts.reasoning++;
+            continue;
+        }
+        if (p.type !== "tool_call") continue;
+        const name = p.data?.name || "";
+        const args = parseToolArgs(p.data?.arguments);
+        const file = baseName(args.path);
+        switch (name) {
+            case "read_file": counts.read.push(file); break;
+            case "list_dir": counts.list++; break;
+            case "grep_search": counts.grep++; break;
+            case "write_file": counts.write.push(file); break;
+            case "edit_file": counts.edit.push(file); break;
+            case "run_shell": counts.shell++; break;
+            default: counts.other.push(name); break;
+        }
+    }
+    const clauses = [];
+    if (counts.read.length === 1 && counts.read[0]) clauses.push(`read ${counts.read[0]}`);
+    else if (counts.read.length > 0) clauses.push(`read ${counts.read.length} file${counts.read.length === 1 ? "" : "s"}`);
+    if (counts.list > 0) clauses.push(counts.list === 1 ? "explored project" : `explored ${counts.list} dirs`);
+    if (counts.grep > 0) clauses.push(counts.grep === 1 ? "searched files" : `${counts.grep} searches`);
+    if (counts.write.length === 1 && counts.write[0]) clauses.push(`wrote ${counts.write[0]}`);
+    else if (counts.write.length > 0) clauses.push(`wrote ${counts.write.length} file${counts.write.length === 1 ? "" : "s"}`);
+    if (counts.edit.length === 1 && counts.edit[0]) clauses.push(`edited ${counts.edit[0]}`);
+    else if (counts.edit.length > 0) clauses.push(`edited ${counts.edit.length} file${counts.edit.length === 1 ? "" : "s"}`);
+    if (counts.shell > 0) clauses.push(counts.shell === 1 ? "ran a command" : `ran ${counts.shell} commands`);
+    if (counts.other.length > 0) clauses.push(`ran ${counts.other.length} tool${counts.other.length === 1 ? "" : "s"}`);
+
+    if (clauses.length === 0) {
+        return {text: counts.reasoning > 0 ? "Thought" : "Worked", active: false};
+    }
+    const joined = clauses.join(", ");
+    return {text: joined.charAt(0).toUpperCase() + joined.slice(1), active: false};
+}
+
+function liveActivityFor(m) {
     const parts = m.parts ?? [];
-    const hasWork = isAssistant && hasWorkParts(m);
-    const showInitialThinking = isAssistant && streaming && parts.length === 0;
-
-    entry.workDrawer.hidden = !hasWork && !showInitialThinking;
-    entry.workDrawer.classList.toggle("is-working", streaming);
-
-    if (!hasWork && !showInitialThinking) return;
-
-    if (streaming) {
-        let label = "Thinking…";
-        // Check for any currently running tool_call first.
-        for (let i = parts.length - 1; i >= 0; i--) {
-            if (parts[i].type === "tool_call" && parts[i].data?.status === "running") {
-                label = toolActivityLabel(parts[i]);
-                break;
-            }
-            if (parts[i].type === "reasoning") {
-                label = "Thinking…";
-                break;
-            }
-            if (parts[i].type === "tool_call") {
-                label = "Thinking…";
-                break;
-            }
+    for (let i = parts.length - 1; i >= 0; i--) {
+        if (parts[i].type === "tool_call" && parts[i].data?.status === "running") {
+            return toolActivityLabel(parts[i]);
         }
-        entry.workLabel.textContent = label;
-    } else {
-        const dur = formatDuration(m.meta?.durationMs);
-        const toolCount = parts.filter((p) => p.type === "tool_call").length;
-        if (dur) {
-            entry.workLabel.textContent = `Worked for ${dur}`;
-        } else if (toolCount > 0) {
-            entry.workLabel.textContent = `Worked · ${toolCount} tool call${toolCount === 1 ? "" : "s"}`;
-        } else {
-            entry.workLabel.textContent = "Thought";
-        }
+        if (parts[i].type === "reasoning") return "Thinking…";
+        if (parts[i].type === "tool_call") return "Thinking…";
+    }
+    return "Thinking…";
+}
+
+function makeWorkDrawerEl(labelText, active = false) {
+    const details = document.createElement("details");
+    details.className = "work-drawer" + (active ? " is-working" : "");
+    const summary = document.createElement("summary");
+    summary.className = "work-summary";
+    const label = document.createElement("span");
+    label.className = "work-label";
+    label.textContent = labelText;
+    const chev = document.createElement("span");
+    chev.className = "work-chevron";
+    chev.setAttribute("aria-hidden", "true");
+    chev.textContent = "›";
+    summary.append(label, chev);
+    const body = document.createElement("div");
+    body.className = "work-body";
+    details.append(summary, body);
+    return {el: details, label, body};
+}
+
+function updateLiveStatus(entry, m) {
+    const show = m.role === "assistant" && m.status === "streaming";
+    entry.liveStatus.hidden = !show;
+    if (show) {
+        entry.liveStatus.textContent = liveActivityFor(m);
     }
 }
 
 function updateMessageStatus(entry, m) {
     entry.bubble.classList.toggle("from-plugin", Boolean(m.source));
     entry.wrap.classList.toggle("streaming", m.status === "streaming");
-    updateWorkDrawer(entry, m);
+    updateLiveStatus(entry, m);
 
     if (m.status === "cancelled") {
         entry.status.textContent = "Stopped";
@@ -334,6 +382,90 @@ function updateMessageStatus(entry, m) {
     }
 }
 
+function populateMessageBody(entry, m) {
+    entry.body.replaceChildren();
+    entry.parts.clear();
+    entry.openGroup = null;
+
+    const parts = m.parts?.length ? m.parts : m.text ? [{id: `${m.id}-p0`, type: "text", text: m.text}] : [];
+    const mode = workStyle();
+
+    // User messages, plugin outputs, or "expanded" mode: render all parts chronologically inline.
+    if (m.role !== "assistant" || m.source || mode === "expanded") {
+        for (const p of parts) {
+            const pn = createPartNode(p, m);
+            entry.parts.set(p.id, pn);
+            entry.body.append(pn);
+        }
+        return;
+    }
+
+    // "drawer" mode (Antigravity style): once finished, collapse all work up through the last
+    // tool/reasoning part into one top-level "Worked for Xs" drawer. While streaming, use
+    // interleaved rendering so text never flashes and disappears mid-turn!
+    if (mode === "drawer" && m.status !== "streaming" && hasWorkParts(m)) {
+        const splitAt = lastWorkIndex(parts);
+        const dur = formatDuration(m.meta?.durationMs);
+        const toolCount = parts.filter((p) => p.type === "tool_call").length;
+        const label = dur
+            ? `Worked for ${dur}`
+            : toolCount > 0
+                ? `Worked · ${toolCount} tool call${toolCount === 1 ? "" : "s"}`
+                : "Thought";
+        const drawer = makeWorkDrawerEl(label, false);
+        for (let i = 0; i <= splitAt; i++) {
+            const pn = createPartNode(parts[i], m);
+            entry.parts.set(parts[i].id, pn);
+            drawer.body.append(pn);
+        }
+        entry.body.append(drawer.el);
+        for (let i = splitAt + 1; i < parts.length; i++) {
+            const pn = createPartNode(parts[i], m);
+            entry.parts.set(parts[i].id, pn);
+            entry.body.append(pn);
+        }
+        return;
+    }
+
+    // "interleaved" mode (Claude Code style — also used during live streaming for "drawer"):
+    // Text stays permanently in place; consecutive tool_call/reasoning parts group into
+    // collapsible batches right between text blocks.
+    for (const p of parts) {
+        appendPartInterleaved(entry, m, p);
+    }
+}
+
+function appendPartInterleaved(entry, m, p) {
+    const pn = createPartNode(p, m);
+    entry.parts.set(p.id, pn);
+
+    if (m.role === "assistant" && !m.source && workStyle() !== "expanded" && isWorkPart(p)) {
+        if (!entry.openGroup) {
+            const d = makeWorkDrawerEl("", false);
+            entry.openGroup = {...d, parts: []};
+            entry.body.append(d.el);
+        }
+        entry.openGroup.parts.push(p);
+        entry.openGroup.body.append(pn);
+        const sum = summarizeWorkBatch(entry.openGroup.parts);
+        entry.openGroup.label.textContent = sum.text;
+        entry.openGroup.el.classList.toggle("is-working", sum.active);
+    } else {
+        entry.openGroup = null;
+        entry.body.append(pn);
+    }
+    return pn;
+}
+
+function refreshWorkGroupSummaries(entry, m) {
+    if (entry.openGroup) {
+        const sum = summarizeWorkBatch(entry.openGroup.parts);
+        entry.openGroup.label.textContent = sum.text;
+        entry.openGroup.el.classList.toggle("is-working", sum.active);
+    }
+    updateLiveStatus(entry, m);
+}
+
 function mountMessage(m) {
     const wrap = document.createElement("div");
     wrap.className = `message ${m.role}` + (m.id === freshId ? " fresh" : "");
@@ -342,37 +474,14 @@ function mountMessage(m) {
     const bubble = document.createElement("div");
     bubble.className = "bubble";
 
-    const workDrawer = document.createElement("details");
-    workDrawer.className = "work-drawer";
-    workDrawer.hidden = true;
-    const workSummary = document.createElement("summary");
-    workSummary.className = "work-summary";
-    const workLabel = document.createElement("span");
-    workLabel.className = "work-label";
-    const workChev = document.createElement("span");
-    workChev.className = "work-chevron";
-    workChev.setAttribute("aria-hidden", "true");
-    workChev.textContent = "›";
-    workSummary.append(workLabel, workChev);
-    const workBody = document.createElement("div");
-    workBody.className = "work-body";
-    workDrawer.append(workSummary, workBody);
+    const body = document.createElement("div");
+    body.className = "message-body";
 
-    const answer = document.createElement("div");
-    answer.className = "message-answer";
+    const liveStatus = document.createElement("div");
+    liveStatus.className = "live-status";
+    liveStatus.hidden = true;
 
-    bubble.append(workDrawer, answer);
-
-    const partsMap = new Map();
-    const parts = m.parts?.length ? m.parts : m.text ? [{id: `${m.id}-p0`, type: "text", text: m.text}] : [];
-    const splitAt = m.role === "assistant" ? lastWorkIndex(parts) : -1;
-    for (let i = 0; i < parts.length; i++) {
-        const p = parts[i];
-        const pn = createPartNode(p, m);
-        partsMap.set(p.id, pn);
-        if (i <= splitAt) workBody.append(pn);
-        else answer.append(pn);
-    }
+    bubble.append(body, liveStatus);
 
     const status = document.createElement("div");
     status.className = "message-status";
@@ -385,7 +494,8 @@ function mountMessage(m) {
 
     wrap.append(bubble, status, time);
 
-    const entry = {wrap, bubble, workDrawer, workLabel, workBody, answer, status, parts: partsMap};
+    const entry = {wrap, bubble, body, liveStatus, status, parts: new Map(), openGroup: null};
+    populateMessageBody(entry, m);
     updateMessageStatus(entry, m);
 
     if (m.status !== "streaming") {
@@ -479,20 +589,11 @@ function handleChatEvent(rawEv) {
 
         if (ev.type === "part.added" && ev.part) {
             msg.parts = msg.parts ?? [];
-            msg.parts.push({...ev.part});
+            const added = {...ev.part};
+            msg.parts.push(added);
             if (entry) {
-                const pn = createPartNode(ev.part, msg);
-                entry.parts.set(ev.part.id, pn);
-                if (msg.role === "assistant" && (ev.part.type === "tool_call" || ev.part.type === "reasoning")) {
-                    // Move any prior intermediate narration text from answer into the work drawer.
-                    while (entry.answer.firstChild) {
-                        entry.workBody.append(entry.answer.firstChild);
-                    }
-                    entry.workBody.append(pn);
-                } else {
-                    entry.answer.append(pn);
-                }
-                updateWorkDrawer(entry, msg);
+                appendPartInterleaved(entry, msg, added);
+                updateLiveStatus(entry, msg);
             }
         } else if (ev.type === "part.delta") {
             msg.parts = msg.parts ?? [];
@@ -506,27 +607,29 @@ function handleChatEvent(rawEv) {
             if (entry) {
                 let pn = entry.parts.get(ev.partId);
                 if (!pn) {
-                    pn = createPartNode({...p, text: ""}, msg);
-                    entry.parts.set(ev.partId, pn);
-                    entry.answer.append(pn);
+                    pn = appendPartInterleaved(entry, msg, {...p, text: ""});
                 }
                 if (typeof pn._update === "function") {
                     pn._update(p, msg);
                 } else {
                     pn.append(document.createTextNode(ev.delta ?? ""));
                 }
-                updateWorkDrawer(entry, msg);
+                updateLiveStatus(entry, msg);
             }
         } else if (ev.type === "part.updated" && ev.part) {
             const idx = msg.parts?.findIndex((x) => x.id === ev.part.id) ?? -1;
             if (idx >= 0) msg.parts[idx] = {...ev.part};
             if (entry) {
+                if (entry.openGroup) {
+                    const gi = entry.openGroup.parts.findIndex((x) => x.id === ev.part.id);
+                    if (gi >= 0) entry.openGroup.parts[gi] = {...ev.part};
+                }
                 const old = entry.parts.get(ev.part.id);
                 const fresh = createPartNode(ev.part, msg);
                 entry.parts.set(ev.part.id, fresh);
                 if (old) old.replaceWith(fresh);
-                else entry.workBody.append(fresh);
-                updateWorkDrawer(entry, msg);
+                else entry.body.append(fresh);
+                refreshWorkGroupSummaries(entry, msg);
             }
         }
         if (stick) scrollToBottom();
@@ -545,6 +648,11 @@ function handleChatEvent(rawEv) {
                 msg.text = (msg.parts ?? []).filter((x) => x.type === "text").map((x) => x.text).join("\n");
                 const entry = msgNodes.get(ev.messageId);
                 if (entry) {
+                    if (workStyle() === "drawer" && hasWorkParts(msg)) {
+                        populateMessageBody(entry, msg);
+                    } else {
+                        refreshWorkGroupSummaries(entry, msg);
+                    }
                     updateMessageStatus(entry, msg);
                     decorateMessage(entry.wrap, msg);
                 }
@@ -843,6 +951,9 @@ if (/Mac/i.test(navigator.platform)) document.body.classList.add("is-mac");
 Events.On("chat:event", handleChatEvent);
 
 initHub();
+onSettingChange((k) => {
+    if (k === "appearance.workStyle") renderChatFull();
+});
 initSettings().then(() => {
     syncTopbarButtons();
     return initPlugins({onChange: render});

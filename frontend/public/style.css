@@ -928,13 +928,30 @@ dialog.about { width: min(340px, calc(100vw - 32px)); }
     color: var(--text);
 }
 
-/* ----- Collapsible Work Drawer --------------------------------------------- */
+/* ----- Collapsible Work Drawer & Interleaved Groups ------------------------ */
+
+.message-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
 
 .work-drawer {
-    margin-bottom: 10px;
+    margin: 2px 0;
 }
 .work-drawer[hidden] { display: none; }
-.work-drawer + .message-answer:empty { display: none; }
+
+.live-status {
+    margin-top: 8px;
+    font-size: 12.5px;
+    background: linear-gradient(90deg, var(--muted) 0%, var(--text) 50%, var(--muted) 100%);
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: work-shimmer 1.8s linear infinite;
+}
+.live-status[hidden] { display: none; }
 
 .work-summary {
     display: inline-flex;
