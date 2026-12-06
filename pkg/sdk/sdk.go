@@ -11,18 +11,37 @@ import (
 	"github.com/hearth-project/hearth/pkg/rpc"
 )
 
-// Host calls back into the application (e.g. "sessions.list").
+// Host calls back into the application (e.g. "sessions.list", "secrets.get", "service.call").
 type Host struct{ peer *rpc.Peer }
 
 func (h *Host) Call(method string, params, result any) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	return h.peer.Call(ctx, method, params, result)
 }
 
-// Handler serves plugin methods such as "command.run". Return rpc errors or
-// plain errors; they are relayed to the host.
+func (h *Host) CallContext(ctx context.Context, method string, params, result any) error {
+	return h.peer.Call(ctx, method, params, result)
+}
+
+func (h *Host) Notify(method string, params any) error {
+	return h.peer.Notify(method, params)
+}
+
+// EmitStream sends a streaming chunk/event notification for a streamId (e.g. runId).
+func (h *Host) EmitStream(streamID string, payload any) error {
+	return h.peer.Notify("stream.event", map[string]any{
+		"streamId": streamID,
+		"payload":  payload,
+	})
+}
+
+// Handler serves plugin methods such as "command.run" or "agent.run".
+// Return rpc errors or plain errors; they are relayed to the host.
 type Handler func(host *Host, method string, params json.RawMessage) (any, error)
+
+// ContextHandler is like Handler but also receives a cancellable context.
+type ContextHandler func(ctx context.Context, host *Host, method string, params json.RawMessage) (any, error)
 
 // CommandCall is the params of the "command.run" method.
 type CommandCall struct {
@@ -39,9 +58,16 @@ type CommandResult struct {
 // Serve runs the plugin until the host closes the pipe or sends "shutdown".
 // Log to stderr only: stdout is the protocol channel.
 func Serve(h Handler) error {
+	return ServeContext(func(_ context.Context, host *Host, method string, params json.RawMessage) (any, error) {
+		return h(host, method, params)
+	})
+}
+
+// ServeContext is like Serve, passing a cancellable context to each request handler.
+func ServeContext(h ContextHandler) error {
 	host := &Host{}
 	done := make(chan struct{})
-	host.peer = rpc.NewPeer(os.Stdout, func(method string, params json.RawMessage) (any, error) {
+	host.peer = rpc.NewPeer(os.Stdout, func(ctx context.Context, method string, params json.RawMessage) (any, error) {
 		switch method {
 		case "initialize":
 			return map[string]any{}, nil
@@ -49,7 +75,7 @@ func Serve(h Handler) error {
 			go func() { time.Sleep(50 * time.Millisecond); close(done) }()
 			return nil, nil
 		}
-		return h(host, method, params)
+		return h(ctx, host, method, params)
 	})
 	errc := make(chan error, 1)
 	go func() { errc <- host.peer.Serve(os.Stdin) }()

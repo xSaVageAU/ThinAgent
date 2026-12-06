@@ -50,6 +50,42 @@ function settingControl(info, s) {
             out = f.querySelector(".label span");
             return f;
         }
+        case "secret": {
+            const input = el("input", {
+                type: "password",
+                className: "text",
+                placeholder: "Loading…",
+                autocomplete: "off",
+            });
+            const clearBtn = el("button", {
+                type: "button",
+                className: "btn-subtle",
+                textContent: "Clear",
+                hidden: true,
+                onclick: async () => {
+                    await PluginSvc.SetSecret(info.manifest.id, s.key, "");
+                    input.value = "";
+                    input.placeholder = "Not set";
+                    clearBtn.hidden = true;
+                },
+            });
+            PluginSvc.HasSecret(info.manifest.id, s.key).then((has) => {
+                input.placeholder = has ? "•••••••• (saved securely)" : "Not set";
+                clearBtn.hidden = !has;
+            }).catch(() => {
+                input.placeholder = "Not set";
+            });
+            input.addEventListener("change", async () => {
+                const v = input.value.trim();
+                if (!v) return;
+                await PluginSvc.SetSecret(info.manifest.id, s.key, v);
+                input.value = "";
+                input.placeholder = "•••••••• (saved securely)";
+                clearBtn.hidden = false;
+            });
+            const wrap = el("div", {style: "display:flex;gap:8px;align-items:center"}, input, clearBtn);
+            return field(s.label, wrap, undefined, s.description);
+        }
         default: {
             const input = el("input", {type: "text", className: "text", value: cur ?? ""});
             input.addEventListener("change", () => setSetting(key, input.value));

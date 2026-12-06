@@ -39,9 +39,27 @@ type UI struct {
 }
 
 type Contributes struct {
-	Themes   []Theme   `json:"themes,omitempty"`
-	Commands []Command `json:"commands,omitempty"`
-	Settings []Setting `json:"settings,omitempty"`
+	Themes   []Theme       `json:"themes,omitempty"`
+	Commands []Command     `json:"commands,omitempty"`
+	Settings []Setting     `json:"settings,omitempty"`
+	Roles    []RoleContrib `json:"roles,omitempty"`
+	Hooks    []HookContrib `json:"hooks,omitempty"`
+	Events   []string      `json:"events,omitempty"`
+}
+
+// RoleContrib declares that this plugin provides a named service/role
+// (e.g. "agent.runner", "llm.provider", "tools.provider").
+type RoleContrib struct {
+	Role        string `json:"role"`
+	Default     bool   `json:"default,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+// HookContrib declares that this plugin participates in a named hook pipeline
+// (e.g. "chat.beforeSend", "agent.beforeTurn", "tool.beforeCall").
+type HookContrib struct {
+	Hook     string `json:"hook"`
+	Priority int    `json:"priority,omitempty"`
 }
 
 // Theme maps CSS custom properties (without the leading "--").
@@ -65,7 +83,8 @@ type Option struct {
 }
 
 // Setting is one declarative option rendered by core in the Settings dialog.
-// Type: bool | string | number | enum. Stored under "plugin.<id>.<key>".
+// Type: bool | string | number | enum | secret. Stored under "plugin.<id>.<key>"
+// (or in the OS-backed secrets store when Type == "secret").
 type Setting struct {
 	Key         string   `json:"key"`
 	Type        string   `json:"type"`

@@ -21,6 +21,21 @@ func (s *Service) Reload(id string) { s.host.Reload(id) }
 
 func (s *Service) SetEnabled(id string, enabled bool) error { return s.host.SetEnabled(id, enabled) }
 
+func (s *Service) ProvidersFor(role string) []RoleProvider { return s.host.ProvidersFor(role) }
+
+func (s *Service) ActiveProvider(role string) string {
+	id, _ := s.host.ActiveProvider(role)
+	return id
+}
+
+func (s *Service) SetSecret(pluginID, key, value string) error {
+	return s.host.SetSecret(pluginID, key, value)
+}
+
+func (s *Service) HasSecret(pluginID, key string) bool {
+	return s.host.HasSecret(pluginID, key)
+}
+
 // Call lets a plugin's UI talk to its own backend.
 func (s *Service) Call(id, method string, params any) (any, error) {
 	raw, err := s.host.Call(id, method, params)

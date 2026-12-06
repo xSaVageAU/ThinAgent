@@ -913,3 +913,19 @@ dialog.about { width: min(340px, calc(100vw - 32px)); }
     color: #e5736b;
 }
 
+.btn-subtle {
+    flex: 0 0 auto;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 12px;
+    transition: background 0.15s, color 0.15s;
+}
+.btn-subtle:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+}
+
+

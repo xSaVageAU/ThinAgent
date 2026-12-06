@@ -12,9 +12,12 @@ export {
     Command,
     CommandInfo,
     Contributes,
+    HookContrib,
     Info,
     Manifest,
     Option,
+    RoleContrib,
+    RoleProvider,
     Setting,
     Theme,
     UI

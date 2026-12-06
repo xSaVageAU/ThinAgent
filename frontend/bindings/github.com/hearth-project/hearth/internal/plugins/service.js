@@ -16,6 +16,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as $models from "./models.js";
 
 /**
+ * @param {string} role
+ * @returns {$CancellablePromise<string>}
+ */
+export function ActiveProvider(role) {
+    return $Call.ByID(1168513168, role);
+}
+
+/**
  * Call lets a plugin's UI talk to its own backend.
  * @param {string} id
  * @param {string} method
@@ -36,11 +44,30 @@ export function Commands() {
 }
 
 /**
+ * @param {string} pluginID
+ * @param {string} key
+ * @returns {$CancellablePromise<boolean>}
+ */
+export function HasSecret(pluginID, key) {
+    return $Call.ByID(2420442497, pluginID, key);
+}
+
+/**
  * @returns {$CancellablePromise<$models.Info[]>}
  */
 export function List() {
     return $Call.ByID(248443679).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType3($result);
+    }));
+}
+
+/**
+ * @param {string} role
+ * @returns {$CancellablePromise<$models.RoleProvider[]>}
+ */
+export function ProvidersFor(role) {
+    return $Call.ByID(2931356634, role).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType5($result);
     }));
 }
 
@@ -61,8 +88,20 @@ export function SetEnabled(id, enabled) {
     return $Call.ByID(3703503798, id, enabled);
 }
 
+/**
+ * @param {string} pluginID
+ * @param {string} key
+ * @param {string} value
+ * @returns {$CancellablePromise<void>}
+ */
+export function SetSecret(pluginID, key, value) {
+    return $Call.ByID(840740633, pluginID, key, value);
+}
+
 // Private type creation functions
 const $$createType0 = $models.CommandInfo.createFrom;
 const $$createType1 = $Create.Array($$createType0);
 const $$createType2 = $models.Info.createFrom;
 const $$createType3 = $Create.Array($$createType2);
+const $$createType4 = $models.RoleProvider.createFrom;
+const $$createType5 = $Create.Array($$createType4);

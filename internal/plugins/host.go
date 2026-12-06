@@ -24,14 +24,27 @@ const (
 	StateFailed   = "failed"
 )
 
+// SecretStore is the per-plugin OS-protected secret store interface.
+type SecretStore interface {
+	Get(pluginID, key string) (string, bool, error)
+	Set(pluginID, key, value string) error
+	Has(pluginID, key string) bool
+}
+
 // Deps are the services the host exposes to plugin backends.
 type Deps struct {
 	// Sessions returns any JSON-serialisable list of chat sessions.
 	Sessions func() (any, error)
+	// GetSession returns a single session by ID.
+	GetSession func(id string) (any, error)
+	// Projects returns the list of projects.
+	Projects func() (any, error)
 	// Settings returns all stored settings.
 	Settings func() map[string]any
 	// SetSetting persists a setting.
 	SetSetting func(key string, value any) error
+	// Secrets stores per-plugin API keys / credentials securely.
+	Secrets SecretStore
 }
 
 // Plugin is one discovered plugin and its runtime state.
@@ -62,6 +75,7 @@ type Host struct {
 
 	mu      sync.Mutex
 	plugins map[string]*Plugin
+	streams map[string]func(json.RawMessage)
 	stop    chan struct{}
 
 	// scanMu serialises scan with SetEnabled's read-modify-write of the disabled
@@ -70,7 +84,14 @@ type Host struct {
 }
 
 func NewHost(dirs []string, dataRoot string, deps Deps) *Host {
-	return &Host{dirs: dirs, dataRoot: dataRoot, deps: deps, plugins: map[string]*Plugin{}, stop: make(chan struct{})}
+	return &Host{
+		dirs:     dirs,
+		dataRoot: dataRoot,
+		deps:     deps,
+		plugins:  map[string]*Plugin{},
+		streams:  map[string]func(json.RawMessage){},
+		stop:     make(chan struct{}),
+	}
 }
 
 // Start performs the first scan and begins watching for changes.
@@ -266,8 +287,8 @@ func (h *Host) spawn(p *Plugin) error {
 	}
 	id := p.Manifest.ID
 	pr := &process{cmd: cmd, done: make(chan struct{})}
-	pr.peer = rpc.NewPeer(stdin, func(method string, params json.RawMessage) (any, error) {
-		return h.handleHostCall(id, method, params)
+	pr.peer = rpc.NewPeer(stdin, func(ctx context.Context, method string, params json.RawMessage) (any, error) {
+		return h.handleHostCall(ctx, id, method, params)
 	})
 	go func() { // plugin logs
 		b := make([]byte, 4096)
@@ -332,14 +353,26 @@ func (h *Host) stopProc(p *Plugin) {
 	}
 }
 
-// handleHostCall serves requests that plugin backends make to the app.
-func (h *Host) handleHostCall(pluginID, method string, params json.RawMessage) (any, error) {
+// handleHostCall serves requests and notifications that plugin backends make to the app.
+func (h *Host) handleHostCall(ctx context.Context, pluginID, method string, params json.RawMessage) (any, error) {
 	switch method {
 	case "sessions.list":
 		if h.deps.Sessions == nil {
 			return nil, errors.New("unavailable")
 		}
 		return h.deps.Sessions()
+	case "session.get":
+		if h.deps.GetSession == nil {
+			return nil, errors.New("unavailable")
+		}
+		var a struct{ ID string }
+		_ = json.Unmarshal(params, &a)
+		return h.deps.GetSession(a.ID)
+	case "projects.list":
+		if h.deps.Projects == nil {
+			return nil, errors.New("unavailable")
+		}
+		return h.deps.Projects()
 	case "settings.get":
 		var a struct{ Key string }
 		_ = json.Unmarshal(params, &a)
@@ -347,6 +380,98 @@ func (h *Host) handleHostCall(pluginID, method string, params json.RawMessage) (
 			return nil, nil
 		}
 		return h.deps.Settings()["plugin."+pluginID+"."+a.Key], nil
+	case "secrets.get":
+		var a struct{ Key string }
+		_ = json.Unmarshal(params, &a)
+		if h.deps.Secrets == nil {
+			return nil, errors.New("secrets store unavailable")
+		}
+		v, ok, err := h.deps.Secrets.Get(pluginID, a.Key)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"value": v, "found": ok}, nil
+	case "stream.event":
+		var a struct {
+			StreamID string          `json:"streamId"`
+			Payload  json.RawMessage `json:"payload"`
+		}
+		if json.Unmarshal(params, &a) == nil && a.StreamID != "" {
+			h.mu.Lock()
+			cb := h.streams[a.StreamID]
+			h.mu.Unlock()
+			if cb != nil {
+				cb(a.Payload)
+			}
+		}
+		return nil, nil
+	case "service.list":
+		var a struct{ Role string }
+		_ = json.Unmarshal(params, &a)
+		return h.ProvidersFor(a.Role), nil
+	case "service.call":
+		var a struct {
+			Role     string          `json:"role"`
+			PluginID string          `json:"pluginId"`
+			Method   string          `json:"method"`
+			Params   json.RawMessage `json:"params"`
+		}
+		if err := json.Unmarshal(params, &a); err != nil {
+			return nil, err
+		}
+		target := a.PluginID
+		if target == "" {
+			var ok bool
+			target, ok = h.ActiveProvider(a.Role)
+			if !ok {
+				return nil, fmt.Errorf("no provider for role %q", a.Role)
+			}
+		}
+		return h.CallContext(ctx, target, a.Method, a.Params)
+	case "service.stream":
+		var a struct {
+			Role     string          `json:"role"`
+			PluginID string          `json:"pluginId"`
+			Method   string          `json:"method"`
+			StreamID string          `json:"streamId"`
+			Params   json.RawMessage `json:"params"`
+		}
+		if err := json.Unmarshal(params, &a); err != nil {
+			return nil, err
+		}
+		target := a.PluginID
+		if target == "" {
+			var ok bool
+			target, ok = h.ActiveProvider(a.Role)
+			if !ok {
+				return nil, fmt.Errorf("no provider for role %q", a.Role)
+			}
+		}
+		callerPeer, err := h.peerFor(pluginID)
+		if err != nil {
+			return nil, err
+		}
+		unreg := h.RegisterStream(a.StreamID, func(payload json.RawMessage) {
+			_ = callerPeer.Notify("stream.event", map[string]any{
+				"streamId": a.StreamID,
+				"payload":  payload,
+			})
+		})
+		defer unreg()
+		return h.CallContext(ctx, target, a.Method, a.Params)
+	case "hook.run":
+		var a struct {
+			Hook    string         `json:"hook"`
+			Payload map[string]any `json:"payload"`
+		}
+		if err := json.Unmarshal(params, &a); err != nil {
+			return nil, err
+		}
+		res, handled, pid, err := h.RunHook(ctx, a.Hook, a.Payload)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"handled": handled, "pluginId": pid, "result": res}, nil
 	case "log":
 		var a struct{ Message string }
 		_ = json.Unmarshal(params, &a)
@@ -354,6 +479,166 @@ func (h *Host) handleHostCall(pluginID, method string, params json.RawMessage) (
 		return nil, nil
 	}
 	return nil, &rpc.Error{Code: -32601, Message: "unknown host method: " + method}
+}
+
+// ---- Streaming, Event Bus, Role Registry, Hook Pipeline ----
+
+// RegisterStream routes incoming "stream.event" notifications for streamID to fn.
+func (h *Host) RegisterStream(streamID string, fn func(json.RawMessage)) func() {
+	h.mu.Lock()
+	h.streams[streamID] = fn
+	h.mu.Unlock()
+	return func() {
+		h.mu.Lock()
+		delete(h.streams, streamID)
+		h.mu.Unlock()
+	}
+}
+
+// Emit pushes an event notification to all running plugins subscribed to topic (or "*").
+func (h *Host) Emit(topic string, payload any) {
+	h.mu.Lock()
+	var targets []*rpc.Peer
+	for _, p := range h.plugins {
+		if p.State != StateRunning || p.proc == nil {
+			continue
+		}
+		for _, sub := range p.Manifest.Contributes.Events {
+			if sub == topic || sub == "*" {
+				targets = append(targets, p.proc.peer)
+				break
+			}
+		}
+	}
+	h.mu.Unlock()
+	msg := map[string]any{"topic": topic, "payload": payload}
+	for _, peer := range targets {
+		_ = peer.Notify("event", msg)
+	}
+}
+
+// RoleProvider describes a running plugin providing a named role.
+type RoleProvider struct {
+	PluginID    string `json:"pluginId"`
+	Name        string `json:"name"`
+	Role        string `json:"role"`
+	Default     bool   `json:"default"`
+	Description string `json:"description,omitempty"`
+}
+
+// ProvidersFor returns all running plugins providing role (defaults first, then by plugin ID).
+func (h *Host) ProvidersFor(role string) []RoleProvider {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := []RoleProvider{}
+	for _, p := range h.plugins {
+		if p.State != StateRunning || p.proc == nil {
+			continue
+		}
+		for _, r := range p.Manifest.Contributes.Roles {
+			if r.Role == role {
+				out = append(out, RoleProvider{
+					PluginID:    p.Manifest.ID,
+					Name:        p.Manifest.Name,
+					Role:        r.Role,
+					Default:     r.Default,
+					Description: r.Description,
+				})
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Default != out[j].Default {
+			return out[i].Default
+		}
+		return out[i].PluginID < out[j].PluginID
+	})
+	return out
+}
+
+// ActiveProvider resolves the selected plugin for a single-owner role.
+// Checks settings["role.<role>"], falling back to the default or first running provider.
+func (h *Host) ActiveProvider(role string) (string, bool) {
+	providers := h.ProvidersFor(role)
+	if len(providers) == 0 {
+		return "", false
+	}
+	if h.deps.Settings != nil {
+		if sel, ok := h.deps.Settings()["role."+role].(string); ok && sel != "" {
+			for _, p := range providers {
+				if p.PluginID == sel {
+					return p.PluginID, true
+				}
+			}
+		}
+	}
+	return providers[0].PluginID, true
+}
+
+// CallRoleStream invokes method on the active provider for role, forwarding stream events to onChunk.
+func (h *Host) CallRoleStream(ctx context.Context, role, method, streamID string, params any, onChunk func(json.RawMessage)) (json.RawMessage, error) {
+	pid, ok := h.ActiveProvider(role)
+	if !ok {
+		return nil, fmt.Errorf("no provider for role %q", role)
+	}
+	if streamID != "" && onChunk != nil {
+		unreg := h.RegisterStream(streamID, onChunk)
+		defer unreg()
+	}
+	return h.CallContext(ctx, pid, method, params)
+}
+
+// RunHook executes all running plugins registered for hook in ascending priority order.
+// A plugin may transform payload ({payload: ...}) or short-circuit ({handled: true, result: ...}).
+func (h *Host) RunHook(ctx context.Context, hook string, payload map[string]any) (result map[string]any, handled bool, pluginID string, err error) {
+	type entry struct {
+		pluginID string
+		priority int
+	}
+	h.mu.Lock()
+	var list []entry
+	for _, p := range h.plugins {
+		if p.State != StateRunning || p.proc == nil {
+			continue
+		}
+		for _, hk := range p.Manifest.Contributes.Hooks {
+			if hk.Hook == hook {
+				list = append(list, entry{pluginID: p.Manifest.ID, priority: hk.Priority})
+			}
+		}
+	}
+	h.mu.Unlock()
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].priority != list[j].priority {
+			return list[i].priority < list[j].priority
+		}
+		return list[i].pluginID < list[j].pluginID
+	})
+
+	cur := payload
+	for _, e := range list {
+		raw, cerr := h.CallContext(ctx, e.pluginID, "hook.run", map[string]any{
+			"hook":    hook,
+			"payload": cur,
+		})
+		if cerr != nil {
+			return nil, false, e.pluginID, cerr
+		}
+		var resp struct {
+			Handled bool           `json:"handled"`
+			Result  map[string]any `json:"result"`
+			Payload map[string]any `json:"payload"`
+		}
+		if len(raw) > 0 && json.Unmarshal(raw, &resp) == nil {
+			if resp.Handled {
+				return resp.Result, true, e.pluginID, nil
+			}
+			if resp.Payload != nil {
+				cur = resp.Payload
+			}
+		}
+	}
+	return cur, false, "", nil
 }
 
 // ---- queries used by the Wails service and chat ----
@@ -387,16 +672,21 @@ func (h *Host) peerFor(id string) (*rpc.Peer, error) {
 	return p.proc.peer, nil
 }
 
-// Call invokes a method on a plugin backend.
-func (h *Host) Call(id, method string, params any) (json.RawMessage, error) {
+// CallContext invokes a method on a plugin backend using the caller's context.
+func (h *Host) CallContext(ctx context.Context, id, method string, params any) (json.RawMessage, error) {
 	peer, err := h.peerFor(id)
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
 	var out json.RawMessage
 	return out, peer.Call(ctx, method, params, &out)
+}
+
+// Call invokes a method on a plugin backend with a default 30s timeout.
+func (h *Host) Call(id, method string, params any) (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return h.CallContext(ctx, id, method, params)
 }
 
 // Reload forces a restart of one plugin.
@@ -480,4 +770,20 @@ func (h *Host) SetEnabled(id string, enabled bool) error {
 	}
 	h.scanLocked()
 	return nil
+}
+
+// SetSecret persists a secret scoped to pluginID.
+func (h *Host) SetSecret(pluginID, key, value string) error {
+	if h.deps.Secrets == nil {
+		return errors.New("secrets store unavailable")
+	}
+	return h.deps.Secrets.Set(pluginID, key, value)
+}
+
+// HasSecret reports whether a secret is set for pluginID without returning its value.
+func (h *Host) HasSecret(pluginID, key string) bool {
+	if h.deps.Secrets == nil {
+		return false
+	}
+	return h.deps.Secrets.Has(pluginID, key)
 }

@@ -1,5 +1,5 @@
 // Package rpc is a tiny JSON-RPC 2.0 peer over newline-delimited streams.
-// It is used by the host (to talk to plugin processes) and by the plugin SDK.
+// It supports bidirectional requests, notifications, and LSP-style $/cancelRequest.
 package rpc
 
 import (
@@ -13,8 +13,11 @@ import (
 	"sync"
 )
 
-// Handler serves an incoming request. A nil result is sent as JSON null.
-type Handler func(method string, params json.RawMessage) (any, error)
+const methodCancel = "$/cancelRequest"
+
+// Handler serves an incoming request or notification. A nil result is sent as JSON null.
+// ctx is cancelled if the remote peer sends $/cancelRequest or closes the connection.
+type Handler func(ctx context.Context, method string, params json.RawMessage) (any, error)
 
 // Error is a JSON-RPC error object.
 type Error struct {
@@ -35,6 +38,10 @@ type message struct {
 	Error   *Error          `json:"error,omitempty"`
 }
 
+type cancelParams struct {
+	ID json.RawMessage `json:"id"`
+}
+
 // Peer is both client and server on one bidirectional stream.
 type Peer struct {
 	handler Handler
@@ -42,14 +49,20 @@ type Peer struct {
 	wmu sync.Mutex
 	w   io.Writer
 
-	mu      sync.Mutex
-	next    int64
-	pending map[string]chan message
-	closed  bool
+	mu       sync.Mutex
+	next     int64
+	pending  map[string]chan message
+	inflight map[string]context.CancelFunc
+	closed   bool
 }
 
 func NewPeer(w io.Writer, h Handler) *Peer {
-	return &Peer{w: w, handler: h, pending: map[string]chan message{}}
+	return &Peer{
+		w:        w,
+		handler:  h,
+		pending:  map[string]chan message{},
+		inflight: map[string]context.CancelFunc{},
+	}
 }
 
 func (p *Peer) write(m message) error {
@@ -64,7 +77,8 @@ func (p *Peer) write(m message) error {
 	return err
 }
 
-// Serve reads messages until EOF or error, then fails all pending calls.
+// Serve reads messages until EOF or error, then fails all pending calls and
+// cancels all in-flight handlers.
 func (p *Peer) Serve(r io.Reader) error {
 	br := bufio.NewReaderSize(r, 64*1024)
 	var rerr error
@@ -89,11 +103,26 @@ func (p *Peer) Serve(r io.Reader) error {
 		close(ch)
 		delete(p.pending, k)
 	}
+	for k, cancel := range p.inflight {
+		cancel()
+		delete(p.inflight, k)
+	}
 	p.mu.Unlock()
 	return rerr
 }
 
 func (p *Peer) dispatch(m message) {
+	if m.Method == methodCancel {
+		var cp cancelParams
+		if json.Unmarshal(m.Params, &cp) == nil && len(cp.ID) > 0 {
+			p.mu.Lock()
+			if cancel, ok := p.inflight[string(cp.ID)]; ok {
+				cancel()
+			}
+			p.mu.Unlock()
+		}
+		return
+	}
 	if m.Method != "" {
 		go p.serveRequest(m)
 		return
@@ -108,6 +137,27 @@ func (p *Peer) dispatch(m message) {
 }
 
 func (p *Peer) serveRequest(m message) {
+	ctx, cancel := context.WithCancel(context.Background())
+	idKey := string(m.ID)
+	if idKey != "" {
+		p.mu.Lock()
+		if p.closed {
+			p.mu.Unlock()
+			cancel()
+			return
+		}
+		p.inflight[idKey] = cancel
+		p.mu.Unlock()
+		defer func() {
+			p.mu.Lock()
+			delete(p.inflight, idKey)
+			p.mu.Unlock()
+			cancel()
+		}()
+	} else {
+		defer cancel()
+	}
+
 	var (
 		res any
 		err error
@@ -115,7 +165,7 @@ func (p *Peer) serveRequest(m message) {
 	if p.handler == nil {
 		err = &Error{Code: -32601, Message: "no handler"}
 	} else {
-		res, err = p.handler(m.Method, m.Params)
+		res, err = p.handler(ctx, m.Method, m.Params)
 	}
 	if len(m.ID) == 0 {
 		return // notification
@@ -125,6 +175,8 @@ func (p *Peer) serveRequest(m message) {
 		var re *Error
 		if errors.As(err, &re) {
 			out.Error = re
+		} else if errors.Is(err, context.Canceled) {
+			out.Error = &Error{Code: -32800, Message: "request cancelled"}
 		} else {
 			out.Error = &Error{Code: -32000, Message: err.Error()}
 		}
@@ -140,6 +192,7 @@ func (p *Peer) serveRequest(m message) {
 }
 
 // Call sends a request and waits for the response, decoding it into result (may be nil).
+// If ctx is cancelled, $/cancelRequest is sent to the remote peer.
 func (p *Peer) Call(ctx context.Context, method string, params, result any) error {
 	pb, err := json.Marshal(params)
 	if err != nil {
@@ -178,6 +231,7 @@ func (p *Peer) Call(ctx context.Context, method string, params, result any) erro
 		p.mu.Lock()
 		delete(p.pending, id)
 		p.mu.Unlock()
+		_ = p.Notify(methodCancel, cancelParams{ID: json.RawMessage(id)})
 		return fmt.Errorf("%s: %w", method, ctx.Err())
 	}
 }

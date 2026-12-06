@@ -26,17 +26,23 @@ type activeRunState struct {
 
 // Service is registered with Wails; its exported methods become frontend bindings.
 type Service struct {
-	store     *Store
-	responder StreamResponder
+	store *Store
 
 	// Non-bound fields (Wails only binds exported methods).
+	Responder  StreamResponder
 	Commands   CommandRunner
+	Hooks      HookRunner
 	OnEvent    func(RunEvent)
 	PickFolder func() (string, error)
 
-	mu         sync.Mutex
-	runs       map[string]*activeRunState // runID -> state
-	bySession  map[string]*activeRunState // sessionID -> state
+	mu        sync.Mutex
+	runs      map[string]*activeRunState // runID -> state
+	bySession map[string]*activeRunState // sessionID -> state
+}
+
+// HookRunner executes named hook pipelines contributed by plugins.
+type HookRunner interface {
+	RunHook(ctx context.Context, hook string, payload map[string]any) (result map[string]any, handled bool, pluginID string, err error)
 }
 
 // responderAdapter adapts a one-shot Responder to StreamResponder.
@@ -63,7 +69,7 @@ func NewService(store *Store, r Responder) *Service {
 	}
 	return &Service{
 		store:     store,
-		responder: sr,
+		Responder: sr,
 		runs:      map[string]*activeRunState{},
 		bySession: map[string]*activeRunState{},
 	}
@@ -357,7 +363,27 @@ func (s *Service) executeRun(ctx context.Context, run *activeRunState, reqSess S
 		ranCmd bool
 	)
 
-	if s.Commands != nil && strings.HasPrefix(text, "/") {
+	if s.Hooks != nil {
+		res, handled, pid, herr := s.Hooks.RunHook(ctx, "chat.beforeSend", map[string]any{
+			"sessionId": reqSess.ID,
+			"projectId": reqSess.ProjectID,
+			"text":      text,
+		})
+		if herr != nil {
+			err = herr
+			ranCmd = true
+		} else if handled {
+			ranCmd = true
+			source = pid
+			if out, ok := res["text"].(string); ok && out != "" {
+				pidPart := sink.AddPart(Part{Type: "text"})
+				sink.AppendText(pidPart, out)
+			}
+		} else if t, ok := res["text"].(string); ok && t != "" {
+			text = t
+		}
+	}
+	if !ranCmd && s.Commands != nil && strings.HasPrefix(text, "/") {
 		name, args, _ := strings.Cut(text[1:], " ")
 		out, plugin, found, cerr := s.Commands.RunCommand(name, strings.TrimSpace(args), reqSess.ID)
 		if found {
@@ -372,7 +398,7 @@ func (s *Service) executeRun(ctx context.Context, run *activeRunState, reqSess S
 		}
 	}
 	if !ranCmd {
-		err = s.responder.RespondStream(ctx, reqSess, proj, sink)
+		err = s.Responder.RespondStream(ctx, reqSess, proj, sink)
 	}
 
 	status := StatusDone

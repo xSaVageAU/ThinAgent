@@ -130,7 +130,7 @@ func TestStreamingAndCancel(t *testing.T) {
 	}
 	br := blockingResponder{started: make(chan struct{})}
 	svc := NewService(st, nil)
-	svc.responder = br
+	svc.Responder = br
 
 	var (
 		mu       sync.Mutex

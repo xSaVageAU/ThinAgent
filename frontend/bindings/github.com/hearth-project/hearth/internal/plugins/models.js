@@ -170,6 +170,27 @@ export class Contributes {
              */
             this["settings"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {RoleContrib[] | undefined}
+             */
+            this["roles"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {HookContrib[] | undefined}
+             */
+            this["hooks"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string[] | undefined}
+             */
+            this["events"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -183,6 +204,9 @@ export class Contributes {
         const $$createField0_0 = $$createType2;
         const $$createField1_0 = $$createType4;
         const $$createField2_0 = $$createType6;
+        const $$createField3_0 = $$createType8;
+        const $$createField4_0 = $$createType10;
+        const $$createField5_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("themes" in $$parsedSource) {
             $$parsedSource["themes"] = $$createField0_0($$parsedSource["themes"]);
@@ -193,7 +217,55 @@ export class Contributes {
         if ("settings" in $$parsedSource) {
             $$parsedSource["settings"] = $$createField2_0($$parsedSource["settings"]);
         }
+        if ("roles" in $$parsedSource) {
+            $$parsedSource["roles"] = $$createField3_0($$parsedSource["roles"]);
+        }
+        if ("hooks" in $$parsedSource) {
+            $$parsedSource["hooks"] = $$createField4_0($$parsedSource["hooks"]);
+        }
+        if ("events" in $$parsedSource) {
+            $$parsedSource["events"] = $$createField5_0($$parsedSource["events"]);
+        }
         return new Contributes(/** @type {Partial<Contributes>} */($$parsedSource));
+    }
+}
+
+/**
+ * HookContrib declares that this plugin participates in a named hook pipeline
+ * (e.g. "chat.beforeSend", "agent.beforeTurn", "tool.beforeCall").
+ */
+export class HookContrib {
+    /**
+     * Creates a new HookContrib instance.
+     * @param {Partial<HookContrib>} [$$source = {}] - The source object to create the HookContrib.
+     */
+    constructor($$source = {}) {
+        if (!("hook" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["hook"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | undefined}
+             */
+            this["priority"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new HookContrib instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {HookContrib}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new HookContrib(/** @type {Partial<HookContrib>} */($$parsedSource));
     }
 }
 
@@ -248,7 +320,7 @@ export class Info {
      * @returns {Info}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType7;
+        const $$createField0_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("manifest" in $$parsedSource) {
             $$parsedSource["manifest"] = $$createField0_0($$parsedSource["manifest"]);
@@ -329,9 +401,9 @@ export class Manifest {
      * @returns {Manifest}
      */
     static createFrom($$source = {}) {
-        const $$createField5_0 = $$createType9;
-        const $$createField6_0 = $$createType11;
-        const $$createField7_0 = $$createType12;
+        const $$createField5_0 = $$createType13;
+        const $$createField6_0 = $$createType15;
+        const $$createField7_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("backend" in $$parsedSource) {
             $$parsedSource["backend"] = $$createField5_0($$parsedSource["backend"]);
@@ -382,8 +454,114 @@ export class Option {
 }
 
 /**
+ * RoleContrib declares that this plugin provides a named service/role
+ * (e.g. "agent.runner", "llm.provider", "tools.provider").
+ */
+export class RoleContrib {
+    /**
+     * Creates a new RoleContrib instance.
+     * @param {Partial<RoleContrib>} [$$source = {}] - The source object to create the RoleContrib.
+     */
+    constructor($$source = {}) {
+        if (!("role" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["role"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["default"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["description"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RoleContrib instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {RoleContrib}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RoleContrib(/** @type {Partial<RoleContrib>} */($$parsedSource));
+    }
+}
+
+/**
+ * RoleProvider describes a running plugin providing a named role.
+ */
+export class RoleProvider {
+    /**
+     * Creates a new RoleProvider instance.
+     * @param {Partial<RoleProvider>} [$$source = {}] - The source object to create the RoleProvider.
+     */
+    constructor($$source = {}) {
+        if (!("pluginId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["pluginId"] = "";
+        }
+        if (!("name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (!("role" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["role"] = "";
+        }
+        if (!("default" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["default"] = false;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["description"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RoleProvider instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {RoleProvider}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RoleProvider(/** @type {Partial<RoleProvider>} */($$parsedSource));
+    }
+}
+
+/**
  * Setting is one declarative option rendered by core in the Settings dialog.
- * Type: bool | string | number | enum. Stored under "plugin.<id>.<key>".
+ * Type: bool | string | number | enum | secret. Stored under "plugin.<id>.<key>"
+ * (or in the OS-backed secrets store when Type == "secret").
  */
 export class Setting {
     /**
@@ -464,7 +642,7 @@ export class Setting {
      * @returns {Setting}
      */
     static createFrom($$source = {}) {
-        const $$createField5_0 = $$createType14;
+        const $$createField5_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("options" in $$parsedSource) {
             $$parsedSource["options"] = $$createField5_0($$parsedSource["options"]);
@@ -520,7 +698,7 @@ export class Theme {
      * @returns {Theme}
      */
     static createFrom($$source = {}) {
-        const $$createField3_0 = $$createType15;
+        const $$createField3_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("vars" in $$parsedSource) {
             $$parsedSource["vars"] = $$createField3_0($$parsedSource["vars"]);
@@ -568,12 +746,16 @@ const $$createType3 = Command.createFrom;
 const $$createType4 = $Create.Array($$createType3);
 const $$createType5 = Setting.createFrom;
 const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = Manifest.createFrom;
-const $$createType8 = Backend.createFrom;
-const $$createType9 = $Create.Nullable($$createType8);
-const $$createType10 = UI.createFrom;
-const $$createType11 = $Create.Nullable($$createType10);
-const $$createType12 = Contributes.createFrom;
-const $$createType13 = Option.createFrom;
-const $$createType14 = $Create.Array($$createType13);
-const $$createType15 = $Create.Map($Create.Any, $Create.Any);
+const $$createType7 = RoleContrib.createFrom;
+const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = HookContrib.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = Manifest.createFrom;
+const $$createType12 = Backend.createFrom;
+const $$createType13 = $Create.Nullable($$createType12);
+const $$createType14 = UI.createFrom;
+const $$createType15 = $Create.Nullable($$createType14);
+const $$createType16 = Contributes.createFrom;
+const $$createType17 = Option.createFrom;
+const $$createType18 = $Create.Array($$createType17);
+const $$createType19 = $Create.Map($Create.Any, $Create.Any);

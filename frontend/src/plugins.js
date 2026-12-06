@@ -1,6 +1,6 @@
 import {Events} from "@wailsio/runtime";
 import * as PluginSvc from "../bindings/github.com/hearth-project/hearth/internal/plugins/service.js";
-import {getSetting, onSettingChange, pluginSettings, setPluginInfos, setSetting} from "./settings.js";
+import {onSettingChange, pluginSettings, setPluginInfos, setSetting} from "./settings.js";
 import {refreshHub} from "./hub.js";
 
 // Plugin loader. Runs each plugin's UI module (ES module exporting activate(api)),
@@ -158,7 +158,5 @@ function makeApi(info, entry) {
         requestRender: () => rerender(),
         /** Call a method on this plugin's own backend process. */
         call: (method, params) => PluginSvc.Call(id, method, params),
-        /** Raw setting store, for advanced use. */
-        raw: {get: getSetting},
     };
 }
