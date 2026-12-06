@@ -1,0 +1,66 @@
+package plugins
+
+import (
+	"encoding/json"
+	"net/http"
+	"path"
+	"path/filepath"
+	"strings"
+)
+
+// Service is registered with Wails; exported methods become frontend bindings.
+type Service struct{ host *Host }
+
+func NewService(h *Host) *Service { return &Service{host: h} }
+
+func (s *Service) List() []Info { return s.host.List() }
+
+func (s *Service) Commands() []CommandInfo { return s.host.Commands() }
+
+func (s *Service) Reload(id string) { s.host.Reload(id) }
+
+func (s *Service) SetEnabled(id string, enabled bool) error { return s.host.SetEnabled(id, enabled) }
+
+// Call lets a plugin's UI talk to its own backend.
+func (s *Service) Call(id, method string, params any) (any, error) {
+	raw, err := s.host.Call(id, method, params)
+	if err != nil {
+		return nil, err
+	}
+	var out any
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &out)
+	}
+	return out, nil
+}
+
+// AssetMiddleware serves /plugins/<id>/ui/** from each running plugin dir and
+// passes everything else on to the embedded frontend.
+func (h *Host) AssetMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rest, ok := strings.CutPrefix(r.URL.Path, "/plugins/")
+		if !ok {
+			next.ServeHTTP(w, r)
+			return
+		}
+		id, file, _ := strings.Cut(rest, "/")
+		file = path.Clean("/" + file)
+		if !strings.HasPrefix(file, "/ui/") {
+			http.NotFound(w, r)
+			return
+		}
+		h.mu.Lock()
+		p, found := h.plugins[id]
+		dir := ""
+		if found && p.Enabled {
+			dir = p.Dir
+		}
+		h.mu.Unlock()
+		if dir == "" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		http.ServeFile(w, r, filepath.Join(dir, filepath.FromSlash(file)))
+	})
+}

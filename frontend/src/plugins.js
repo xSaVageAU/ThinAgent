@@ -1,0 +1,140 @@
+import {Events} from "@wailsio/runtime";
+import * as PluginSvc from "../bindings/github.com/hearth-project/hearth/internal/plugins/service.js";
+import {getSetting, onSettingChange, pluginSettings, setPluginInfos, setSetting} from "./settings.js";
+import {refreshHub} from "./hub.js";
+
+// Plugin loader. Runs each plugin's UI module (ES module exporting activate(api)),
+// and reloads it whenever the host reports a new revision, with no app restart.
+//
+// Plugin UI contract:
+//   export function activate(api) { ...; return () => cleanup(); }
+// Everything a plugin registers through `api` is removed automatically on reload/disable.
+
+/** @type {Map<string, {rev: number, disposers: (() => void)[]}>} */
+const loaded = new Map();
+let infos = [];
+let commands = [];
+let rerender = () => {};
+let chain = Promise.resolve();
+
+/** @type {{pluginId: string, fn: (el: HTMLElement, message: object) => void}[]} */
+let decorators = [];
+
+export const getCommands = () => commands;
+export const getPlugins = () => infos;
+
+/** Called by the chat view for each rendered message. */
+export function decorateMessage(el, message) {
+    for (const d of decorators) {
+        try {
+            d.fn(el, message);
+        } catch (e) {
+            console.error(`[plugin ${d.pluginId}] decorate failed`, e);
+        }
+    }
+}
+
+export function initPlugins({onChange}) {
+    rerender = onChange;
+    Events.On("plugins:changed", () => sync());
+    return sync();
+}
+
+/** Serialised so rapid change events never interleave loads. */
+export function sync() {
+    chain = chain.then(doSync).catch((e) => console.error("plugin sync failed", e));
+    return chain;
+}
+
+async function doSync() {
+    infos = (await PluginSvc.List()) ?? [];
+    commands = (await PluginSvc.Commands()) ?? [];
+
+    const active = new Map(infos.filter((i) => i.state === "running" && i.manifest.ui).map((i) => [i.manifest.id, i]));
+    for (const id of [...loaded.keys()]) {
+        if (!active.has(id) || loaded.get(id).rev !== active.get(id).rev) unload(id);
+    }
+    for (const [id, info] of active) {
+        if (!loaded.has(id)) await load(info);
+    }
+    setPluginInfos(infos);
+    refreshHub(infos);
+    rerender();
+}
+
+function unload(id) {
+    const entry = loaded.get(id);
+    loaded.delete(id);
+    decorators = decorators.filter((d) => d.pluginId !== id);
+    for (const d of entry.disposers.reverse()) {
+        try {
+            d();
+        } catch (e) {
+            console.error(`[plugin ${id}] dispose failed`, e);
+        }
+    }
+}
+
+async function load(info) {
+    const id = info.manifest.id;
+    const entry = {rev: info.rev, disposers: []};
+    loaded.set(id, entry);
+    try {
+        const url = `/plugins/${id}/ui/${info.manifest.ui.entry.replace(/^ui\//, "")}?v=${info.rev}`;
+        const mod = await import(/* @vite-ignore */ url);
+        const cleanup = await mod.activate?.(makeApi(info, entry));
+        if (typeof cleanup === "function") entry.disposers.push(cleanup);
+    } catch (e) {
+        console.error(`[plugin ${id}] failed to activate`, e);
+        unload(id);
+    }
+}
+
+function makeApi(info, entry) {
+    const id = info.manifest.id;
+    const key = (k) => `plugin.${id}.${k}`;
+    const all = () => pluginSettings(infos.find((i) => i.manifest.id === id) ?? info);
+    return {
+        id,
+        /** Add an element to the top bar. side: "left" | "right". */
+        topbar: {
+            add(el, {side = "right", order = 0} = {}) {
+                const slot = document.getElementById(side === "left" ? "topbar-left" : "topbar-right");
+                el.dataset.order = String(order);
+                slot.append(el);
+                [...slot.children].sort((a, b) => Number(a.dataset.order ?? 0) - Number(b.dataset.order ?? 0)).forEach((c) => slot.append(c));
+                const remove = () => el.remove();
+                entry.disposers.push(remove);
+                return remove;
+            },
+        },
+        /** Settings declared in plugin.json (`contributes.settings`). */
+        settings: {
+            all,
+            get: (k) => all()[k],
+            set: (k, v) => setSetting(key(k), v),
+            /** cb(allSettings) fires after any of this plugin's settings change. */
+            onChange(cb) {
+                const off = onSettingChange((changed) => {
+                    if (changed.startsWith(`plugin.${id}.`)) cb(all());
+                });
+                entry.disposers.push(off);
+                return off;
+            },
+        },
+        messages: {
+            /** fn(messageElement, message) may append UI to each rendered message. */
+            decorate(fn) {
+                decorators.push({pluginId: id, fn});
+                rerender();
+                entry.disposers.push(rerender);
+            },
+        },
+        /** Ask the chat view to re-render (e.g. after a setting changed). */
+        requestRender: () => rerender(),
+        /** Call a method on this plugin's own backend process. */
+        call: (method, params) => PluginSvc.Call(id, method, params),
+        /** Raw setting store, for advanced use. */
+        raw: {get: getSetting},
+    };
+}

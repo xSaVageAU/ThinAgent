@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8"/>
+    <link rel="icon" type="image/png" href="/wails.png"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+    <link rel="stylesheet" href="/style.css"/>
+    <title>Chat</title>
+</head>
+<body>
+<div class="app" id="app" data-view="chat">
+    <header class="topbar" id="topbar">
+        <div class="topbar-group" id="topbar-left">
+            <button class="icon-btn" id="toggle-sidebar" type="button" title="Toggle sidebar (Ctrl+B)"
+                    aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="true">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>
+                </svg>
+            </button>
+        </div>
+        <div class="menu-wrap">
+            <button class="topbar-label" id="app-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false">
+                <span id="topbar-label">Hearth</span>
+                <svg class="icon caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+            <div class="menu" id="app-menu" role="menu" hidden>
+                <button type="button" role="menuitem" data-action="new-chat">New chat<kbd>Ctrl+N</kbd></button>
+                <button type="button" role="menuitem" data-action="settings">Settings<kbd>Ctrl+,</kbd></button>
+                <button type="button" role="menuitem" data-action="plugins">Plugins</button>
+                <hr>
+                <div class="submenu-wrap" id="topbar-submenu-wrap">
+                    <button type="button" class="submenu-trigger" id="topbar-submenu-btn" role="menuitem" aria-haspopup="menu" aria-expanded="false">
+                        Top bar buttons
+                        <svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+                    </button>
+                    <div class="menu submenu" id="topbar-submenu" role="menu" hidden>
+                        <button type="button" role="menuitemcheckbox" aria-checked="true" data-topbar-toggle="plugins">
+                            <span class="check" aria-hidden="true">✓</span><span>Plugins</span>
+                        </button>
+                        <button type="button" role="menuitemcheckbox" aria-checked="true" data-topbar-toggle="settings">
+                            <span class="check" aria-hidden="true">✓</span><span>Settings</span>
+                        </button>
+                    </div>
+                </div>
+                <hr>
+                <button type="button" role="menuitem" data-action="about">About</button>
+            </div>
+        </div>
+        <button class="topbar-label" id="open-hub" type="button" title="Manage plugins" aria-pressed="false">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
+            Plugins
+        </button>
+        <button class="topbar-label" id="open-settings" type="button" title="Settings (Ctrl+,)" aria-pressed="false">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+            Settings
+        </button>
+        <div class="topbar-group topbar-right" id="topbar-right"></div>
+        <div class="winctl" id="winctl">
+            <button type="button" data-win="min" aria-label="Minimize" title="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></button>
+            <button type="button" data-win="max" aria-label="Maximize" title="Maximize"><svg class="max-icon" viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9"/></svg><svg class="restore-icon" viewBox="0 0 10 10"><rect x="0.5" y="2.5" width="7" height="7"/><path d="M2.5 2.5v-2h7v7h-2"/></svg></button>
+            <button type="button" data-win="close" class="close" aria-label="Close" title="Close"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+        </div>
+    </header>
+    <div class="workspace">
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-body">
+            <div class="bar sidebar-head">
+                <span class="sidebar-label">Chats</span>
+                <button class="icon-btn" id="new-chat" type="button" title="New chat (Ctrl+N)" aria-label="New chat">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+            </div>
+            <nav class="session-list" id="session-list" aria-label="Chat sessions"></nav>
+        </div>
+    </aside>
+
+    <section class="chat">
+        <header class="bar chat-top">
+            <h1 class="chat-title" id="chat-title"></h1>
+        </header>
+
+        <div class="messages" id="messages" role="log" aria-live="polite">
+            <div class="thread" id="thread"></div>
+        </div>
+
+        <form class="composer" id="composer">
+            <div class="composer-box">
+                <textarea id="input" rows="1" placeholder="Message" aria-label="Message"
+                          autocomplete="off" spellcheck="true"></textarea>
+                <button class="send" id="send" type="submit" aria-label="Send message" disabled>
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+                </button>
+            </div>
+        </form>
+    </section>
+
+    <section class="page" id="settings-page" aria-label="Settings" hidden></section>
+    <section class="page" id="hub-page" aria-label="Plugins" hidden></section>
+    </div>
+</div>
+
+<dialog class="modal about" id="about"></dialog>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

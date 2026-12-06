@@ -1,0 +1,15 @@
+.task
+.wails
+bin
+frontend/dist/*
+!frontend/dist/.gitkeep
+frontend/node_modules
+.idea
+.vscode
+*.log
+/plugins-dev/
+
+# built plugin backends
+plugins/*/bin/
+/*.exe
+

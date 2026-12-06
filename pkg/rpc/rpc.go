@@ -1,0 +1,192 @@
+// Package rpc is a tiny JSON-RPC 2.0 peer over newline-delimited streams.
+// It is used by the host (to talk to plugin processes) and by the plugin SDK.
+package rpc
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"sync"
+)
+
+// Handler serves an incoming request. A nil result is sent as JSON null.
+type Handler func(method string, params json.RawMessage) (any, error)
+
+// Error is a JSON-RPC error object.
+type Error struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *Error) Error() string { return e.Message }
+
+var ErrClosed = errors.New("rpc: connection closed")
+
+type message struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method,omitempty"`
+	Params  json.RawMessage `json:"params,omitempty"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   *Error          `json:"error,omitempty"`
+}
+
+// Peer is both client and server on one bidirectional stream.
+type Peer struct {
+	handler Handler
+
+	wmu sync.Mutex
+	w   io.Writer
+
+	mu      sync.Mutex
+	next    int64
+	pending map[string]chan message
+	closed  bool
+}
+
+func NewPeer(w io.Writer, h Handler) *Peer {
+	return &Peer{w: w, handler: h, pending: map[string]chan message{}}
+}
+
+func (p *Peer) write(m message) error {
+	m.JSONRPC = "2.0"
+	b, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	p.wmu.Lock()
+	defer p.wmu.Unlock()
+	_, err = p.w.Write(append(b, '\n'))
+	return err
+}
+
+// Serve reads messages until EOF or error, then fails all pending calls.
+func (p *Peer) Serve(r io.Reader) error {
+	br := bufio.NewReaderSize(r, 64*1024)
+	var rerr error
+	for {
+		line, err := br.ReadBytes('\n')
+		if len(line) > 0 {
+			var m message
+			if json.Unmarshal(line, &m) == nil {
+				p.dispatch(m)
+			}
+		}
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				rerr = err
+			}
+			break
+		}
+	}
+	p.mu.Lock()
+	p.closed = true
+	for k, ch := range p.pending {
+		close(ch)
+		delete(p.pending, k)
+	}
+	p.mu.Unlock()
+	return rerr
+}
+
+func (p *Peer) dispatch(m message) {
+	if m.Method != "" {
+		go p.serveRequest(m)
+		return
+	}
+	p.mu.Lock()
+	ch, ok := p.pending[string(m.ID)]
+	delete(p.pending, string(m.ID))
+	p.mu.Unlock()
+	if ok {
+		ch <- m
+	}
+}
+
+func (p *Peer) serveRequest(m message) {
+	var (
+		res any
+		err error
+	)
+	if p.handler == nil {
+		err = &Error{Code: -32601, Message: "no handler"}
+	} else {
+		res, err = p.handler(m.Method, m.Params)
+	}
+	if len(m.ID) == 0 {
+		return // notification
+	}
+	out := message{ID: m.ID}
+	if err != nil {
+		var re *Error
+		if errors.As(err, &re) {
+			out.Error = re
+		} else {
+			out.Error = &Error{Code: -32000, Message: err.Error()}
+		}
+	} else {
+		b, merr := json.Marshal(res)
+		if merr != nil {
+			out.Error = &Error{Code: -32603, Message: merr.Error()}
+		} else {
+			out.Result = b
+		}
+	}
+	_ = p.write(out)
+}
+
+// Call sends a request and waits for the response, decoding it into result (may be nil).
+func (p *Peer) Call(ctx context.Context, method string, params, result any) error {
+	pb, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return ErrClosed
+	}
+	p.next++
+	id := strconv.FormatInt(p.next, 10)
+	ch := make(chan message, 1)
+	p.pending[id] = ch
+	p.mu.Unlock()
+
+	if err := p.write(message{ID: json.RawMessage(id), Method: method, Params: pb}); err != nil {
+		p.mu.Lock()
+		delete(p.pending, id)
+		p.mu.Unlock()
+		return err
+	}
+	select {
+	case m, ok := <-ch:
+		if !ok {
+			return ErrClosed
+		}
+		if m.Error != nil {
+			return m.Error
+		}
+		if result != nil && len(m.Result) > 0 {
+			return json.Unmarshal(m.Result, result)
+		}
+		return nil
+	case <-ctx.Done():
+		p.mu.Lock()
+		delete(p.pending, id)
+		p.mu.Unlock()
+		return fmt.Errorf("%s: %w", method, ctx.Err())
+	}
+}
+
+// Notify sends a request without an id; no response is expected.
+func (p *Peer) Notify(method string, params any) error {
+	pb, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	return p.write(message{Method: method, Params: pb})
+}
