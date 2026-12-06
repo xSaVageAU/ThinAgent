@@ -19,6 +19,7 @@ var ErrRunActive = errors.New("a run is already active for this session")
 type activeRunState struct {
 	runID     string
 	sessionID string
+	startedAt int64
 	msg       Message
 	cancel    context.CancelFunc
 	done      chan struct{}
@@ -296,6 +297,7 @@ func (s *Service) StartRun(sessionID, projectID, text string) (RunStart, error) 
 	run := &activeRunState{
 		runID:     newID(),
 		sessionID: sess.ID,
+		startedAt: now,
 		msg:       assistantMsg,
 		cancel:    cancel,
 		done:      make(chan struct{}),
@@ -418,6 +420,12 @@ func (s *Service) executeRun(ctx context.Context, run *activeRunState, reqSess S
 	run.msg.Status = status
 	run.msg.Error = errMsg
 	run.msg.At = now
+	if run.msg.Meta == nil {
+		run.msg.Meta = map[string]any{}
+	}
+	if run.startedAt > 0 {
+		run.msg.Meta["durationMs"] = now - run.startedAt
+	}
 	normalizeMessage(&run.msg)
 	finalMsg := cloneMessage(run.msg)
 	delete(s.runs, run.runID)

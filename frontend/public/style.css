@@ -928,4 +928,65 @@ dialog.about { width: min(340px, calc(100vw - 32px)); }
     color: var(--text);
 }
 
+/* ----- Collapsible Work Drawer --------------------------------------------- */
+
+.work-drawer {
+    margin-bottom: 10px;
+}
+.work-drawer[hidden] { display: none; }
+.work-drawer + .message-answer:empty { display: none; }
+
+.work-summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 0;
+    color: var(--muted);
+    font-size: 13px;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    transition: color 0.15s;
+}
+.work-summary::-webkit-details-marker { display: none; }
+.work-summary:hover { color: var(--text); }
+
+.work-drawer.is-working .work-label {
+    background: linear-gradient(90deg, var(--muted) 0%, var(--text) 50%, var(--muted) 100%);
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: work-shimmer 1.8s linear infinite;
+}
+@keyframes work-shimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+}
+
+.work-chevron {
+    display: inline-block;
+    font-size: 14px;
+    line-height: 1;
+    color: var(--faint);
+    transition: transform 0.16s var(--ease);
+}
+.work-drawer[open] > .work-summary .work-chevron {
+    transform: rotate(90deg);
+}
+
+.work-body {
+    margin-top: 8px;
+    padding-left: 12px;
+    border-left: 2px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.work-body .part-text {
+    font-size: 13px;
+    color: var(--muted);
+}
+
+
 

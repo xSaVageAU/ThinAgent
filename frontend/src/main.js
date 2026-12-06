@@ -58,7 +58,7 @@ let bufferedEvents = [];
 
 // Incremental DOM caches for the currently rendered session.
 let renderedSessionId = null;
-/** @type {Map<string, {wrap: HTMLElement, bubble: HTMLElement, status: HTMLElement, parts: Map<string, HTMLElement>}>} */
+/** @type {Map<string, {wrap: HTMLElement, bubble: HTMLElement, workDrawer: HTMLDetailsElement, workLabel: HTMLElement, workBody: HTMLElement, answer: HTMLElement, status: HTMLElement, parts: Map<string, HTMLElement>}>} */
 const msgNodes = new Map();
 
 const timeFmt = new Intl.DateTimeFormat(undefined, {hour: "numeric", minute: "2-digit"});
@@ -210,15 +210,116 @@ function createPartNode(part, message) {
     return el;
 }
 
+function baseName(p) {
+    if (!p) return "";
+    const parts = String(p).replace(/\\/g, "/").split("/").filter(Boolean);
+    return parts[parts.length - 1] || p;
+}
+
+function parseToolArgs(raw) {
+    try {
+        return typeof raw === "string" ? JSON.parse(raw) : (raw ?? {});
+    } catch {
+        return {};
+    }
+}
+
+function toolActivityLabel(part) {
+    const d = part.data ?? {};
+    const name = d.name || "";
+    const args = parseToolArgs(d.arguments);
+    const file = baseName(args.path);
+    switch (name) {
+        case "read_file":
+            return file ? `Reading ${file}…` : "Reading file…";
+        case "list_dir":
+            return file && file !== "." ? `Exploring ${file}…` : "Exploring project…";
+        case "grep_search":
+            return args.pattern ? `Searching for "${String(args.pattern).slice(0, 28)}"…` : "Searching…";
+        case "write_file": {
+            const p = String(args.path || "").toLowerCase();
+            const isDoc = p.endsWith(".md") || p.endsWith(".txt") || p.endsWith(".rst") || p.includes("docs/");
+            const verb = isDoc ? "Writing" : "Creating";
+            return file ? `${verb} ${file}…` : `${verb} file…`;
+        }
+        case "edit_file":
+            return file ? `Editing ${file}…` : "Editing file…";
+        case "run_shell":
+            return "Running command…";
+        default:
+            return name ? `Running ${name}…` : "Working…";
+    }
+}
+
+function formatDuration(ms) {
+    if (typeof ms !== "number" || ms <= 0) return "";
+    const sec = Math.max(1, Math.round(ms / 1000));
+    if (sec < 60) return `${sec}s`;
+    const min = Math.floor(sec / 60);
+    const rem = sec % 60;
+    return rem ? `${min}m ${rem}s` : `${min}m`;
+}
+
+function hasWorkParts(m) {
+    return (m.parts ?? []).some((p) => p.type === "tool_call" || p.type === "reasoning");
+}
+
+function lastWorkIndex(parts) {
+    let idx = -1;
+    for (let i = 0; i < parts.length; i++) {
+        if (parts[i].type === "tool_call" || parts[i].type === "reasoning") idx = i;
+    }
+    return idx;
+}
+
+function updateWorkDrawer(entry, m) {
+    const isAssistant = m.role === "assistant";
+    const streaming = m.status === "streaming";
+    const parts = m.parts ?? [];
+    const hasWork = isAssistant && hasWorkParts(m);
+    const showInitialThinking = isAssistant && streaming && parts.length === 0;
+
+    entry.workDrawer.hidden = !hasWork && !showInitialThinking;
+    entry.workDrawer.classList.toggle("is-working", streaming);
+
+    if (!hasWork && !showInitialThinking) return;
+
+    if (streaming) {
+        let label = "Thinking…";
+        // Check for any currently running tool_call first.
+        for (let i = parts.length - 1; i >= 0; i--) {
+            if (parts[i].type === "tool_call" && parts[i].data?.status === "running") {
+                label = toolActivityLabel(parts[i]);
+                break;
+            }
+            if (parts[i].type === "reasoning") {
+                label = "Thinking…";
+                break;
+            }
+            if (parts[i].type === "tool_call") {
+                label = "Thinking…";
+                break;
+            }
+        }
+        entry.workLabel.textContent = label;
+    } else {
+        const dur = formatDuration(m.meta?.durationMs);
+        const toolCount = parts.filter((p) => p.type === "tool_call").length;
+        if (dur) {
+            entry.workLabel.textContent = `Worked for ${dur}`;
+        } else if (toolCount > 0) {
+            entry.workLabel.textContent = `Worked · ${toolCount} tool call${toolCount === 1 ? "" : "s"}`;
+        } else {
+            entry.workLabel.textContent = "Thought";
+        }
+    }
+}
+
 function updateMessageStatus(entry, m) {
     entry.bubble.classList.toggle("from-plugin", Boolean(m.source));
     entry.wrap.classList.toggle("streaming", m.status === "streaming");
-    const hasParts = (m.parts?.length ?? 0) > 0;
-    entry.bubble.classList.toggle("typing", m.status === "streaming" && !hasParts);
+    updateWorkDrawer(entry, m);
 
-    if (m.status === "streaming" && !hasParts) {
-        entry.bubble.textContent = "…";
-    }
     if (m.status === "cancelled") {
         entry.status.textContent = "Stopped";
         entry.status.hidden = false;
@@ -241,12 +342,36 @@ function mountMessage(m) {
     const bubble = document.createElement("div");
     bubble.className = "bubble";
 
+    const workDrawer = document.createElement("details");
+    workDrawer.className = "work-drawer";
+    workDrawer.hidden = true;
+    const workSummary = document.createElement("summary");
+    workSummary.className = "work-summary";
+    const workLabel = document.createElement("span");
+    workLabel.className = "work-label";
+    const workChev = document.createElement("span");
+    workChev.className = "work-chevron";
+    workChev.setAttribute("aria-hidden", "true");
+    workChev.textContent = "›";
+    workSummary.append(workLabel, workChev);
+    const workBody = document.createElement("div");
+    workBody.className = "work-body";
+    workDrawer.append(workSummary, workBody);
+
+    const answer = document.createElement("div");
+    answer.className = "message-answer";
+
+    bubble.append(workDrawer, answer);
+
     const partsMap = new Map();
     const parts = m.parts?.length ? m.parts : m.text ? [{id: `${m.id}-p0`, type: "text", text: m.text}] : [];
-    for (const p of parts) {
+    const splitAt = m.role === "assistant" ? lastWorkIndex(parts) : -1;
+    for (let i = 0; i < parts.length; i++) {
+        const p = parts[i];
         const pn = createPartNode(p, m);
         partsMap.set(p.id, pn);
-        bubble.append(pn);
+        if (i <= splitAt) workBody.append(pn);
+        else answer.append(pn);
     }
 
     const status = document.createElement("div");
@@ -260,7 +385,7 @@ function mountMessage(m) {
 
     wrap.append(bubble, status, time);
 
-    const entry = {wrap, bubble, status, parts: partsMap};
+    const entry = {wrap, bubble, workDrawer, workLabel, workBody, answer, status, parts: partsMap};
     updateMessageStatus(entry, m);
 
     if (m.status !== "streaming") {
@@ -355,13 +480,18 @@ function handleChatEvent(rawEv) {
             msg.parts = msg.parts ?? [];
             msg.parts.push({...ev.part});
             if (entry) {
-                if (entry.bubble.classList.contains("typing")) {
-                    entry.bubble.classList.remove("typing");
-                    entry.bubble.textContent = "";
-                }
                 const pn = createPartNode(ev.part, msg);
                 entry.parts.set(ev.part.id, pn);
-                entry.bubble.append(pn);
+                if (msg.role === "assistant" && (ev.part.type === "tool_call" || ev.part.type === "reasoning")) {
+                    // Move any prior intermediate narration text from answer into the work drawer.
+                    while (entry.answer.firstChild) {
+                        entry.workBody.append(entry.answer.firstChild);
+                    }
+                    entry.workBody.append(pn);
+                } else {
+                    entry.answer.append(pn);
+                }
+                updateWorkDrawer(entry, msg);
             }
         } else if (ev.type === "part.delta") {
             msg.parts = msg.parts ?? [];
@@ -373,21 +503,18 @@ function handleChatEvent(rawEv) {
             p.text = (p.text ?? "") + (ev.delta ?? "");
             msg.text = msg.parts.filter((x) => x.type === "text").map((x) => x.text).join("\n");
             if (entry) {
-                if (entry.bubble.classList.contains("typing")) {
-                    entry.bubble.classList.remove("typing");
-                    entry.bubble.textContent = "";
-                }
                 let pn = entry.parts.get(ev.partId);
                 if (!pn) {
                     pn = createPartNode({...p, text: ""}, msg);
                     entry.parts.set(ev.partId, pn);
-                    entry.bubble.append(pn);
+                    entry.answer.append(pn);
                 }
                 if (typeof pn._update === "function") {
                     pn._update(p, msg);
                 } else {
                     pn.append(document.createTextNode(ev.delta ?? ""));
                 }
+                updateWorkDrawer(entry, msg);
             }
         } else if (ev.type === "part.updated" && ev.part) {
             const idx = msg.parts?.findIndex((x) => x.id === ev.part.id) ?? -1;
@@ -397,7 +524,8 @@ function handleChatEvent(rawEv) {
                 const fresh = createPartNode(ev.part, msg);
                 entry.parts.set(ev.part.id, fresh);
                 if (old) old.replaceWith(fresh);
-                else entry.bubble.append(fresh);
+                else entry.workBody.append(fresh);
+                updateWorkDrawer(entry, msg);
             }
         }
         if (stick) scrollToBottom();
@@ -416,10 +544,6 @@ function handleChatEvent(rawEv) {
                 msg.text = (msg.parts ?? []).filter((x) => x.type === "text").map((x) => x.text).join("\n");
                 const entry = msgNodes.get(ev.messageId);
                 if (entry) {
-                    if (entry.bubble.classList.contains("typing")) {
-                        entry.bubble.classList.remove("typing");
-                        entry.bubble.textContent = "";
-                    }
                     updateMessageStatus(entry, msg);
                     decorateMessage(entry.wrap, msg);
                 }
