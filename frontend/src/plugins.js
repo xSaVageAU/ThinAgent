@@ -1,6 +1,6 @@
 import {Events} from "@wailsio/runtime";
 import * as PluginSvc from "../bindings/github.com/hearth-project/hearth/internal/plugins/service.js";
-import {onSettingChange, pluginSettings, setPluginInfos, setSetting} from "./settings.js";
+import {onSettingChange, pluginSettings, registerSettingsSection, setPluginInfos, setSetting} from "./settings.js";
 import {refreshHub} from "./hub.js";
 import {registerInspectorSection, renderInspector} from "./inspector.js";
 
@@ -177,8 +177,14 @@ function makeApi(info, entry) {
             /** cb(allSettings) fires after any of this plugin's settings change. */
             onChange(cb) {
                 const off = onSettingChange((changed) => {
-                    if (changed.startsWith(`plugin.${id}.`)) cb(all());
+                    if (changed === "*" || changed.startsWith(`plugin.${id}.`)) cb(all());
                 });
+                entry.disposers.push(off);
+                return off;
+            },
+            /** Register a custom Settings page in the Settings sidebar. */
+            addPage(sec) {
+                const off = registerSettingsSection({...sec, id: sec.id || id});
                 entry.disposers.push(off);
                 return off;
             },

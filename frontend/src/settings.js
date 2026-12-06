@@ -1,3 +1,4 @@
+import {Events} from "@wailsio/runtime";
 import * as Prefs from "../bindings/github.com/hearth-project/hearth/internal/settings/service.js";
 import {backToChat, currentView, registerView, showView, toggleView} from "./views.js";
 import {backButton, el, field, seg, slider} from "./widgets.js";
@@ -267,14 +268,22 @@ function render() {
     root.append(rail, el("div", {className: "page-main"}, inner));
 }
 
-export async function init() {
+export async function reloadSettings() {
     try {
         raw = (await Prefs.GetAll()) ?? {};
+        values = {...DEFAULTS};
         for (const k of Object.keys(DEFAULTS)) if (raw[PREFIX + k] !== undefined) values[k] = raw[PREFIX + k];
     } catch (e) {
         console.error(e);
     }
     apply();
+    for (const cb of listeners) cb("*", raw);
+    if (currentView() === "settings") render();
+}
+
+export async function init() {
+    await reloadSettings();
+    Events.On("settings:changed", () => reloadSettings());
 
     registerView("settings", {
         el: page(),

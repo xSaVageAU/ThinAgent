@@ -63,3 +63,28 @@ func (s *Service) Set(key string, value any) error {
 	}
 	return os.Rename(tmp, s.path)
 }
+
+// ReplaceAll atomically replaces every stored setting (used when applying a profile).
+func (s *Service) ReplaceAll(data map[string]any) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := make(map[string]any, len(data))
+	for k, v := range data {
+		if strings.TrimSpace(k) != "" {
+			next[k] = v
+		}
+	}
+	b, err := json.MarshalIndent(next, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, s.path); err != nil {
+		return err
+	}
+	s.data = next
+	return nil
+}

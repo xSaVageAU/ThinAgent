@@ -45,6 +45,7 @@ func main() {
 	}
 
 	chatSvc := chat.NewService(store, nil)
+	var onSettingsApplied func()
 	host := plugins.NewHost(pluginDirs(cfg), filepath.Join(cfg, appinfo.Name, "plugin-data"), plugins.Deps{
 		Sessions:       func() (any, error) { return chatSvc.ListSessions() },
 		GetSession:     func(id string) (any, error) { return chatSvc.GetSession(id) },
@@ -52,7 +53,16 @@ func main() {
 		Projects:       func() (any, error) { return chatSvc.ListProjects() },
 		Settings:       prefs.GetAll,
 		SetSetting:     prefs.Set,
-		Secrets:        secretStore,
+		ApplySettings: func(data map[string]any) error {
+			if err := prefs.ReplaceAll(data); err != nil {
+				return err
+			}
+			if onSettingsApplied != nil {
+				onSettingsApplied()
+			}
+			return nil
+		},
+		Secrets: secretStore,
 	})
 	chatSvc.Commands = host
 	chatSvc.Hooks = host
@@ -108,6 +118,7 @@ func main() {
 			PromptForSingleSelection()
 	}
 
+	onSettingsApplied = func() { app.Event.Emit("settings:changed") }
 	host.OnChange = func() { app.Event.Emit("plugins:changed") }
 	host.Start()
 	defer host.Stop()

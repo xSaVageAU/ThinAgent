@@ -961,7 +961,12 @@ Events.On("chat:event", handleChatEvent);
 
 initHub();
 onSettingChange((k) => {
-    if (k === "appearance.workStyle") renderChatFull();
+    if (k === "appearance.workStyle" || k === "*") renderChatFull();
+    if (k === "*") {
+        syncTopbarButtons();
+        toggleInspector(getSetting("inspector.open") !== false);
+        renderInspector();
+    }
 });
 initSettings().then(() => {
     syncTopbarButtons();

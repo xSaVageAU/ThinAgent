@@ -22,6 +22,15 @@ export function GetAll() {
 }
 
 /**
+ * ReplaceAll atomically replaces every stored setting (used when applying a profile).
+ * @param {{ [_ in string]?: any }} data
+ * @returns {$CancellablePromise<void>}
+ */
+export function ReplaceAll(data) {
+    return $Call.ByID(3934617687, data);
+}
+
+/**
  * Set stores a value. Keys are dotted and namespaced, e.g. "appearance.theme"
  * or "plugin.<id>.<key>".
  * @param {string} key

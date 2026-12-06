@@ -45,6 +45,8 @@ type Deps struct {
 	Settings func() map[string]any
 	// SetSetting persists a setting.
 	SetSetting func(key string, value any) error
+	// ApplySettings atomically replaces all settings (used by profiles).
+	ApplySettings func(data map[string]any) error
 	// Secrets stores per-plugin API keys / credentials securely.
 	Secrets SecretStore
 }
@@ -395,6 +397,26 @@ func (h *Host) handleHostCall(ctx context.Context, pluginID, method string, para
 			return nil, nil
 		}
 		return h.deps.Settings()["plugin."+pluginID+"."+a.Key], nil
+	case "settings.export":
+		if h.deps.Settings == nil {
+			return map[string]any{}, nil
+		}
+		return h.deps.Settings(), nil
+	case "settings.apply":
+		if h.deps.ApplySettings == nil {
+			return nil, errors.New("unavailable")
+		}
+		var a struct {
+			Data map[string]any `json:"data"`
+		}
+		if err := json.Unmarshal(params, &a); err != nil {
+			return nil, err
+		}
+		if err := h.deps.ApplySettings(a.Data); err != nil {
+			return nil, err
+		}
+		go h.scan()
+		return map[string]any{"ok": true}, nil
 	case "secrets.get":
 		var a struct{ Key string }
 		_ = json.Unmarshal(params, &a)
