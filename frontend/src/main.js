@@ -52,6 +52,9 @@ const collapsedProjects = new Set();
 
 let error = "";
 let freshId = null;
+let startingRun = false;
+/** @type {any[]} */
+let bufferedEvents = [];
 
 // Incremental DOM caches for the currently rendered session.
 let renderedSessionId = null;
@@ -327,6 +330,10 @@ function render() {
 // ----- Live Streaming Event Handler ----------------------------------------
 
 function handleChatEvent(rawEv) {
+    if (startingRun) {
+        bufferedEvents.push(rawEv);
+        return;
+    }
     const ev = Array.isArray(rawEv?.data) ? rawEv.data[0] : (rawEv?.data ?? rawEv);
     if (!ev || !ev.type) return;
 
@@ -357,13 +364,25 @@ function handleChatEvent(rawEv) {
                 entry.bubble.append(pn);
             }
         } else if (ev.type === "part.delta") {
-            const p = msg.parts?.find((x) => x.id === ev.partId);
-            if (p) {
-                p.text = (p.text ?? "") + (ev.delta ?? "");
-                msg.text = msg.parts.filter((x) => x.type === "text").map((x) => x.text).join("\n");
+            msg.parts = msg.parts ?? [];
+            let p = msg.parts.find((x) => x.id === ev.partId);
+            if (!p) {
+                p = {id: ev.partId, type: "text", text: ""};
+                msg.parts.push(p);
             }
-            const pn = entry?.parts.get(ev.partId);
-            if (pn) {
+            p.text = (p.text ?? "") + (ev.delta ?? "");
+            msg.text = msg.parts.filter((x) => x.type === "text").map((x) => x.text).join("\n");
+            if (entry) {
+                if (entry.bubble.classList.contains("typing")) {
+                    entry.bubble.classList.remove("typing");
+                    entry.bubble.textContent = "";
+                }
+                let pn = entry.parts.get(ev.partId);
+                if (!pn) {
+                    pn = createPartNode({...p, text: ""}, msg);
+                    entry.parts.set(ev.partId, pn);
+                    entry.bubble.append(pn);
+                }
                 pn.append(document.createTextNode(ev.delta ?? ""));
             }
         } else if (ev.type === "part.updated" && ev.part) {
@@ -493,6 +512,8 @@ async function sendOrStop() {
     input.value = "";
     autosize();
 
+    startingRun = true;
+    bufferedEvents = [];
     try {
         const start = await Chat.StartRun(activeId() ?? "", active ? active.projectId ?? "" : draftProjectId, text);
         active = start.session;
@@ -516,6 +537,11 @@ async function sendOrStop() {
     } catch (e) {
         error = String(e?.message ?? e);
         render();
+    } finally {
+        startingRun = false;
+        const queued = bufferedEvents;
+        bufferedEvents = [];
+        for (const ev of queued) handleChatEvent(ev);
     }
     input.focus();
 }
