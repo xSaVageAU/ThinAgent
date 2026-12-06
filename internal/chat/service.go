@@ -450,6 +450,7 @@ func (s *Service) executeRun(ctx context.Context, run *activeRunState, reqSess S
 		Status:    status,
 		Error:     errMsg,
 		Source:    source,
+		Meta:      finalMsg.Meta,
 	})
 }
 

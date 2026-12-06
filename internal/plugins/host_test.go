@@ -291,3 +291,116 @@ func TestAgentAndOpenRouterStreaming(t *testing.T) {
 		t.Fatalf("missing meta: %+v", gotMeta)
 	}
 }
+
+// End-to-end multi-step tool loop: core.agent discovers core.tools.dev, executes read_file, and loops back to LLM.
+func TestAgentToolCallLoop(t *testing.T) {
+	dir, _ := filepath.Abs("../../plugins")
+	for _, bin := range []string{
+		filepath.Join(dir, "core.agent", "bin", "agent.exe"),
+		filepath.Join(dir, "core.provider.openrouter", "bin", "openrouter.exe"),
+		filepath.Join(dir, "core.tools.dev", "bin", "devtools.exe"),
+	} {
+		if _, err := os.Stat(bin); err != nil {
+			t.Skip("core plugins not built: " + bin)
+		}
+	}
+
+	projDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(projDir, "hello.txt"), []byte("secret-value-42\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	turn := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		turn++
+		w.Header().Set("Content-Type", "text/event-stream")
+		if turn == 1 {
+			fmt.Fprint(w, `data: {"model":"test-model","choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"hello.txt\"}"}}]}}]}`+"\n\n")
+			fmt.Fprint(w, "data: [DONE]\n\n")
+			return
+		}
+		// Turn 2: verify tool output reached the LLM and reply with final text.
+		var reqBody struct {
+			Messages []map[string]any `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&reqBody)
+		foundToolResult := false
+		for _, m := range reqBody.Messages {
+			if m["role"] == "tool" {
+				if c, ok := m["content"].(string); ok && strings.Contains(c, "secret-value-42") {
+					foundToolResult = true
+				}
+			}
+		}
+		if !foundToolResult {
+			http.Error(w, "missing tool result in turn 2", http.StatusBadRequest)
+			return
+		}
+		fmt.Fprint(w, `data: {"model":"test-model","choices":[{"delta":{"content":"The file says secret-value-42."}}]}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+
+	store := memStore{
+		"plugin.core.provider.openrouter.baseUrl": srv.URL,
+		"plugin.core.provider.openrouter.model":   "test-model",
+	}
+	secs := memSecrets{}
+	_ = secs.Set("core.provider.openrouter", "apiKey", "sk-test-key")
+
+	h := NewHost([]string{dir}, t.TempDir(), Deps{
+		Settings:   store.all,
+		SetSetting: store.set,
+		Secrets:    secs,
+	})
+	h.Start()
+	defer h.Stop()
+
+	var (
+		mu          sync.Mutex
+		sawToolDone bool
+		finalText   strings.Builder
+	)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	_, err := h.CallRoleStream(ctx, "agent.runner", "agent.run", "tool-loop-1", map[string]any{
+		"streamId": "tool-loop-1",
+		"project":  map[string]any{"id": "p1", "name": "Demo", "rootPath": projDir},
+		"session": map[string]any{
+			"id":       "s1",
+			"messages": []map[string]any{{"id": "m1", "role": "user", "text": "read hello.txt"}},
+		},
+	}, func(raw json.RawMessage) {
+		var c struct {
+			Type  string `json:"type"`
+			Delta string `json:"delta"`
+			Part  *struct {
+				Type string         `json:"type"`
+				Data map[string]any `json:"data"`
+			} `json:"part"`
+		}
+		if json.Unmarshal(raw, &c) != nil {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if c.Type == "part.updated" && c.Part != nil && c.Part.Type == "tool_call" {
+			if c.Part.Data["status"] == "done" && strings.Contains(fmt.Sprint(c.Part.Data["output"]), "secret-value-42") {
+				sawToolDone = true
+			}
+		}
+		if c.Type == "part.delta" {
+			finalText.WriteString(c.Delta)
+		}
+	})
+	if err != nil {
+		t.Fatalf("tool loop failed: %v", err)
+	}
+	if !sawToolDone {
+		t.Fatal("did not receive completed tool_call part with file output")
+	}
+	if finalText.String() != "The file says secret-value-42." {
+		t.Fatalf("unexpected final text: %q", finalText.String())
+	}
+}

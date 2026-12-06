@@ -133,9 +133,10 @@ type RunEvent struct {
 	PartID    string        `json:"partId,omitempty"`
 	Part      *Part         `json:"part,omitempty"`
 	Delta     string        `json:"delta,omitempty"`
-	Status    MessageStatus `json:"status,omitempty"`
-	Error     string        `json:"error,omitempty"`
-	Source    string        `json:"source,omitempty"`
+	Status    MessageStatus  `json:"status,omitempty"`
+	Error     string         `json:"error,omitempty"`
+	Source    string         `json:"source,omitempty"`
+	Meta      map[string]any `json:"meta,omitempty"`
 }
 
 // RunSink receives incremental output from a StreamResponder.

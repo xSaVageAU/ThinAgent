@@ -408,6 +408,7 @@ function handleChatEvent(rawEv) {
                 msg.status = ev.status || "done";
                 msg.error = ev.error || "";
                 msg.source = ev.source || "";
+                if (ev.meta) msg.meta = ev.meta;
                 msg.text = (msg.parts ?? []).filter((x) => x.type === "text").map((x) => x.text).join("\n");
                 const entry = msgNodes.get(ev.messageId);
                 if (entry) {

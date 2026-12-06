@@ -1,4 +1,5 @@
 // Core plugin: Default streaming agent loop (implements the "agent.runner" role).
+// Discovers tools.provider plugins, calls the active llm.provider, executes tool calls, and streams parts back.
 package main
 
 import (
@@ -14,7 +15,10 @@ import (
 	"github.com/hearth-project/hearth/pkg/sdk"
 )
 
-const defaultSystemPrompt = "You are a helpful, concise AI assistant."
+const (
+	defaultSystemPrompt = "You are a helpful, concise AI coding assistant. Use available tools when needed to inspect or modify files in the active project."
+	defaultMaxSteps     = 15
+)
 
 type part struct {
 	ID   string         `json:"id"`
@@ -47,6 +51,15 @@ type runReq struct {
 	StreamID string   `json:"streamId"`
 	Session  session  `json:"session"`
 	Project  *project `json:"project,omitempty"`
+}
+
+type toolCall struct {
+	ID   string `json:"id"`
+	Type string `json:"type"`
+	Func struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
 }
 
 var (
@@ -96,9 +109,55 @@ func getSystemPrompt(host *sdk.Host, proj *project) string {
 		}
 	}
 	if proj != nil && proj.RootPath != "" {
-		prompt += fmt.Sprintf("\n\nActive project: %s (%s)", proj.Name, proj.RootPath)
+		prompt += fmt.Sprintf("\n\nActive project: %s\nProject root: %s", proj.Name, proj.RootPath)
 	}
 	return prompt
+}
+
+func getMaxSteps(host *sdk.Host) int {
+	var v any
+	if err := host.Call("settings.get", map[string]string{"key": "maxSteps"}, &v); err == nil {
+		if f, ok := v.(float64); ok && f >= 1 {
+			return int(f)
+		}
+	}
+	return defaultMaxSteps
+}
+
+func discoverTools(ctx context.Context, host *sdk.Host) ([]map[string]any, map[string]string) {
+	var providers []struct {
+		PluginID string `json:"pluginId"`
+	}
+	if err := host.CallContext(ctx, "service.list", map[string]string{"role": "tools.provider"}, &providers); err != nil {
+		return nil, nil
+	}
+	var allTools []map[string]any
+	owners := map[string]string{}
+	for _, p := range providers {
+		var res struct {
+			Tools []map[string]any `json:"tools"`
+		}
+		err := host.CallContext(ctx, "service.call", map[string]any{
+			"pluginId": p.PluginID,
+			"method":   "tools.list",
+			"params":   map[string]any{},
+		}, &res)
+		if err != nil {
+			continue
+		}
+		for _, t := range res.Tools {
+			fn, _ := t["function"].(map[string]any)
+			name, _ := fn["name"].(string)
+			if name == "" {
+				continue
+			}
+			if _, exists := owners[name]; !exists {
+				owners[name] = p.PluginID
+				allTools = append(allTools, t)
+			}
+		}
+	}
+	return allTools, owners
 }
 
 func buildMessages(sess session, sysPrompt string) []map[string]any {
@@ -133,11 +192,25 @@ func buildMessages(sess session, sysPrompt string) []map[string]any {
 	return out
 }
 
+func addNum(dst map[string]any, src map[string]any, key string) {
+	v, ok := src[key].(float64)
+	if !ok {
+		return
+	}
+	cur, _ := dst[key].(float64)
+	dst[key] = cur + v
+}
+
 func runAgent(ctx context.Context, host *sdk.Host, req runReq) (any, error) {
 	sysPrompt := getSystemPrompt(host, req.Project)
 	msgs := buildMessages(req.Session, sysPrompt)
+	maxSteps := getMaxSteps(host)
+	projectRoot := ""
+	if req.Project != nil {
+		projectRoot = req.Project.RootPath
+	}
 
-	// Allow plugins registered on "agent.beforeTurn" to observe or enrich messages.
+	// Allow plugins on "agent.beforeTurn" to enrich the system prompt.
 	var hookRes struct {
 		Handled bool           `json:"handled"`
 		Result  map[string]any `json:"result"`
@@ -155,78 +228,210 @@ func runAgent(ctx context.Context, host *sdk.Host, req runReq) (any, error) {
 		}
 	}
 
-	subID := fmt.Sprintf("llm-%d", streamSeq.Add(1))
+	tools, toolOwners := discoverTools(ctx, host)
+
 	var (
-		mu          sync.Mutex
-		reasonID    string
-		textID      string
 		partCounter int
+		totalUsage  = map[string]any{}
+		lastModel   string
+		steps       int
 	)
-
-	streams.Store(subID, func(raw json.RawMessage) {
-		var chunk struct {
-			Type  string `json:"type"`
-			Delta string `json:"delta"`
-		}
-		if json.Unmarshal(raw, &chunk) != nil || chunk.Delta == "" {
-			return
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		switch chunk.Type {
-		case "reasoning.delta":
-			if reasonID == "" {
-				partCounter++
-				reasonID = fmt.Sprintf("%s-p%d", req.StreamID, partCounter)
-				_ = host.EmitStream(req.StreamID, map[string]any{
-					"type": "part.added",
-					"part": map[string]any{"id": reasonID, "type": "reasoning", "text": ""},
-				})
-			}
-			_ = host.EmitStream(req.StreamID, map[string]any{
-				"type":   "part.delta",
-				"partId": reasonID,
-				"delta":  chunk.Delta,
-			})
-		case "text.delta":
-			if textID == "" {
-				partCounter++
-				textID = fmt.Sprintf("%s-p%d", req.StreamID, partCounter)
-				_ = host.EmitStream(req.StreamID, map[string]any{
-					"type": "part.added",
-					"part": map[string]any{"id": textID, "type": "text", "text": ""},
-				})
-			}
-			_ = host.EmitStream(req.StreamID, map[string]any{
-				"type":   "part.delta",
-				"partId": textID,
-				"delta":  chunk.Delta,
-			})
-		}
-	})
-	defer streams.Delete(subID)
-
-	var resp struct {
-		Model string         `json:"model"`
-		Usage map[string]any `json:"usage"`
+	nextPartID := func() string {
+		partCounter++
+		return fmt.Sprintf("%s-p%d", req.StreamID, partCounter)
 	}
-	err := host.CallContext(ctx, "service.stream", map[string]any{
-		"role":     "llm.provider",
-		"method":   "llm.complete",
-		"streamId": subID,
-		"params": map[string]any{
+
+	for step := 0; step < maxSteps; step++ {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		steps = step + 1
+		subID := fmt.Sprintf("llm-%d", streamSeq.Add(1))
+
+		var (
+			mu       sync.Mutex
+			reasonID string
+			textID   string
+		)
+		streams.Store(subID, func(raw json.RawMessage) {
+			var chunk struct {
+				Type  string `json:"type"`
+				Delta string `json:"delta"`
+			}
+			if json.Unmarshal(raw, &chunk) != nil || chunk.Delta == "" {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			switch chunk.Type {
+			case "reasoning.delta":
+				if reasonID == "" {
+					reasonID = nextPartID()
+					_ = host.EmitStream(req.StreamID, map[string]any{
+						"type": "part.added",
+						"part": map[string]any{"id": reasonID, "type": "reasoning", "text": ""},
+					})
+				}
+				_ = host.EmitStream(req.StreamID, map[string]any{
+					"type":   "part.delta",
+					"partId": reasonID,
+					"delta":  chunk.Delta,
+				})
+			case "text.delta":
+				if textID == "" {
+					textID = nextPartID()
+					_ = host.EmitStream(req.StreamID, map[string]any{
+						"type": "part.added",
+						"part": map[string]any{"id": textID, "type": "text", "text": ""},
+					})
+				}
+				_ = host.EmitStream(req.StreamID, map[string]any{
+					"type":   "part.delta",
+					"partId": textID,
+					"delta":  chunk.Delta,
+				})
+			}
+		})
+
+		llmParams := map[string]any{
 			"streamId": subID,
 			"messages": msgs,
-		},
-	}, &resp)
-	if err != nil {
-		return nil, err
+		}
+		if len(tools) > 0 {
+			llmParams["tools"] = tools
+		}
+
+		var resp struct {
+			Model     string         `json:"model"`
+			Content   string         `json:"content"`
+			ToolCalls []toolCall     `json:"toolCalls"`
+			Usage     map[string]any `json:"usage"`
+		}
+		err := host.CallContext(ctx, "service.stream", map[string]any{
+			"role":     "llm.provider",
+			"method":   "llm.complete",
+			"streamId": subID,
+			"params":   llmParams,
+		}, &resp)
+		streams.Delete(subID)
+		if err != nil {
+			return nil, err
+		}
+
+		if resp.Model != "" {
+			lastModel = resp.Model
+		}
+		if resp.Usage != nil {
+			addNum(totalUsage, resp.Usage, "prompt_tokens")
+			addNum(totalUsage, resp.Usage, "completion_tokens")
+			addNum(totalUsage, resp.Usage, "total_tokens")
+			addNum(totalUsage, resp.Usage, "cost")
+		}
+
+		if len(resp.ToolCalls) == 0 {
+			break
+		}
+
+		// Record assistant turn with tool_calls in conversation history.
+		msgs = append(msgs, map[string]any{
+			"role":       "assistant",
+			"content":    resp.Content,
+			"tool_calls": resp.ToolCalls,
+		})
+
+		// Execute each tool call and stream its part status to the UI.
+		for _, tc := range resp.ToolCalls {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			tcPartID := nextPartID()
+			tcData := map[string]any{
+				"callId":    tc.ID,
+				"name":      tc.Func.Name,
+				"arguments": tc.Func.Arguments,
+				"status":    "running",
+			}
+			_ = host.EmitStream(req.StreamID, map[string]any{
+				"type": "part.added",
+				"part": map[string]any{"id": tcPartID, "type": "tool_call", "data": tcData},
+			})
+
+			var (
+				output  string
+				isError bool
+			)
+
+			// Allow plugins on "tool.beforeCall" to intercept or block a tool call.
+			var tcHook struct {
+				Handled bool           `json:"handled"`
+				Result  map[string]any `json:"result"`
+			}
+			_ = host.CallContext(ctx, "hook.run", map[string]any{
+				"hook": "tool.beforeCall",
+				"payload": map[string]any{
+					"name":        tc.Func.Name,
+					"arguments":   tc.Func.Arguments,
+					"projectRoot": projectRoot,
+				},
+			}, &tcHook)
+
+			if tcHook.Handled {
+				output, _ = tcHook.Result["output"].(string)
+				isError, _ = tcHook.Result["isError"].(bool)
+				if output == "" {
+					output = "Tool call blocked by hook."
+					isError = true
+				}
+			} else if owner := toolOwners[tc.Func.Name]; owner == "" {
+				output = "Unknown tool: " + tc.Func.Name
+				isError = true
+			} else {
+				var tres struct {
+					Output  string `json:"output"`
+					IsError bool   `json:"isError"`
+				}
+				terr := host.CallContext(ctx, "service.call", map[string]any{
+					"pluginId": owner,
+					"method":   "tools.call",
+					"params": map[string]any{
+						"name":        tc.Func.Name,
+						"arguments":   tc.Func.Arguments,
+						"projectRoot": projectRoot,
+					},
+				}, &tres)
+				if terr != nil {
+					output = "Tool error: " + terr.Error()
+					isError = true
+				} else {
+					output = tres.Output
+					isError = tres.IsError
+				}
+			}
+
+			tcData["status"] = "done"
+			if isError {
+				tcData["status"] = "error"
+			}
+			tcData["output"] = output
+			_ = host.EmitStream(req.StreamID, map[string]any{
+				"type": "part.updated",
+				"part": map[string]any{"id": tcPartID, "type": "tool_call", "data": tcData},
+			})
+
+			msgs = append(msgs, map[string]any{
+				"role":         "tool",
+				"tool_call_id": tc.ID,
+				"content":      output,
+			})
+		}
 	}
-	if resp.Model != "" {
-		_ = host.EmitStream(req.StreamID, map[string]any{"type": "meta", "key": "model", "value": resp.Model})
+
+	if lastModel != "" {
+		_ = host.EmitStream(req.StreamID, map[string]any{"type": "meta", "key": "model", "value": lastModel})
 	}
-	if resp.Usage != nil {
-		_ = host.EmitStream(req.StreamID, map[string]any{"type": "meta", "key": "usage", "value": resp.Usage})
+	if len(totalUsage) > 0 {
+		_ = host.EmitStream(req.StreamID, map[string]any{"type": "meta", "key": "usage", "value": totalUsage})
 	}
-	return map[string]any{"ok": true, "model": resp.Model}, nil
+	_ = host.EmitStream(req.StreamID, map[string]any{"type": "meta", "key": "steps", "value": steps})
+	return map[string]any{"ok": true, "model": lastModel, "steps": steps}, nil
 }

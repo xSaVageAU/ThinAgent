@@ -1,0 +1,366 @@
+// Core plugin: Pi-style minimal dev tools (read_file, write_file, edit_file, list_dir, run_shell).
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/hearth-project/hearth/pkg/rpc"
+	"github.com/hearth-project/hearth/pkg/sdk"
+)
+
+const maxOutputBytes = 32 * 1024
+
+func main() {
+	log.SetFlags(0)
+	if err := sdk.ServeContext(handle); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func handle(ctx context.Context, host *sdk.Host, method string, params json.RawMessage) (any, error) {
+	switch method {
+	case "tools.list":
+		return map[string]any{"tools": toolDefs()}, nil
+	case "tools.call":
+		var req struct {
+			Name        string          `json:"name"`
+			Arguments   json.RawMessage `json:"arguments"`
+			ProjectRoot string          `json:"projectRoot"`
+		}
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, &rpc.Error{Code: -32602, Message: "invalid params: " + err.Error()}
+		}
+		out, isErr := execute(ctx, host, req.Name, req.Arguments, req.ProjectRoot)
+		return map[string]any{"output": out, "isError": isErr}, nil
+	default:
+		return nil, &rpc.Error{Code: -32601, Message: "unknown method: " + method}
+	}
+}
+
+func toolDefs() []map[string]any {
+	fn := func(name, desc string, props map[string]any, req []string) map[string]any {
+		return map[string]any{
+			"type": "function",
+			"function": map[string]any{
+				"name":        name,
+				"description": desc,
+				"parameters": map[string]any{
+					"type":       "object",
+					"properties": props,
+					"required":   req,
+				},
+			},
+		}
+	}
+	return []map[string]any{
+		fn("read_file", "Read a text file with line numbers. Relative paths resolve against the active project folder.",
+			map[string]any{
+				"path":       map[string]any{"type": "string", "description": "File path"},
+				"start_line": map[string]any{"type": "integer", "description": "1-based start line (optional)"},
+				"end_line":   map[string]any{"type": "integer", "description": "1-based end line inclusive (optional)"},
+			}, []string{"path"}),
+		fn("write_file", "Create or overwrite a file with the given content (creates parent directories).",
+			map[string]any{
+				"path":    map[string]any{"type": "string", "description": "File path"},
+				"content": map[string]any{"type": "string", "description": "Full file content"},
+			}, []string{"path", "content"}),
+		fn("edit_file", "Replace an exact unique string in a file.",
+			map[string]any{
+				"path":     map[string]any{"type": "string", "description": "File path"},
+				"old_text": map[string]any{"type": "string", "description": "Exact existing text to replace"},
+				"new_text": map[string]any{"type": "string", "description": "Replacement text"},
+			}, []string{"path", "old_text", "new_text"}),
+		fn("list_dir", "List files and subdirectories in a directory (skips .git and node_modules).",
+			map[string]any{
+				"path":      map[string]any{"type": "string", "description": "Directory path (default: project root)"},
+				"max_depth": map[string]any{"type": "integer", "description": "Maximum depth (default: 2, max: 4)"},
+			}, []string{}),
+		fn("run_shell", "Run a shell command in the active project directory and return stdout/stderr + exit code.",
+			map[string]any{
+				"command": map[string]any{"type": "string", "description": "Command to execute"},
+				"cwd":     map[string]any{"type": "string", "description": "Optional working directory"},
+			}, []string{"command"}),
+	}
+}
+
+func getBoolSetting(host *sdk.Host, key string, def bool) bool {
+	var v any
+	if host.Call("settings.get", map[string]string{"key": key}, &v) == nil {
+		if b, ok := v.(bool); ok {
+			return b
+		}
+	}
+	return def
+}
+
+func getFloatSetting(host *sdk.Host, key string, def float64) float64 {
+	var v any
+	if host.Call("settings.get", map[string]string{"key": key}, &v) == nil {
+		if f, ok := v.(float64); ok {
+			return f
+		}
+	}
+	return def
+}
+
+func resolvePath(host *sdk.Host, p, projectRoot string) (string, error) {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		if projectRoot == "" {
+			return "", errors.New("no path given and no active project folder")
+		}
+		return filepath.Clean(projectRoot), nil
+	}
+	var full string
+	if filepath.IsAbs(p) {
+		full = filepath.Clean(p)
+	} else {
+		if projectRoot == "" {
+			return "", errors.New("relative path requires an active project folder")
+		}
+		full = filepath.Clean(filepath.Join(projectRoot, p))
+	}
+	if projectRoot != "" && !getBoolSetting(host, "allowOutsideProject", false) {
+		root := filepath.Clean(projectRoot)
+		rel, err := filepath.Rel(root, full)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			return "", fmt.Errorf("path %q is outside the active project folder %q", p, root)
+		}
+	}
+	return full, nil
+}
+
+func truncate(s string) string {
+	if len(s) <= maxOutputBytes {
+		return s
+	}
+	return s[:maxOutputBytes] + fmt.Sprintf("\n... [truncated %d bytes]", len(s)-maxOutputBytes)
+}
+
+func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawMessage, projectRoot string) (string, bool) {
+	// Arguments may arrive as a JSON-encoded string or a JSON object.
+	var argStr string
+	if json.Unmarshal(rawArgs, &argStr) == nil && strings.TrimSpace(argStr) != "" {
+		rawArgs = json.RawMessage(argStr)
+	}
+	if len(bytes.TrimSpace(rawArgs)) == 0 {
+		rawArgs = json.RawMessage("{}")
+	}
+
+	switch name {
+	case "read_file":
+		var a struct {
+			Path      string `json:"path"`
+			StartLine int    `json:"start_line"`
+			EndLine   int    `json:"end_line"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil {
+			return "invalid arguments: " + err.Error(), true
+		}
+		full, err := resolvePath(host, a.Path, projectRoot)
+		if err != nil {
+			return err.Error(), true
+		}
+		b, err := os.ReadFile(full)
+		if err != nil {
+			return err.Error(), true
+		}
+		lines := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
+		start := a.StartLine
+		if start < 1 {
+			start = 1
+		}
+		end := a.EndLine
+		if end <= 0 || end > len(lines) {
+			end = len(lines)
+		}
+		if start > len(lines) {
+			return fmt.Sprintf("start_line %d exceeds file length (%d lines)", start, len(lines)), true
+		}
+		var sb strings.Builder
+		for i := start; i <= end; i++ {
+			fmt.Fprintf(&sb, "%d: %s\n", i, lines[i-1])
+		}
+		return truncate(sb.String()), false
+
+	case "write_file":
+		var a struct {
+			Path    string `json:"path"`
+			Content string `json:"content"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil {
+			return "invalid arguments: " + err.Error(), true
+		}
+		full, err := resolvePath(host, a.Path, projectRoot)
+		if err != nil {
+			return err.Error(), true
+		}
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			return err.Error(), true
+		}
+		if err := os.WriteFile(full, []byte(a.Content), 0o644); err != nil {
+			return err.Error(), true
+		}
+		return fmt.Sprintf("Wrote %d bytes to %s", len(a.Content), full), false
+
+	case "edit_file":
+		var a struct {
+			Path    string `json:"path"`
+			OldText string `json:"old_text"`
+			NewText string `json:"new_text"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil {
+			return "invalid arguments: " + err.Error(), true
+		}
+		if a.OldText == "" {
+			return "old_text must not be empty", true
+		}
+		full, err := resolvePath(host, a.Path, projectRoot)
+		if err != nil {
+			return err.Error(), true
+		}
+		b, err := os.ReadFile(full)
+		if err != nil {
+			return err.Error(), true
+		}
+		src := string(b)
+		n := strings.Count(src, a.OldText)
+		if n == 0 {
+			return "old_text not found in " + full, true
+		}
+		if n > 1 {
+			return fmt.Sprintf("old_text matched %d times in %s; provide more surrounding context", n, full), true
+		}
+		updated := strings.Replace(src, a.OldText, a.NewText, 1)
+		if err := os.WriteFile(full, []byte(updated), 0o644); err != nil {
+			return err.Error(), true
+		}
+		return "Edited " + full, false
+
+	case "list_dir":
+		var a struct {
+			Path     string `json:"path"`
+			MaxDepth int    `json:"max_depth"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil {
+			return "invalid arguments: " + err.Error(), true
+		}
+		full, err := resolvePath(host, a.Path, projectRoot)
+		if err != nil {
+			return err.Error(), true
+		}
+		maxDepth := a.MaxDepth
+		if maxDepth <= 0 {
+			maxDepth = 2
+		}
+		if maxDepth > 4 {
+			maxDepth = 4
+		}
+		var sb strings.Builder
+		count := 0
+		_ = filepath.WalkDir(full, func(p string, d fs.DirEntry, werr error) error {
+			if werr != nil {
+				return nil
+			}
+			if p == full {
+				return nil
+			}
+			name := d.Name()
+			if d.IsDir() && (name == ".git" || name == "node_modules" || name == ".wails" || name == ".task") {
+				return filepath.SkipDir
+			}
+			rel, _ := filepath.Rel(full, p)
+			depth := strings.Count(rel, string(os.PathSeparator)) + 1
+			if depth > maxDepth {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			suffix := ""
+			if d.IsDir() {
+				suffix = "/"
+			}
+			fmt.Fprintf(&sb, "%s%s\n", filepath.ToSlash(rel), suffix)
+			count++
+			if count >= 200 {
+				sb.WriteString("... [truncated at 200 entries]\n")
+				return fs.SkipAll
+			}
+			return nil
+		})
+		if sb.Len() == 0 {
+			return "(empty directory)", false
+		}
+		return sb.String(), false
+
+	case "run_shell":
+		var a struct {
+			Command string `json:"command"`
+			Cwd     string `json:"cwd"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil {
+			return "invalid arguments: " + err.Error(), true
+		}
+		if strings.TrimSpace(a.Command) == "" {
+			return "command is empty", true
+		}
+		dir := projectRoot
+		if strings.TrimSpace(a.Cwd) != "" {
+			var err error
+			dir, err = resolvePath(host, a.Cwd, projectRoot)
+			if err != nil {
+				return err.Error(), true
+			}
+		}
+		timeoutSec := getFloatSetting(host, "shellTimeoutSec", 30)
+		if timeoutSec < 5 {
+			timeoutSec = 5
+		}
+		runCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutSec)*time.Second)
+		defer cancel()
+
+		var cmd *exec.Cmd
+		if runtime.GOOS == "windows" {
+			cmd = exec.CommandContext(runCtx, "powershell", "-NoProfile", "-NonInteractive", "-Command", a.Command)
+		} else {
+			cmd = exec.CommandContext(runCtx, "sh", "-c", a.Command)
+		}
+		if dir != "" {
+			cmd.Dir = dir
+		}
+		var buf bytes.Buffer
+		cmd.Stdout = &buf
+		cmd.Stderr = &buf
+		err := cmd.Run()
+		out := strings.TrimRight(buf.String(), "\r\n")
+		if err != nil {
+			if runCtx.Err() == context.DeadlineExceeded {
+				return truncate(out + fmt.Sprintf("\n[timed out after %.0fs]", timeoutSec)), true
+			}
+			if out == "" {
+				return err.Error(), true
+			}
+			return truncate(out + "\n[exit error: " + err.Error() + "]"), true
+		}
+		if out == "" {
+			return "(no output, exit 0)", false
+		}
+		return truncate(out), false
+
+	default:
+		return "unknown tool: " + name, true
+	}
+}
