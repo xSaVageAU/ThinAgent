@@ -1,0 +1,49 @@
+{
+  "id": "core.provider.openrouter",
+  "name": "OpenRouter",
+  "version": "0.1.0",
+  "description": "Streams chat completions and tool calls via OpenRouter (DeepSeek, Claude, GPT, and more).",
+  "apiVersion": "0",
+  "backend": { "command": "bin/openrouter" },
+  "contributes": {
+    "roles": [
+      {
+        "role": "llm.provider",
+        "default": true,
+        "description": "OpenRouter OpenAI-compatible API"
+      }
+    ],
+    "settings": [
+      {
+        "key": "apiKey",
+        "type": "secret",
+        "label": "API Key",
+        "description": "Your OpenRouter key (sk-or-...). Stored encrypted via Windows DPAPI."
+      },
+      {
+        "key": "model",
+        "type": "string",
+        "label": "Model",
+        "description": "OpenRouter model slug (e.g. deepseek/deepseek-chat, deepseek/deepseek-r1, anthropic/claude-sonnet-4).",
+        "default": "deepseek/deepseek-chat"
+      },
+      {
+        "key": "baseUrl",
+        "type": "string",
+        "label": "Base URL",
+        "description": "OpenAI-compatible endpoint base URL.",
+        "default": "https://openrouter.ai/api/v1"
+      },
+      {
+        "key": "temperature",
+        "type": "number",
+        "label": "Temperature",
+        "description": "Sampling temperature (0 = deterministic, 2 = creative).",
+        "default": 0.7,
+        "min": 0,
+        "max": 2,
+        "step": 0.1
+      }
+    ]
+  }
+}

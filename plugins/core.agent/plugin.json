@@ -1,0 +1,26 @@
+{
+  "id": "core.agent",
+  "name": "Default Agent",
+  "version": "0.1.0",
+  "description": "Default streaming agent loop. Calls the active llm.provider and streams parts back to the chat.",
+  "apiVersion": "0",
+  "backend": { "command": "bin/agent" },
+  "contributes": {
+    "roles": [
+      {
+        "role": "agent.runner",
+        "default": true,
+        "description": "Default streaming agent loop"
+      }
+    ],
+    "settings": [
+      {
+        "key": "systemPrompt",
+        "type": "string",
+        "label": "System Prompt",
+        "description": "Base instructions sent to the model at the start of every turn.",
+        "default": "You are a helpful, concise AI assistant."
+      }
+    ]
+  }
+}

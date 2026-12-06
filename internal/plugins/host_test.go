@@ -1,9 +1,15 @@
 package plugins
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -143,5 +149,145 @@ func TestHostRunsSlashPlugin(t *testing.T) {
 	}
 	if text, _, _, err = h.RunCommand("reverse", "xy", ""); err != nil || text != "yx" {
 		t.Fatalf("after reload: %q %v", text, err)
+	}
+}
+
+type memSecrets map[string]map[string]string
+
+func (m memSecrets) Get(pid, key string) (string, bool, error) {
+	v, ok := m[pid][key]
+	return v, ok, nil
+}
+func (m memSecrets) Set(pid, key, val string) error {
+	if m[pid] == nil {
+		m[pid] = map[string]string{}
+	}
+	m[pid][key] = val
+	return nil
+}
+func (m memSecrets) Has(pid, key string) bool {
+	_, ok := m[pid][key]
+	return ok
+}
+
+// End-to-end multi-process streaming test: Host -> core.agent -> Host (service.stream) -> core.provider.openrouter -> mock SSE.
+func TestAgentAndOpenRouterStreaming(t *testing.T) {
+	dir, _ := filepath.Abs("../../plugins")
+	for _, bin := range []string{
+		filepath.Join(dir, "core.agent", "bin", "agent.exe"),
+		filepath.Join(dir, "core.provider.openrouter", "bin", "openrouter.exe"),
+	} {
+		if _, err := os.Stat(bin); err != nil {
+			t.Skip("core plugins not built: " + bin)
+		}
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer sk-test-key" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		events := []string{
+			`{"model":"deepseek/deepseek-r1","choices":[{"delta":{"reasoning":"Step 1. "}}]}`,
+			`{"model":"deepseek/deepseek-r1","choices":[{"delta":{"content":"Hello "}}]}`,
+			`{"model":"deepseek/deepseek-r1","choices":[{"delta":{"content":"DeepSeek!"}}]}`,
+			`{"model":"deepseek/deepseek-r1","choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
+		}
+		for _, e := range events {
+			fmt.Fprintf(w, "data: %s\n\n", e)
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+
+	store := memStore{
+		"plugin.core.provider.openrouter.baseUrl": srv.URL,
+		"plugin.core.provider.openrouter.model":   "deepseek/deepseek-r1",
+	}
+	secs := memSecrets{}
+	_ = secs.Set("core.provider.openrouter", "apiKey", "sk-test-key")
+
+	h := NewHost([]string{dir}, t.TempDir(), Deps{
+		Settings:   store.all,
+		SetSetting: store.set,
+		Secrets:    secs,
+	})
+	h.Start()
+	defer h.Stop()
+
+	if pid, ok := h.ActiveProvider("agent.runner"); !ok || pid != "core.agent" {
+		t.Fatalf("want active agent.runner=core.agent, got %q (%v)", pid, ok)
+	}
+	if pid, ok := h.ActiveProvider("llm.provider"); !ok || pid != "core.provider.openrouter" {
+		t.Fatalf("want active llm.provider=core.provider.openrouter, got %q (%v)", pid, ok)
+	}
+
+	var (
+		mu      sync.Mutex
+		gotText strings.Builder
+		gotReas strings.Builder
+		gotMeta = map[string]any{}
+		partTypes = map[string]string{}
+	)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	_, err := h.CallRoleStream(ctx, "agent.runner", "agent.run", "test-stream-1", map[string]any{
+		"streamId": "test-stream-1",
+		"session": map[string]any{
+			"id": "s1",
+			"messages": []map[string]any{
+				{"id": "m1", "role": "user", "text": "hi"},
+			},
+		},
+	}, func(raw json.RawMessage) {
+		var c struct {
+			Type   string `json:"type"`
+			PartID string `json:"partId"`
+			Part   *struct {
+				ID   string `json:"id"`
+				Type string `json:"type"`
+			} `json:"part"`
+			Delta string `json:"delta"`
+			Key   string `json:"key"`
+			Value any    `json:"value"`
+		}
+		if json.Unmarshal(raw, &c) != nil {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		switch c.Type {
+		case "part.added":
+			if c.Part != nil {
+				partTypes[c.Part.ID] = c.Part.Type
+			}
+		case "part.delta":
+			if partTypes[c.PartID] == "reasoning" {
+				gotReas.WriteString(c.Delta)
+			} else {
+				gotText.WriteString(c.Delta)
+			}
+		case "meta":
+			gotMeta[c.Key] = c.Value
+		}
+	})
+	if err != nil {
+		t.Fatalf("CallRoleStream failed: %v", err)
+	}
+	if gotReas.String() != "Step 1. " {
+		t.Fatalf("want reasoning 'Step 1. ', got %q", gotReas.String())
+	}
+	if gotText.String() != "Hello DeepSeek!" {
+		t.Fatalf("want text 'Hello DeepSeek!', got %q", gotText.String())
+	}
+	if gotMeta["model"] != "deepseek/deepseek-r1" || gotMeta["usage"] == nil {
+		t.Fatalf("missing meta: %+v", gotMeta)
 	}
 }

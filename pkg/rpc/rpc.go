@@ -124,7 +124,13 @@ func (p *Peer) dispatch(m message) {
 		return
 	}
 	if m.Method != "" {
-		go p.serveRequest(m)
+		if len(m.ID) == 0 {
+			// Run notifications synchronously in FIFO order so streaming chunks
+			// never reorder or race past the RPC response that follows them.
+			p.serveRequest(m)
+		} else {
+			go p.serveRequest(m)
+		}
 		return
 	}
 	p.mu.Lock()
