@@ -61,7 +61,7 @@ func main() {
 		},
 	})
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: appinfo.Name,
 		// Custom title bar on Windows/Linux (drawn by the frontend top bar).
 		// macOS keeps its native hidden-inset title bar below.
@@ -76,6 +76,16 @@ func main() {
 		BackgroundColour: application.NewRGB(6, 7, 15),
 		URL:              "/",
 	})
+
+	chatSvc.OnEvent = func(ev chat.RunEvent) { app.Event.Emit("chat:event", ev) }
+	chatSvc.PickFolder = func() (string, error) {
+		return app.Dialog.OpenFile().
+			SetTitle("Choose project folder").
+			CanChooseDirectories(true).
+			CanChooseFiles(false).
+			AttachToWindow(win).
+			PromptForSingleSelection()
+	}
 
 	host.OnChange = func() { app.Event.Emit("plugins:changed") }
 	host.Start()

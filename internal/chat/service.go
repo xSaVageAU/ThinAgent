@@ -5,34 +5,163 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
 
 const titleMax = 48
 
+var ErrRunActive = errors.New("a run is already active for this session")
+
+type activeRunState struct {
+	runID     string
+	sessionID string
+	msg       Message
+	cancel    context.CancelFunc
+	done      chan struct{}
+}
+
 // Service is registered with Wails; its exported methods become frontend bindings.
 type Service struct {
 	store     *Store
-	responder Responder
-	// Commands runs plugin slash commands; set after construction (the plugin
-	// host needs the service first). A field, so Wails does not bind it.
-	Commands CommandRunner
+	responder StreamResponder
+
+	// Non-bound fields (Wails only binds exported methods).
+	Commands   CommandRunner
+	OnEvent    func(RunEvent)
+	PickFolder func() (string, error)
+
+	mu         sync.Mutex
+	runs       map[string]*activeRunState // runID -> state
+	bySession  map[string]*activeRunState // sessionID -> state
+}
+
+// responderAdapter adapts a one-shot Responder to StreamResponder.
+type responderAdapter struct{ r Responder }
+
+func (a responderAdapter) RespondStream(ctx context.Context, s Session, _ *Project, sink RunSink) error {
+	text, err := a.r.Respond(ctx, s)
+	if err != nil {
+		return err
+	}
+	pid := sink.AddPart(Part{Type: "text"})
+	sink.AppendText(pid, text)
+	return nil
 }
 
 func NewService(store *Store, r Responder) *Service {
+	var sr StreamResponder
 	if r == nil {
-		r = EchoResponder{}
+		sr = EchoResponder{Delay: 45 * time.Millisecond}
+	} else if s, ok := r.(StreamResponder); ok {
+		sr = s
+	} else {
+		sr = responderAdapter{r: r}
 	}
-	return &Service{store: store, responder: r}
+	return &Service{
+		store:     store,
+		responder: sr,
+		runs:      map[string]*activeRunState{},
+		bySession: map[string]*activeRunState{},
+	}
 }
+
+// ----- Projects ------------------------------------------------------------
+
+func (s *Service) ListProjects() ([]Project, error) { return s.store.ListProjects() }
+
+func (s *Service) CreateProject(name, rootPath string) (Project, error) {
+	rootPath = strings.TrimSpace(rootPath)
+	name = strings.TrimSpace(name)
+	if rootPath == "" && name == "" {
+		return Project{}, errors.New("project name or path is required")
+	}
+	if rootPath != "" {
+		rootPath = filepath.Clean(rootPath)
+		if name == "" {
+			name = filepath.Base(rootPath)
+		}
+	}
+	now := time.Now().UnixMilli()
+	p := Project{
+		ID:        newID(),
+		Name:      name,
+		RootPath:  rootPath,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	return p, s.store.SaveProject(p)
+}
+
+func (s *Service) RenameProject(id, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return errors.New("name is empty")
+	}
+	p, err := s.store.GetProject(id)
+	if err != nil {
+		return err
+	}
+	p.Name = name
+	p.UpdatedAt = time.Now().UnixMilli()
+	return s.store.SaveProject(p)
+}
+
+func (s *Service) DeleteProject(id string) error { return s.store.DeleteProject(id) }
+
+func (s *Service) PickProjectFolder() (string, error) {
+	if s.PickFolder == nil {
+		return "", errors.New("folder picker unavailable")
+	}
+	return s.PickFolder()
+}
+
+// ----- Sessions ------------------------------------------------------------
 
 func (s *Service) ListSessions() ([]Summary, error) { return s.store.List() }
 
-func (s *Service) GetSession(id string) (Session, error) { return s.store.Get(id) }
+func (s *Service) GetSession(id string) (Session, error) {
+	sess, err := s.store.Get(id)
+	if err != nil {
+		return Session{}, err
+	}
+	// Overlay live in-progress streaming message if a run is active for this session.
+	s.mu.Lock()
+	run, ok := s.bySession[id]
+	var live Message
+	if ok {
+		live = cloneMessage(run.msg)
+	}
+	s.mu.Unlock()
+	if ok {
+		replaced := false
+		for i := range sess.Messages {
+			if sess.Messages[i].ID == live.ID {
+				sess.Messages[i] = live
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			sess.Messages = append(sess.Messages, live)
+		}
+	}
+	return sess, nil
+}
 
-func (s *Service) DeleteSession(id string) error { return s.store.Delete(id) }
+func (s *Service) DeleteSession(id string) error {
+	s.mu.Lock()
+	run := s.bySession[id]
+	s.mu.Unlock()
+	if run != nil {
+		run.cancel()
+		<-run.done
+	}
+	return s.store.Delete(id)
+}
 
 func (s *Service) RenameSession(id, title string) error {
 	title = strings.TrimSpace(title)
@@ -47,38 +176,360 @@ func (s *Service) RenameSession(id, title string) error {
 	return s.store.Save(sess)
 }
 
-// SendMessage appends a user message to the session (creating one when
-// sessionID is empty), asks the responder for a reply, and returns the
-// updated session. The user message is saved even if the responder fails.
-func (s *Service) SendMessage(sessionID, text string) (Session, error) {
+func (s *Service) MoveSession(id, projectID string) error {
+	if projectID != "" {
+		if _, err := s.store.GetProject(projectID); err != nil {
+			return err
+		}
+	}
+	sess, err := s.store.Get(id)
+	if err != nil {
+		return err
+	}
+	sess.ProjectID = projectID
+	return s.store.Save(sess)
+}
+
+// ----- Streaming Runs ------------------------------------------------------
+
+// ActiveRuns returns all runs currently streaming.
+func (s *Service) ActiveRuns() []ActiveRun {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]ActiveRun, 0, len(s.runs))
+	for _, r := range s.runs {
+		out = append(out, ActiveRun{RunID: r.runID, SessionID: r.sessionID, MessageID: r.msg.ID})
+	}
+	return out
+}
+
+// CancelRun requests cancellation of an active run.
+func (s *Service) CancelRun(runID string) error {
+	s.mu.Lock()
+	run, ok := s.runs[runID]
+	s.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	run.cancel()
+	return nil
+}
+
+// StartRun appends the user message, creates a streaming assistant message,
+// starts the responder asynchronously, and returns immediately.
+func (s *Service) StartRun(sessionID, projectID, text string) (RunStart, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return Session{}, errors.New("message is empty")
+		return RunStart{}, errors.New("message is empty")
 	}
+	if sessionID != "" {
+		s.mu.Lock()
+		_, busy := s.bySession[sessionID]
+		s.mu.Unlock()
+		if busy {
+			return RunStart{}, ErrRunActive
+		}
+	}
+
 	now := time.Now().UnixMilli()
 	var sess Session
 	if sessionID == "" {
-		sess = Session{ID: newID(), Title: titleFrom(text), CreatedAt: now, Messages: []Message{}}
+		if projectID != "" {
+			if _, err := s.store.GetProject(projectID); err != nil {
+				return RunStart{}, err
+			}
+		}
+		sess = Session{
+			ID:        newID(),
+			ProjectID: projectID,
+			Title:     titleFrom(text),
+			CreatedAt: now,
+			Messages:  []Message{},
+		}
 	} else {
 		var err error
 		if sess, err = s.store.Get(sessionID); err != nil {
-			return Session{}, err
+			return RunStart{}, err
 		}
 	}
-	sess.Messages = append(sess.Messages, Message{ID: newID(), Role: RoleUser, Text: text, At: now})
+
+	userMsgID := newID()
+	userMsg := Message{
+		ID:     userMsgID,
+		Role:   RoleUser,
+		Parts:  []Part{{ID: newID(), Type: "text", Text: text}},
+		Text:   text,
+		At:     now,
+		Status: StatusDone,
+	}
+	assistantMsg := Message{
+		ID:     newID(),
+		Role:   RoleAssistant,
+		Parts:  []Part{},
+		At:     now,
+		Status: StatusStreaming,
+	}
+	sess.Messages = append(sess.Messages, userMsg, assistantMsg)
 	sess.UpdatedAt = now
 	if err := s.store.Save(sess); err != nil {
-		return Session{}, err
+		return RunStart{}, err
 	}
 
-	reply, source, err := s.reply(sess, text)
-	if err != nil {
-		return sess, err
+	// Snapshot session up to the user message for the responder.
+	reqSess := sess
+	reqSess.Messages = append([]Message(nil), sess.Messages[:len(sess.Messages)-1]...)
+
+	var proj *Project
+	if sess.ProjectID != "" {
+		if p, err := s.store.GetProject(sess.ProjectID); err == nil {
+			proj = &p
+		}
 	}
-	at := time.Now().UnixMilli()
-	sess.Messages = append(sess.Messages, Message{ID: newID(), Role: RoleAssistant, Text: reply, At: at, Source: source})
-	sess.UpdatedAt = at
-	return sess, s.store.Save(sess)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	run := &activeRunState{
+		runID:     newID(),
+		sessionID: sess.ID,
+		msg:       assistantMsg,
+		cancel:    cancel,
+		done:      make(chan struct{}),
+	}
+
+	s.mu.Lock()
+	if _, busy := s.bySession[sess.ID]; busy {
+		s.mu.Unlock()
+		cancel()
+		return RunStart{}, ErrRunActive
+	}
+	s.runs[run.runID] = run
+	s.bySession[sess.ID] = run
+	s.mu.Unlock()
+
+	s.emit(RunEvent{
+		Type:      "run.started",
+		RunID:     run.runID,
+		SessionID: sess.ID,
+		MessageID: assistantMsg.ID,
+		Status:    StatusStreaming,
+	})
+
+	go s.executeRun(ctx, run, reqSess, proj, text)
+
+	return RunStart{
+		RunID:     run.runID,
+		MessageID: assistantMsg.ID,
+		Session:   sess,
+	}, nil
+}
+
+// SendMessage is a synchronous convenience wrapper around StartRun (waits for the run to finish).
+func (s *Service) SendMessage(sessionID, text string) (Session, error) {
+	start, err := s.StartRun(sessionID, "", text)
+	if err != nil {
+		return Session{}, err
+	}
+	s.mu.Lock()
+	run, ok := s.runs[start.RunID]
+	s.mu.Unlock()
+	if ok {
+		<-run.done
+	}
+	sess, err := s.store.Get(start.Session.ID)
+	if err != nil {
+		return Session{}, err
+	}
+	if len(sess.Messages) > 0 {
+		last := sess.Messages[len(sess.Messages)-1]
+		if last.ID == start.MessageID && last.Status == StatusError && last.Error != "" {
+			return sess, errors.New(last.Error)
+		}
+	}
+	return sess, nil
+}
+
+func (s *Service) executeRun(ctx context.Context, run *activeRunState, reqSess Session, proj *Project, text string) {
+	defer close(run.done)
+	sink := &serviceSink{svc: s, run: run}
+
+	var (
+		source string
+		err    error
+		ranCmd bool
+	)
+
+	if s.Commands != nil && strings.HasPrefix(text, "/") {
+		name, args, _ := strings.Cut(text[1:], " ")
+		out, plugin, found, cerr := s.Commands.RunCommand(name, strings.TrimSpace(args), reqSess.ID)
+		if found {
+			ranCmd = true
+			source = plugin
+			pid := sink.AddPart(Part{Type: "text"})
+			if cerr != nil {
+				sink.AppendText(pid, "Command /"+name+" failed: "+cerr.Error())
+			} else {
+				sink.AppendText(pid, out)
+			}
+		}
+	}
+	if !ranCmd {
+		err = s.responder.RespondStream(ctx, reqSess, proj, sink)
+	}
+
+	status := StatusDone
+	errMsg := ""
+	if err != nil {
+		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+			status = StatusCancelled
+		} else {
+			status = StatusError
+			errMsg = err.Error()
+		}
+	}
+
+	now := time.Now().UnixMilli()
+	s.mu.Lock()
+	run.msg.Source = source
+	run.msg.Status = status
+	run.msg.Error = errMsg
+	run.msg.At = now
+	normalizeMessage(&run.msg)
+	finalMsg := cloneMessage(run.msg)
+	delete(s.runs, run.runID)
+	if s.bySession[run.sessionID] == run {
+		delete(s.bySession, run.sessionID)
+	}
+	s.mu.Unlock()
+
+	if sess, gerr := s.store.Get(run.sessionID); gerr == nil {
+		updated := false
+		for i := range sess.Messages {
+			if sess.Messages[i].ID == finalMsg.ID {
+				sess.Messages[i] = finalMsg
+				updated = true
+				break
+			}
+		}
+		if !updated {
+			sess.Messages = append(sess.Messages, finalMsg)
+		}
+		sess.UpdatedAt = now
+		_ = s.store.Save(sess)
+	}
+
+	s.emit(RunEvent{
+		Type:      "run.finished",
+		RunID:     run.runID,
+		SessionID: run.sessionID,
+		MessageID: finalMsg.ID,
+		Status:    status,
+		Error:     errMsg,
+		Source:    source,
+	})
+}
+
+func (s *Service) emit(ev RunEvent) {
+	if s.OnEvent != nil {
+		s.OnEvent(ev)
+	}
+}
+
+type serviceSink struct {
+	svc *Service
+	run *activeRunState
+}
+
+func (k *serviceSink) AddPart(p Part) string {
+	if p.ID == "" {
+		p.ID = newID()
+	}
+	if p.Type == "" {
+		p.Type = "text"
+	}
+	k.svc.mu.Lock()
+	k.run.msg.Parts = append(k.run.msg.Parts, p)
+	k.run.msg.Text = k.run.msg.PlainText()
+	cp := p
+	k.svc.mu.Unlock()
+
+	k.svc.emit(RunEvent{
+		Type:      "part.added",
+		RunID:     k.run.runID,
+		SessionID: k.run.sessionID,
+		MessageID: k.run.msg.ID,
+		PartID:    cp.ID,
+		Part:      &cp,
+	})
+	return p.ID
+}
+
+func (k *serviceSink) AppendText(partID, delta string) {
+	if delta == "" {
+		return
+	}
+	k.svc.mu.Lock()
+	for i := range k.run.msg.Parts {
+		if k.run.msg.Parts[i].ID == partID {
+			k.run.msg.Parts[i].Text += delta
+			break
+		}
+	}
+	k.run.msg.Text = k.run.msg.PlainText()
+	k.svc.mu.Unlock()
+
+	k.svc.emit(RunEvent{
+		Type:      "part.delta",
+		RunID:     k.run.runID,
+		SessionID: k.run.sessionID,
+		MessageID: k.run.msg.ID,
+		PartID:    partID,
+		Delta:     delta,
+	})
+}
+
+func (k *serviceSink) UpdatePart(p Part) {
+	k.svc.mu.Lock()
+	for i := range k.run.msg.Parts {
+		if k.run.msg.Parts[i].ID == p.ID {
+			k.run.msg.Parts[i] = p
+			break
+		}
+	}
+	k.run.msg.Text = k.run.msg.PlainText()
+	cp := p
+	k.svc.mu.Unlock()
+
+	k.svc.emit(RunEvent{
+		Type:      "part.updated",
+		RunID:     k.run.runID,
+		SessionID: k.run.sessionID,
+		MessageID: k.run.msg.ID,
+		PartID:    cp.ID,
+		Part:      &cp,
+	})
+}
+
+func (k *serviceSink) SetMeta(key string, val any) {
+	k.svc.mu.Lock()
+	if k.run.msg.Meta == nil {
+		k.run.msg.Meta = map[string]any{}
+	}
+	k.run.msg.Meta[key] = val
+	k.svc.mu.Unlock()
+}
+
+func cloneMessage(m Message) Message {
+	cp := m
+	if len(m.Parts) > 0 {
+		cp.Parts = make([]Part, len(m.Parts))
+		copy(cp.Parts, m.Parts)
+	}
+	if len(m.Meta) > 0 {
+		cp.Meta = make(map[string]any, len(m.Meta))
+		for k, v := range m.Meta {
+			cp.Meta[k] = v
+		}
+	}
+	return cp
 }
 
 func newID() string {
@@ -93,20 +544,4 @@ func titleFrom(text string) string {
 		return line
 	}
 	return string([]rune(line)[:titleMax-1]) + "…"
-}
-
-// reply routes "/command args" to a plugin when one handles it, otherwise to the responder.
-func (s *Service) reply(sess Session, text string) (reply, source string, err error) {
-	if s.Commands != nil && strings.HasPrefix(text, "/") {
-		name, args, _ := strings.Cut(text[1:], " ")
-		out, plugin, found, cerr := s.Commands.RunCommand(name, strings.TrimSpace(args), sess.ID)
-		if found {
-			if cerr != nil {
-				return "Command /" + name + " failed: " + cerr.Error(), plugin, nil
-			}
-			return out, plugin, nil
-		}
-	}
-	reply, err = s.responder.Respond(context.Background(), sess)
-	return reply, "", err
 }

@@ -16,6 +16,44 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as $models from "./models.js";
 
 /**
+ * ActiveRuns returns all runs currently streaming.
+ * @returns {$CancellablePromise<$models.ActiveRun[]>}
+ */
+export function ActiveRuns() {
+    return $Call.ByID(1050829369).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType1($result);
+    }));
+}
+
+/**
+ * CancelRun requests cancellation of an active run.
+ * @param {string} runID
+ * @returns {$CancellablePromise<void>}
+ */
+export function CancelRun(runID) {
+    return $Call.ByID(1649357684, runID);
+}
+
+/**
+ * @param {string} name
+ * @param {string} rootPath
+ * @returns {$CancellablePromise<$models.Project>}
+ */
+export function CreateProject(name, rootPath) {
+    return $Call.ByID(101060686, name, rootPath).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType2($result);
+    }));
+}
+
+/**
+ * @param {string} id
+ * @returns {$CancellablePromise<void>}
+ */
+export function DeleteProject(id) {
+    return $Call.ByID(551878547, id);
+}
+
+/**
  * @param {string} id
  * @returns {$CancellablePromise<void>}
  */
@@ -29,7 +67,16 @@ export function DeleteSession(id) {
  */
 export function GetSession(id) {
     return $Call.ByID(226893353, id).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType0($result);
+        return $$createType3($result);
+    }));
+}
+
+/**
+ * @returns {$CancellablePromise<$models.Project[]>}
+ */
+export function ListProjects() {
+    return $Call.ByID(1815443635).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType4($result);
     }));
 }
 
@@ -38,8 +85,33 @@ export function GetSession(id) {
  */
 export function ListSessions() {
     return $Call.ByID(636722296).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType2($result);
+        return $$createType6($result);
     }));
+}
+
+/**
+ * @param {string} id
+ * @param {string} projectID
+ * @returns {$CancellablePromise<void>}
+ */
+export function MoveSession(id, projectID) {
+    return $Call.ByID(2128639944, id, projectID);
+}
+
+/**
+ * @returns {$CancellablePromise<string>}
+ */
+export function PickProjectFolder() {
+    return $Call.ByID(1567011085);
+}
+
+/**
+ * @param {string} id
+ * @param {string} name
+ * @returns {$CancellablePromise<void>}
+ */
+export function RenameProject(id, name) {
+    return $Call.ByID(4255680504, id, name);
 }
 
 /**
@@ -52,20 +124,37 @@ export function RenameSession(id, title) {
 }
 
 /**
- * SendMessage appends a user message to the session (creating one when
- * sessionID is empty), asks the responder for a reply, and returns the
- * updated session. The user message is saved even if the responder fails.
+ * SendMessage is a synchronous convenience wrapper around StartRun (waits for the run to finish).
  * @param {string} sessionID
  * @param {string} text
  * @returns {$CancellablePromise<$models.Session>}
  */
 export function SendMessage(sessionID, text) {
     return $Call.ByID(1646042742, sessionID, text).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType0($result);
+        return $$createType3($result);
+    }));
+}
+
+/**
+ * StartRun appends the user message, creates a streaming assistant message,
+ * starts the responder asynchronously, and returns immediately.
+ * @param {string} sessionID
+ * @param {string} projectID
+ * @param {string} text
+ * @returns {$CancellablePromise<$models.RunStart>}
+ */
+export function StartRun(sessionID, projectID, text) {
+    return $Call.ByID(4156014304, sessionID, projectID, text).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType7($result);
     }));
 }
 
 // Private type creation functions
-const $$createType0 = $models.Session.createFrom;
-const $$createType1 = $models.Summary.createFrom;
-const $$createType2 = $Create.Array($$createType1);
+const $$createType0 = $models.ActiveRun.createFrom;
+const $$createType1 = $Create.Array($$createType0);
+const $$createType2 = $models.Project.createFrom;
+const $$createType3 = $models.Session.createFrom;
+const $$createType4 = $Create.Array($$createType2);
+const $$createType5 = $models.Summary.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+const $$createType7 = $models.RunStart.createFrom;

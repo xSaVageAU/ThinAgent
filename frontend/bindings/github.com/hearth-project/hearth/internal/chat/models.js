@@ -6,6 +6,51 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+/**
+ * ActiveRun describes a run currently in progress.
+ */
+export class ActiveRun {
+    /**
+     * Creates a new ActiveRun instance.
+     * @param {Partial<ActiveRun>} [$$source = {}] - The source object to create the ActiveRun.
+     */
+    constructor($$source = {}) {
+        if (!("runId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["runId"] = "";
+        }
+        if (!("sessionId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["sessionId"] = "";
+        }
+        if (!("messageId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["messageId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ActiveRun instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ActiveRun}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ActiveRun(/** @type {Partial<ActiveRun>} */($$parsedSource));
+    }
+}
+
 export class Message {
     /**
      * Creates a new Message instance.
@@ -26,12 +71,20 @@ export class Message {
              */
             this["role"] = Role.$zero;
         }
-        if (!("text" in $$source)) {
+        if (!("parts" in $$source)) {
             /**
              * @member
-             * @type {string}
+             * @type {Part[]}
              */
-            this["text"] = "";
+            this["parts"] = [];
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Text mirrors concatenated text parts for convenience and legacy compatibility.
+             * @member
+             * @type {string | undefined}
+             */
+            this["text"] = undefined;
         }
         if (!("at" in $$source)) {
             /**
@@ -49,6 +102,27 @@ export class Message {
              */
             this["source"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {MessageStatus | undefined}
+             */
+            this["status"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["error"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {{ [_ in string]?: any } | undefined}
+             */
+            this["meta"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -59,8 +133,159 @@ export class Message {
      * @returns {Message}
      */
     static createFrom($$source = {}) {
+        const $$createField2_0 = $$createType1;
+        const $$createField8_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("parts" in $$parsedSource) {
+            $$parsedSource["parts"] = $$createField2_0($$parsedSource["parts"]);
+        }
+        if ("meta" in $$parsedSource) {
+            $$parsedSource["meta"] = $$createField8_0($$parsedSource["meta"]);
+        }
         return new Message(/** @type {Partial<Message>} */($$parsedSource));
+    }
+}
+
+/**
+ * @readonly
+ * @enum {string}
+ */
+export const MessageStatus = {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero: "",
+
+    StatusDone: "done",
+    StatusStreaming: "streaming",
+    StatusCancelled: "cancelled",
+    StatusError: "error",
+};
+
+/**
+ * Part is one typed content block inside a message (text, reasoning, tool_call,
+ * tool_result, or a plugin-defined type such as "plugin:foo/card").
+ */
+export class Part {
+    /**
+     * Creates a new Part instance.
+     * @param {Partial<Part>} [$$source = {}] - The source object to create the Part.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("type" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["type"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["text"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {{ [_ in string]?: any } | undefined}
+             */
+            this["data"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Part instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {Part}
+     */
+    static createFrom($$source = {}) {
+        const $$createField3_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("data" in $$parsedSource) {
+            $$parsedSource["data"] = $$createField3_0($$parsedSource["data"]);
+        }
+        return new Part(/** @type {Partial<Part>} */($$parsedSource));
+    }
+}
+
+/**
+ * Project is a lightweight workspace folder grouping sessions.
+ */
+export class Project {
+    /**
+     * Creates a new Project instance.
+     * @param {Partial<Project>} [$$source = {}] - The source object to create the Project.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (!("rootPath" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["rootPath"] = "";
+        }
+        if (!("createdAt" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["createdAt"] = 0;
+        }
+        if (!("updatedAt" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["updatedAt"] = 0;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {{ [_ in string]?: any } | undefined}
+             */
+            this["meta"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Project instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {Project}
+     */
+    static createFrom($$source = {}) {
+        const $$createField5_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("meta" in $$parsedSource) {
+            $$parsedSource["meta"] = $$createField5_0($$parsedSource["meta"]);
+        }
+        return new Project(/** @type {Partial<Project>} */($$parsedSource));
     }
 }
 
@@ -76,7 +301,57 @@ export const Role = {
 
     RoleUser: "user",
     RoleAssistant: "assistant",
+    RoleSystem: "system",
 };
+
+/**
+ * RunStart is returned immediately when an async run begins.
+ */
+export class RunStart {
+    /**
+     * Creates a new RunStart instance.
+     * @param {Partial<RunStart>} [$$source = {}] - The source object to create the RunStart.
+     */
+    constructor($$source = {}) {
+        if (!("runId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["runId"] = "";
+        }
+        if (!("messageId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["messageId"] = "";
+        }
+        if (!("session" in $$source)) {
+            /**
+             * @member
+             * @type {Session}
+             */
+            this["session"] = (new Session());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RunStart instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {RunStart}
+     */
+    static createFrom($$source = {}) {
+        const $$createField2_0 = $$createType3;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("session" in $$parsedSource) {
+            $$parsedSource["session"] = $$createField2_0($$parsedSource["session"]);
+        }
+        return new RunStart(/** @type {Partial<RunStart>} */($$parsedSource));
+    }
+}
 
 export class Session {
     /**
@@ -90,6 +365,13 @@ export class Session {
              * @type {string}
              */
             this["id"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["projectId"] = undefined;
         }
         if (!("title" in $$source)) {
             /**
@@ -119,6 +401,13 @@ export class Session {
              */
             this["updatedAt"] = 0;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {{ [_ in string]?: any } | undefined}
+             */
+            this["meta"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -129,10 +418,14 @@ export class Session {
      * @returns {Session}
      */
     static createFrom($$source = {}) {
-        const $$createField2_0 = $$createType1;
+        const $$createField3_0 = $$createType5;
+        const $$createField6_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("messages" in $$parsedSource) {
-            $$parsedSource["messages"] = $$createField2_0($$parsedSource["messages"]);
+            $$parsedSource["messages"] = $$createField3_0($$parsedSource["messages"]);
+        }
+        if ("meta" in $$parsedSource) {
+            $$parsedSource["meta"] = $$createField6_0($$parsedSource["meta"]);
         }
         return new Session(/** @type {Partial<Session>} */($$parsedSource));
     }
@@ -153,6 +446,13 @@ export class Summary {
              * @type {string}
              */
             this["id"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["projectId"] = undefined;
         }
         if (!("title" in $$source)) {
             /**
@@ -191,5 +491,9 @@ export class Summary {
 }
 
 // Private type creation functions
-const $$createType0 = Message.createFrom;
+const $$createType0 = Part.createFrom;
 const $$createType1 = $Create.Array($$createType0);
+const $$createType2 = $Create.Map($Create.Any, $Create.Any);
+const $$createType3 = Session.createFrom;
+const $$createType4 = Message.createFrom;
+const $$createType5 = $Create.Array($$createType4);

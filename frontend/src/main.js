@@ -1,9 +1,9 @@
-import {WML, Window} from "@wailsio/runtime";
+import {Events, WML, Window} from "@wailsio/runtime";
 import * as Chat from "../bindings/github.com/hearth-project/hearth/internal/chat/service.js";
 
 import {initMenu, openAbout, syncTopbarMenu} from "./menu.js";
 import {initHub, openHub, toggleHub} from "./hub.js";
-import {decorateMessage, getCommands, initPlugins} from "./plugins.js";
+import {decorateMessage, getCommands, initPlugins, renderPluginPart} from "./plugins.js";
 import {getSetting, init as initSettings, openSettings, setSetting, toggleSettings} from "./settings.js";
 import {backToChat, currentView, onViewChange, registerView, showView} from "./views.js";
 
@@ -13,12 +13,23 @@ WML.Enable();
 const TRASH_ICON =
     '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' +
     '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+const FOLDER_ICON =
+    '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+const PLUS_ICON =
+    '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+const SEND_ICON =
+    '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+const STOP_ICON =
+    '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg>';
 
 const app = document.getElementById("app");
 const sidebarToggle = document.getElementById("toggle-sidebar");
+const newProjectBtn = document.getElementById("new-project");
 const newChatBtn = document.getElementById("new-chat");
 const sessionList = document.getElementById("session-list");
 const chatTitle = document.getElementById("chat-title");
+const chatProject = document.getElementById("chat-project");
 const thread = document.getElementById("thread");
 const messages = document.getElementById("messages");
 const composer = document.getElementById("composer");
@@ -26,83 +37,258 @@ const input = document.getElementById("input");
 const sendBtn = document.getElementById("send");
 
 // State. The backend (Go) is the source of truth; this is a view cache.
-/** @type {{id: string, title: string, updatedAt: number, count: number}[]} */
+/** @type {{id: string, name: string, rootPath: string, updatedAt: number}[]} */
+let projects = [];
+/** @type {{id: string, projectId?: string, title: string, updatedAt: number, count: number}[]} */
 let summaries = [];
-/** @type {{id: string, title: string, messages: {id: string, role: string, text: string, at: number}[]} | null} null = draft chat. */
+/** @type {{id: string, projectId?: string, title: string, messages: any[]} | null} null = draft chat. */
 let active = null;
-let pending = null; // optimistic user message shown while the backend replies
-let sending = false;
+/** Project selected for a new draft chat (null = General / no project). */
+let draftProjectId = "";
+/** @type {Map<string, {runId: string, sessionId: string, messageId: string}>} keyed by sessionId */
+const activeRuns = new Map();
+/** @type {Set<string>} collapsed project group ids */
+const collapsedProjects = new Set();
+
 let error = "";
-let freshId = null; // id of the message that should animate in
+let freshId = null;
+
+// Incremental DOM caches for the currently rendered session.
+let renderedSessionId = null;
+/** @type {Map<string, {wrap: HTMLElement, bubble: HTMLElement, status: HTMLElement, parts: Map<string, HTMLElement>}>} */
+const msgNodes = new Map();
 
 const timeFmt = new Intl.DateTimeFormat(undefined, {hour: "numeric", minute: "2-digit"});
 const activeId = () => active?.id ?? null;
+const activeRun = () => (activeId() ? activeRuns.get(activeId()) ?? null : null);
+const projectById = (id) => projects.find((p) => p.id === id) ?? null;
 
-// ----- Rendering -----------------------------------------------------------
+function isNearBottom() {
+    return messages.scrollHeight - messages.scrollTop - messages.clientHeight < 90;
+}
+
+function scrollToBottom() {
+    messages.scrollTop = messages.scrollHeight;
+}
+
+// ----- Sidebar Rendering ---------------------------------------------------
+
+function makeSessionRow(s) {
+    const row = document.createElement("div");
+    const isLive = activeRuns.has(s.id);
+    row.className = "session" + (s.id === activeId() ? " active" : "") + (isLive ? " streaming" : "");
+
+    const main = document.createElement("button");
+    main.type = "button";
+    main.className = "session-main";
+    main.dataset.id = s.id;
+    main.setAttribute("aria-current", s.id === activeId() ? "true" : "false");
+
+    if (isLive) {
+        const dot = document.createElement("span");
+        dot.className = "session-live-dot";
+        dot.setAttribute("aria-label", "Streaming");
+        main.append(dot);
+    }
+
+    const title = document.createElement("span");
+    title.className = "session-title";
+    title.textContent = s.title;
+
+    const meta = document.createElement("span");
+    meta.className = "session-meta";
+    meta.textContent = timeFmt.format(s.updatedAt);
+
+    main.append(title, meta);
+
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "icon-btn session-delete";
+    del.dataset.delete = s.id;
+    del.title = "Delete chat";
+    del.setAttribute("aria-label", `Delete ${s.title}`);
+    del.innerHTML = TRASH_ICON;
+
+    row.append(main, del);
+    return row;
+}
 
 function renderSidebar() {
     sessionList.replaceChildren();
 
-    for (const s of summaries) {
-        const row = document.createElement("div");
-        row.className = "session" + (s.id === activeId() ? " active" : "");
+    if (projects.length === 0) {
+        for (const s of summaries) sessionList.append(makeSessionRow(s));
+        return;
+    }
 
-        const main = document.createElement("button");
-        main.type = "button";
-        main.className = "session-main";
-        main.dataset.id = s.id;
-        main.setAttribute("aria-current", s.id === activeId() ? "true" : "false");
+    for (const p of projects) {
+        const group = document.createElement("div");
+        const collapsed = collapsedProjects.has(p.id);
+        group.className = "project-group" + (collapsed ? " collapsed" : "");
 
-        const title = document.createElement("span");
-        title.className = "session-title";
-        title.textContent = s.title;
+        const head = document.createElement("div");
+        head.className = "project-head" + (!active && draftProjectId === p.id ? " active" : "");
 
-        const meta = document.createElement("span");
-        meta.className = "session-meta";
-        meta.textContent = timeFmt.format(s.updatedAt);
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.className = "project-toggle";
+        toggle.dataset.toggleProject = p.id;
+        toggle.title = p.rootPath || p.name;
+        toggle.innerHTML = FOLDER_ICON;
+        const name = document.createElement("span");
+        name.className = "project-name";
+        name.textContent = p.name;
+        toggle.append(name);
 
-        main.append(title, meta);
+        const addBtn = document.createElement("button");
+        addBtn.type = "button";
+        addBtn.className = "icon-btn project-action";
+        addBtn.dataset.newInProject = p.id;
+        addBtn.title = `New chat in ${p.name}`;
+        addBtn.setAttribute("aria-label", `New chat in ${p.name}`);
+        addBtn.innerHTML = PLUS_ICON;
 
-        const del = document.createElement("button");
-        del.type = "button";
-        del.className = "icon-btn session-delete";
-        del.dataset.delete = s.id;
-        del.title = "Delete chat";
-        del.setAttribute("aria-label", `Delete ${s.title}`);
-        del.innerHTML = TRASH_ICON;
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "icon-btn project-action";
+        delBtn.dataset.deleteProject = p.id;
+        delBtn.title = `Remove project ${p.name}`;
+        delBtn.setAttribute("aria-label", `Remove project ${p.name}`);
+        delBtn.innerHTML = TRASH_ICON;
 
-        row.append(main, del);
-        sessionList.append(row);
+        head.append(toggle, addBtn, delBtn);
+        group.append(head);
+
+        if (!collapsed) {
+            const list = document.createElement("div");
+            list.className = "project-sessions";
+            const items = summaries.filter((s) => s.projectId === p.id);
+            if (items.length === 0) {
+                const none = document.createElement("div");
+                none.className = "project-empty";
+                none.textContent = "No chats yet";
+                list.append(none);
+            } else {
+                for (const s of items) list.append(makeSessionRow(s));
+            }
+            group.append(list);
+        }
+        sessionList.append(group);
+    }
+
+    const general = summaries.filter((s) => !s.projectId || !projectById(s.projectId));
+    if (general.length > 0) {
+        const label = document.createElement("div");
+        label.className = "sidebar-section-label";
+        label.textContent = "General";
+        sessionList.append(label);
+        for (const s of general) sessionList.append(makeSessionRow(s));
     }
 }
 
-function messageEl(m) {
+// ----- Incremental Message & Part Rendering --------------------------------
+
+function createPartNode(part, message) {
+    const custom = renderPluginPart(part, message);
+    if (custom) {
+        custom.dataset.partId = part.id;
+        return custom;
+    }
+    const el = document.createElement("div");
+    el.className = `part part-${part.type || "text"}`;
+    el.dataset.partId = part.id;
+    if (part.type === "text" || !part.type) {
+        el.textContent = part.text ?? "";
+    } else if (part.type === "reasoning") {
+        el.textContent = part.text ?? "";
+    } else {
+        el.textContent = part.text || JSON.stringify(part.data ?? {}, null, 2);
+    }
+    return el;
+}
+
+function updateMessageStatus(entry, m) {
+    entry.bubble.classList.toggle("from-plugin", Boolean(m.source));
+    entry.wrap.classList.toggle("streaming", m.status === "streaming");
+    const hasParts = (m.parts?.length ?? 0) > 0;
+    entry.bubble.classList.toggle("typing", m.status === "streaming" && !hasParts);
+
+    if (m.status === "streaming" && !hasParts) {
+        entry.bubble.textContent = "…";
+    }
+    if (m.status === "cancelled") {
+        entry.status.textContent = "Stopped";
+        entry.status.hidden = false;
+    } else if (m.status === "error") {
+        entry.status.textContent = m.error || "Error";
+        entry.status.className = "message-status error";
+        entry.status.hidden = false;
+    } else {
+        entry.status.textContent = "";
+        entry.status.className = "message-status";
+        entry.status.hidden = true;
+    }
+}
+
+function mountMessage(m) {
     const wrap = document.createElement("div");
     wrap.className = `message ${m.role}` + (m.id === freshId ? " fresh" : "");
+    wrap.dataset.msgId = m.id;
 
     const bubble = document.createElement("div");
     bubble.className = "bubble";
-    bubble.textContent = m.text;
-    if (m.source) bubble.classList.add("from-plugin");
+
+    const partsMap = new Map();
+    const parts = m.parts?.length ? m.parts : m.text ? [{id: `${m.id}-p0`, type: "text", text: m.text}] : [];
+    for (const p of parts) {
+        const pn = createPartNode(p, m);
+        partsMap.set(p.id, pn);
+        bubble.append(pn);
+    }
+
+    const status = document.createElement("div");
+    status.className = "message-status";
+    status.hidden = true;
 
     const time = document.createElement("time");
     time.className = "message-time";
     time.dateTime = new Date(m.at).toISOString();
     time.textContent = timeFmt.format(m.at);
 
-    wrap.append(bubble, time);
-    decorateMessage(wrap, m);
-    return wrap;
+    wrap.append(bubble, status, time);
+
+    const entry = {wrap, bubble, status, parts: partsMap};
+    updateMessageStatus(entry, m);
+
+    if (m.status !== "streaming") {
+        decorateMessage(wrap, m);
+    }
+    msgNodes.set(m.id, entry);
+    return entry;
 }
 
-function renderChat() {
+function renderChatHeader() {
     chatTitle.textContent = active ? active.title : "New chat";
     chatTitle.classList.toggle("placeholder", !active);
+
+    const pid = active ? active.projectId : draftProjectId;
+    const proj = pid ? projectById(pid) : null;
+    if (proj) {
+        chatProject.textContent = proj.name;
+        chatProject.title = proj.rootPath || proj.name;
+        chatProject.hidden = false;
+    } else {
+        chatProject.hidden = true;
+    }
+}
+
+function renderChatFull() {
+    renderChatHeader();
     thread.replaceChildren();
+    msgNodes.clear();
+    renderedSessionId = activeId();
 
-    const list = [...(active?.messages ?? [])];
-    if (pending) list.push(pending);
-
+    const list = active?.messages ?? [];
     if (list.length === 0) {
         const empty = document.createElement("p");
         empty.className = "empty";
@@ -118,15 +304,12 @@ function renderChat() {
             empty.append(hint);
         }
         thread.append(empty);
+    } else {
+        for (const m of list) {
+            thread.append(mountMessage(m).wrap);
+        }
     }
-    for (const m of list) thread.append(messageEl(m));
 
-    if (sending) {
-        const typing = document.createElement("div");
-        typing.className = "message assistant";
-        typing.innerHTML = '<div class="bubble typing" aria-label="Assistant is replying">…</div>';
-        thread.append(typing);
-    }
     if (error) {
         const err = document.createElement("p");
         err.className = "error";
@@ -137,22 +320,112 @@ function renderChat() {
 
 function render() {
     renderSidebar();
-    renderChat();
+    renderChatFull();
     updateSendState();
 }
 
-function scrollToBottom() {
-    messages.scrollTop = messages.scrollHeight;
+// ----- Live Streaming Event Handler ----------------------------------------
+
+function handleChatEvent(rawEv) {
+    const ev = Array.isArray(rawEv?.data) ? rawEv.data[0] : (rawEv?.data ?? rawEv);
+    if (!ev || !ev.type) return;
+
+    if (ev.type === "run.started") {
+        activeRuns.set(ev.sessionId, {runId: ev.runId, sessionId: ev.sessionId, messageId: ev.messageId});
+        renderSidebar();
+        updateSendState();
+        return;
+    }
+
+    if (ev.type === "part.added" || ev.type === "part.delta" || ev.type === "part.updated") {
+        if (!active || active.id !== ev.sessionId) return;
+        const msg = active.messages.find((m) => m.id === ev.messageId);
+        if (!msg) return;
+        const entry = msgNodes.get(ev.messageId);
+        const stick = isNearBottom();
+
+        if (ev.type === "part.added" && ev.part) {
+            msg.parts = msg.parts ?? [];
+            msg.parts.push({...ev.part});
+            if (entry) {
+                if (entry.bubble.classList.contains("typing")) {
+                    entry.bubble.classList.remove("typing");
+                    entry.bubble.textContent = "";
+                }
+                const pn = createPartNode(ev.part, msg);
+                entry.parts.set(ev.part.id, pn);
+                entry.bubble.append(pn);
+            }
+        } else if (ev.type === "part.delta") {
+            const p = msg.parts?.find((x) => x.id === ev.partId);
+            if (p) {
+                p.text = (p.text ?? "") + (ev.delta ?? "");
+                msg.text = msg.parts.filter((x) => x.type === "text").map((x) => x.text).join("\n");
+            }
+            const pn = entry?.parts.get(ev.partId);
+            if (pn) {
+                pn.append(document.createTextNode(ev.delta ?? ""));
+            }
+        } else if (ev.type === "part.updated" && ev.part) {
+            const idx = msg.parts?.findIndex((x) => x.id === ev.part.id) ?? -1;
+            if (idx >= 0) msg.parts[idx] = {...ev.part};
+            if (entry) {
+                const old = entry.parts.get(ev.part.id);
+                const fresh = createPartNode(ev.part, msg);
+                entry.parts.set(ev.part.id, fresh);
+                if (old) old.replaceWith(fresh);
+                else entry.bubble.append(fresh);
+            }
+        }
+        if (stick) scrollToBottom();
+        return;
+    }
+
+    if (ev.type === "run.finished") {
+        activeRuns.delete(ev.sessionId);
+        if (active && active.id === ev.sessionId) {
+            const msg = active.messages.find((m) => m.id === ev.messageId);
+            if (msg) {
+                msg.status = ev.status || "done";
+                msg.error = ev.error || "";
+                msg.source = ev.source || "";
+                msg.text = (msg.parts ?? []).filter((x) => x.type === "text").map((x) => x.text).join("\n");
+                const entry = msgNodes.get(ev.messageId);
+                if (entry) {
+                    if (entry.bubble.classList.contains("typing")) {
+                        entry.bubble.classList.remove("typing");
+                        entry.bubble.textContent = "";
+                    }
+                    updateMessageStatus(entry, msg);
+                    decorateMessage(entry.wrap, msg);
+                }
+            }
+        }
+        refreshSessions().then(() => {
+            renderSidebar();
+            updateSendState();
+        });
+    }
 }
 
 // ----- Actions -------------------------------------------------------------
+
+async function refreshProjects() {
+    projects = (await Chat.ListProjects()) ?? [];
+}
 
 async function refreshSessions() {
     summaries = (await Chat.ListSessions()) ?? [];
 }
 
+async function syncActiveRuns() {
+    const list = (await Chat.ActiveRuns()) ?? [];
+    activeRuns.clear();
+    for (const r of list) activeRuns.set(r.sessionId, r);
+}
+
 async function selectSession(id) {
-    if (sending) return;
+    showView("chat");
     freshId = null;
     error = "";
     try {
@@ -165,51 +438,85 @@ async function selectSession(id) {
     input.focus();
 }
 
-function startNewChat() {
-    if (sending) return;
+function startNewChat(projectId = "") {
     showView("chat");
     freshId = null;
     error = "";
     active = null;
+    draftProjectId = projectId;
     render();
     input.value = "";
     autosize();
     input.focus();
 }
 
+async function addProject() {
+    try {
+        const folder = await Chat.PickProjectFolder();
+        if (!folder) return;
+        const proj = await Chat.CreateProject("", folder);
+        await refreshProjects();
+        startNewChat(proj.id);
+    } catch (e) {
+        error = String(e?.message ?? e);
+        render();
+    }
+}
+
+async function deleteProject(id) {
+    await Chat.DeleteProject(id);
+    if (draftProjectId === id) draftProjectId = "";
+    if (active?.projectId === id) active.projectId = "";
+    await Promise.all([refreshProjects(), refreshSessions()]);
+    render();
+}
+
 async function deleteSession(id) {
     await Chat.DeleteSession(id);
+    activeRuns.delete(id);
     if (activeId() === id) active = null;
     await refreshSessions();
     render();
 }
 
-async function sendMessage() {
-    const text = input.value.trim();
-    if (!text || sending) return;
+async function sendOrStop() {
+    const run = activeRun();
+    if (run) {
+        await Chat.CancelRun(run.runId).catch(() => {});
+        return;
+    }
 
-    sending = true;
+    const text = input.value.trim();
+    if (!text) return;
+
     error = "";
-    pending = {id: "pending", role: "user", text, at: Date.now()};
     input.value = "";
     autosize();
-    render();
-    scrollToBottom();
 
     try {
-        active = await Chat.SendMessage(activeId() ?? "", text);
-        freshId = active.messages.at(-1)?.id ?? null;
+        const start = await Chat.StartRun(activeId() ?? "", active ? active.projectId ?? "" : draftProjectId, text);
+        active = start.session;
+        activeRuns.set(start.session.id, {runId: start.runId, sessionId: start.session.id, messageId: start.messageId});
+        freshId = start.session.messages.at(-2)?.id ?? null;
+
+        // If we stayed in the same rendered session, append only the 2 new messages incrementally.
+        if (renderedSessionId === start.session.id && msgNodes.size > 0) {
+            const added = start.session.messages.slice(-2);
+            for (const m of added) {
+                if (!msgNodes.has(m.id)) thread.append(mountMessage(m).wrap);
+            }
+            renderChatHeader();
+            renderSidebar();
+            updateSendState();
+        } else {
+            render();
+        }
+        scrollToBottom();
+        refreshSessions().then(renderSidebar).catch(() => {});
     } catch (e) {
         error = String(e?.message ?? e);
-        // A failed reply still saves the user's message; reload what was kept.
-        if (activeId()) active = await Chat.GetSession(activeId()).catch(() => active);
-    } finally {
-        pending = null;
-        sending = false;
+        render();
     }
-    await refreshSessions().catch(() => {});
-    render();
-    scrollToBottom();
     input.focus();
 }
 
@@ -226,7 +533,20 @@ function autosize() {
 }
 
 function updateSendState() {
-    sendBtn.disabled = sending || input.value.trim().length === 0;
+    const run = activeRun();
+    if (run) {
+        sendBtn.disabled = false;
+        sendBtn.classList.add("is-stop");
+        sendBtn.setAttribute("aria-label", "Stop response");
+        sendBtn.title = "Stop response";
+        sendBtn.innerHTML = STOP_ICON;
+    } else {
+        sendBtn.classList.remove("is-stop");
+        sendBtn.setAttribute("aria-label", "Send message");
+        sendBtn.title = "Send message";
+        sendBtn.innerHTML = SEND_ICON;
+        sendBtn.disabled = input.value.trim().length === 0;
+    }
 }
 
 input.addEventListener("input", () => {
@@ -237,13 +557,13 @@ input.addEventListener("input", () => {
 input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
-        sendMessage();
+        if (!activeRun()) sendOrStop();
     }
 });
 
 composer.addEventListener("submit", (e) => {
     e.preventDefault();
-    sendMessage();
+    sendOrStop();
 });
 
 // ----- Navigation ----------------------------------------------------------
@@ -288,12 +608,32 @@ onViewChange((view) => {
     sidebarToggle.disabled = view !== "chat";
 });
 
-newChatBtn.addEventListener("click", startNewChat);
+newProjectBtn.addEventListener("click", addProject);
+newChatBtn.addEventListener("click", () => startNewChat(active?.projectId ?? draftProjectId));
 settingsBtn.addEventListener("click", () => toggleSettings());
 hubBtn.addEventListener("click", () => toggleHub());
 sidebarToggle.addEventListener("click", toggleSidebar);
 
 sessionList.addEventListener("click", (e) => {
+    const delProj = e.target.closest("[data-delete-project]");
+    if (delProj) {
+        deleteProject(delProj.dataset.deleteProject);
+        return;
+    }
+    const newInProj = e.target.closest("[data-new-in-project]");
+    if (newInProj) {
+        collapsedProjects.delete(newInProj.dataset.newInProject);
+        startNewChat(newInProj.dataset.newInProject);
+        return;
+    }
+    const togProj = e.target.closest("[data-toggle-project]");
+    if (togProj) {
+        const pid = togProj.dataset.toggleProject;
+        if (collapsedProjects.has(pid)) collapsedProjects.delete(pid);
+        else collapsedProjects.add(pid);
+        renderSidebar();
+        return;
+    }
     const del = e.target.closest("[data-delete]");
     if (del) {
         deleteSession(del.dataset.delete);
@@ -317,7 +657,7 @@ document.addEventListener("keydown", (e) => {
     const key = e.key.toLowerCase();
     if (key === "n") {
         e.preventDefault();
-        startNewChat();
+        startNewChat(active?.projectId ?? draftProjectId);
     } else if (key === "b" && currentView() === "chat") {
         e.preventDefault();
         toggleSidebar();
@@ -343,19 +683,23 @@ syncMaximised();
 // macOS hidden-inset title bar needs room for the traffic lights.
 if (/Mac/i.test(navigator.platform)) document.body.classList.add("is-mac");
 
+Events.On("chat:event", handleChatEvent);
+
 initHub();
 initSettings().then(() => {
     syncTopbarButtons();
     return initPlugins({onChange: render});
 });
 initMenu(
-    {"new-chat": startNewChat, settings: () => openSettings(), plugins: () => openHub(), about: openAbout},
+    {"new-chat": () => startNewChat(active?.projectId ?? draftProjectId), settings: () => openSettings(), plugins: () => openHub(), about: openAbout},
     {onToggleTopbar: toggleTopbarButton},
 );
 syncTopbarButtons();
 render();
 input.focus();
-refreshSessions().then(render).catch((e) => {
-    error = String(e);
-    render();
-});
+Promise.all([refreshProjects(), refreshSessions(), syncActiveRuns()])
+    .then(render)
+    .catch((e) => {
+        error = String(e);
+        render();
+    });

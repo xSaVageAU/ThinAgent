@@ -6,12 +6,18 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 )
 
-var ErrNotFound = errors.New("session not found")
+var (
+	ErrNotFound        = errors.New("session not found")
+	ErrProjectNotFound = errors.New("project not found")
+)
 
-// Store persists one JSON file per session under dir.
+const projectsFile = "_projects.json"
+
+// Store persists one JSON file per session under dir, plus _projects.json.
 type Store struct {
 	mu  sync.Mutex
 	dir string
@@ -25,6 +31,9 @@ func NewStore(dir string) (*Store, error) {
 }
 
 func (s *Store) path(id string) string { return filepath.Join(s.dir, filepath.Base(id)+".json") }
+func (s *Store) projectsPath() string  { return filepath.Join(s.dir, projectsFile) }
+
+// ----- Sessions ------------------------------------------------------------
 
 func (s *Store) Get(id string) (Session, error) {
 	s.mu.Lock()
@@ -41,7 +50,13 @@ func (s *Store) read(id string) (Session, error) {
 	if err != nil {
 		return out, err
 	}
-	return out, json.Unmarshal(b, &out)
+	if err := json.Unmarshal(b, &out); err != nil {
+		return out, err
+	}
+	for i := range out.Messages {
+		normalizeMessage(&out.Messages[i])
+	}
+	return out, nil
 }
 
 func (s *Store) Save(sess Session) error {
@@ -51,6 +66,9 @@ func (s *Store) Save(sess Session) error {
 }
 
 func (s *Store) write(sess Session) error {
+	for i := range sess.Messages {
+		normalizeMessage(&sess.Messages[i])
+	}
 	b, err := json.MarshalIndent(sess, "", "  ")
 	if err != nil {
 		return err
@@ -82,6 +100,9 @@ func (s *Store) List() ([]Summary, error) {
 	}
 	out := []Summary{}
 	for _, f := range files {
+		if strings.HasPrefix(filepath.Base(f), "_") {
+			continue
+		}
 		b, err := os.ReadFile(f)
 		if err != nil {
 			continue
@@ -90,8 +111,125 @@ func (s *Store) List() ([]Summary, error) {
 		if json.Unmarshal(b, &sess) != nil {
 			continue
 		}
-		out = append(out, Summary{sess.ID, sess.Title, sess.UpdatedAt, len(sess.Messages)})
+		out = append(out, Summary{
+			ID:        sess.ID,
+			ProjectID: sess.ProjectID,
+			Title:     sess.Title,
+			UpdatedAt: sess.UpdatedAt,
+			Count:     len(sess.Messages),
+		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt > out[j].UpdatedAt })
 	return out, nil
+}
+
+// ----- Projects ------------------------------------------------------------
+
+func (s *Store) readProjects() ([]Project, error) {
+	b, err := os.ReadFile(s.projectsPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return []Project{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var list []Project
+	if err := json.Unmarshal(b, &list); err != nil {
+		return nil, err
+	}
+	if list == nil {
+		list = []Project{}
+	}
+	return list, nil
+}
+
+func (s *Store) writeProjects(list []Project) error {
+	b, err := json.MarshalIndent(list, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := s.projectsPath() + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.projectsPath())
+}
+
+func (s *Store) ListProjects() ([]Project, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list, err := s.readProjects()
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].UpdatedAt > list[j].UpdatedAt })
+	return list, nil
+}
+
+func (s *Store) GetProject(id string) (Project, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list, err := s.readProjects()
+	if err != nil {
+		return Project{}, err
+	}
+	for _, p := range list {
+		if p.ID == id {
+			return p, nil
+		}
+	}
+	return Project{}, ErrProjectNotFound
+}
+
+func (s *Store) SaveProject(p Project) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list, err := s.readProjects()
+	if err != nil {
+		return err
+	}
+	updated := false
+	for i := range list {
+		if list[i].ID == p.ID {
+			list[i] = p
+			updated = true
+			break
+		}
+	}
+	if !updated {
+		list = append(list, p)
+	}
+	return s.writeProjects(list)
+}
+
+func (s *Store) DeleteProject(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list, err := s.readProjects()
+	if err != nil {
+		return err
+	}
+	out := make([]Project, 0, len(list))
+	for _, p := range list {
+		if p.ID != id {
+			out = append(out, p)
+		}
+	}
+	if err := s.writeProjects(out); err != nil {
+		return err
+	}
+	// Detach any sessions that belonged to this project rather than deleting them.
+	files, _ := filepath.Glob(filepath.Join(s.dir, "*.json"))
+	for _, f := range files {
+		if strings.HasPrefix(filepath.Base(f), "_") {
+			continue
+		}
+		sid := strings.TrimSuffix(filepath.Base(f), ".json")
+		sess, err := s.read(sid)
+		if err == nil && sess.ProjectID == id {
+			sess.ProjectID = ""
+			_ = s.write(sess)
+		}
+	}
+	return nil
 }

@@ -66,9 +66,14 @@
         <div class="sidebar-body">
             <div class="bar sidebar-head">
                 <span class="sidebar-label">Chats</span>
-                <button class="icon-btn" id="new-chat" type="button" title="New chat (Ctrl+N)" aria-label="New chat">
-                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                </button>
+                <div class="sidebar-actions">
+                    <button class="icon-btn" id="new-project" type="button" title="Add project folder" aria-label="Add project folder">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg>
+                    </button>
+                    <button class="icon-btn" id="new-chat" type="button" title="New chat (Ctrl+N)" aria-label="New chat">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                    </button>
+                </div>
             </div>
             <nav class="session-list" id="session-list" aria-label="Chat sessions"></nav>
         </div>
@@ -77,6 +82,7 @@
     <section class="chat">
         <header class="bar chat-top">
             <h1 class="chat-title" id="chat-title"></h1>
+            <span class="chat-project-pill" id="chat-project" hidden></span>
         </header>
 
         <div class="messages" id="messages" role="log" aria-live="polite">

@@ -19,9 +19,26 @@ let chain = Promise.resolve();
 
 /** @type {{pluginId: string, fn: (el: HTMLElement, message: object) => void}[]} */
 let decorators = [];
+/** @type {{pluginId: string, type: string, fn: (part: object, message: object) => HTMLElement | null}[]} */
+let partRenderers = [];
 
 export const getCommands = () => commands;
 export const getPlugins = () => infos;
+
+/** Render a message part using a plugin-registered renderer if available. */
+export function renderPluginPart(part, message) {
+    for (let i = partRenderers.length - 1; i >= 0; i--) {
+        const r = partRenderers[i];
+        if (r.type !== part.type && r.type !== "*") continue;
+        try {
+            const el = r.fn(part, message);
+            if (el) return el;
+        } catch (e) {
+            console.error(`[plugin ${r.pluginId}] part renderer failed`, e);
+        }
+    }
+    return null;
+}
 
 /** Called by the chat view for each rendered message. */
 export function decorateMessage(el, message) {
@@ -66,6 +83,7 @@ function unload(id) {
     const entry = loaded.get(id);
     loaded.delete(id);
     decorators = decorators.filter((d) => d.pluginId !== id);
+    partRenderers = partRenderers.filter((r) => r.pluginId !== id);
     for (const d of entry.disposers.reverse()) {
         try {
             d();
@@ -126,6 +144,12 @@ function makeApi(info, entry) {
             /** fn(messageElement, message) may append UI to each rendered message. */
             decorate(fn) {
                 decorators.push({pluginId: id, fn});
+                rerender();
+                entry.disposers.push(rerender);
+            },
+            /** fn(part, message) -> HTMLElement renders a message part of `partType` (or "*"). */
+            registerRenderer(partType, fn) {
+                partRenderers.push({pluginId: id, type: partType, fn});
                 rerender();
                 entry.disposers.push(rerender);
             },
