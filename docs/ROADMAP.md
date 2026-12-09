@@ -1,6 +1,7 @@
 # Roadmap
 
-Scope: a private-first, Windows-only desktop daily driver. The completed cleanup task is archived at
+Scope: a private-first, Windows-only desktop daily driver. Open work is tracked as individual tasks
+in [`docs/tasks/`](tasks/); the completed cleanup task is archived at
 [`docs/archive/2026-12-10-reduce-bloat.md`](archive/2026-12-10-reduce-bloat.md).
 
 ## Done
