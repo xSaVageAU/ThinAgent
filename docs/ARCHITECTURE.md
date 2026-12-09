@@ -120,8 +120,9 @@ Newline-delimited JSON-RPC 2.0 over stdin/stdout; stderr is logged by the host.
   `service.call`/`service.stream`, and `hook.run`.
 - Plugin → host: `sessions.list`, `session.get`, `session.setMeta`, `projects.list`,
   `projects.create`, `chat.startRun`, `chat.cancelRun`, `chat.activeRuns`, `settings.get`,
-  `settings.export`, `settings.apply`, `secrets.get`, `stream.event`, `service.list`,
+  `settings.export`, `settings.apply`, `secrets.get`, `stream.event`, `ui.emit`, `service.list`,
   `service.call`, `service.stream`, `hook.run`, `plugins.status`, `plugins.reload`, and `log`.
+  `ui.emit` (`{name, data}`) forwards an event to plugin UIs; it is not a request/response call.
 
 Go plugins use `pkg/sdk` (`sdk.Serve(handler)` or `sdk.ServeContext`). Any language can implement the
 same protocol.
@@ -139,6 +140,7 @@ same protocol.
 - `api.modes.register({id, label, description?, order?, activate(root, ctx)})` — full-window mode
 - `api.ui` — core `el`/`widgets` helpers plus `markdown()` and `toolCard()` renderers
 - `api.storage.get/set/delete(key)` (backed by `plugin-data/<id>/state.json`)
+- `api.events.on(name, cb)` — subscribes to this plugin backend's `ui.emit` events; returns an unsubscribe
 - `api.requestRender()`
 - `api.call(method, params)` (calls this plugin's own backend)
 

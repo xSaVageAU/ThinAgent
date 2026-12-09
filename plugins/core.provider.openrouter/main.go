@@ -5,13 +5,21 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/thinagent-project/thinagent/pkg/rpc"
 	"github.com/thinagent-project/thinagent/pkg/sdk"
@@ -46,9 +54,61 @@ type completeResp struct {
 	Usage     map[string]any  `json:"usage,omitempty"`
 }
 
+// modelInfo is the compact model row the UI modal renders. Categories is the
+// provider's classification of the model type (text, image, video, speech,
+// decisions, embeddings, rerank, transcription, audio) so pickers can filter
+// without re-deriving it from modalities.
+type modelInfo struct {
+	ID               string   `json:"id"`
+	Name             string   `json:"name"`
+	ContextLength    int      `json:"contextLength"`
+	Created          int64    `json:"created,omitempty"`
+	PromptPrice      string   `json:"promptPrice,omitempty"`
+	CompletionPrice  string   `json:"completionPrice,omitempty"`
+	InputModalities  []string `json:"inputModalities,omitempty"`
+	OutputModalities []string `json:"outputModalities,omitempty"`
+	Categories       []string `json:"categories,omitempty"`
+}
+
+// modelCategoryOrder is the picker's type-filter order.
+var modelCategoryOrder = []string{
+	"text", "image", "video", "speech", "decisions",
+	"embeddings", "rerank", "transcription", "audio",
+}
+
+// Sort keys accepted by models.list. OpenRouter supports most-popular, newest,
+// and top-weekly server-side; "oldest" is derived locally from created.
+const (
+	sortMostPopular = "most-popular"
+	sortNewest      = "newest"
+	sortOldest      = "oldest"
+	sortTopWeekly   = "top-weekly"
+)
+
+type cachedModels struct {
+	at    time.Time
+	items []modelInfo
+}
+
+// diskModels is the on-disk shape of one sorted catalogue.
+type diskModels struct {
+	FetchedAt time.Time   `json:"fetchedAt"`
+	Models    []modelInfo `json:"models"`
+}
+
+var modelsCache = struct {
+	sync.Mutex
+	bySort map[string]cachedModels
+}{bySort: map[string]cachedModels{}}
+
+const (
+	modelsCacheTTL = 10 * time.Minute
+	modelsDiskTTL  = 12 * time.Hour
+)
+
 func main() {
 	log.SetFlags(0)
-	if err := sdk.ServeContext(handle); err != nil {
+	if err := sdk.ServeLifecycle(onInit, nil, handle); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -61,6 +121,8 @@ func handle(ctx context.Context, host *sdk.Host, method string, params json.RawM
 			return nil, &rpc.Error{Code: -32602, Message: "invalid params: " + err.Error()}
 		}
 		return complete(ctx, host, req)
+	case "models.list":
+		return listModels(ctx, host, params)
 	default:
 		return nil, &rpc.Error{Code: -32601, Message: "unknown method: " + method}
 	}
@@ -84,6 +146,317 @@ func getSettingFloat(host *sdk.Host, key string, def float64) float64 {
 		}
 	}
 	return def
+}
+
+func readAPIKey(host *sdk.Host) (string, error) {
+	var sec struct {
+		Value string `json:"value"`
+		Found bool   `json:"found"`
+	}
+	if err := host.Call("secrets.get", map[string]string{"key": "apiKey"}, &sec); err != nil {
+		return "", fmt.Errorf("read api key: %w", err)
+	}
+	if !sec.Found {
+		return "", nil
+	}
+	return strings.TrimSpace(sec.Value), nil
+}
+
+// listModels serves the catalogue for the model picker. It answers from memory,
+// then from the on-disk warm cache, and only hits the network on a cold cache.
+// params: {"sort": "most-popular"|"newest"|"oldest"|"top-weekly", "refresh": true}.
+func listModels(ctx context.Context, host *sdk.Host, params json.RawMessage) ([]modelInfo, error) {
+	var req struct {
+		Sort    string `json:"sort"`
+		Refresh bool   `json:"refresh"`
+	}
+	_ = json.Unmarshal(params, &req)
+	sortKey := normalizeModelSort(req.Sort)
+
+	baseURL := strings.TrimRight(getSettingStr(host, "baseUrl", defaultBaseURL), "/")
+	cacheKey := baseURL + "|" + sortKey
+	if !req.Refresh {
+		modelsCache.Lock()
+		entry, ok := modelsCache.bySort[cacheKey]
+		fresh := ok && len(entry.items) > 0 && time.Since(entry.at) < modelsCacheTTL
+		modelsCache.Unlock()
+		if fresh {
+			return entry.items, nil
+		}
+	}
+
+	path := modelsCachePath(host, baseURL, sortKey)
+	if !req.Refresh {
+		if entry, ok := readDiskModels(path); ok {
+			stale := time.Since(entry.at) > modelsDiskTTL
+			modelsCache.Lock()
+			// Mark the memory copy fresh so concurrent opens don't each launch a refresh.
+			modelsCache.bySort[cacheKey] = cachedModels{at: time.Now(), items: entry.items}
+			modelsCache.Unlock()
+			if stale {
+				go refreshModels(host, baseURL, sortKey, path)
+			}
+			return entry.items, nil
+		}
+	}
+
+	items, err := loadModelsFromAPI(ctx, host, baseURL, sortKey)
+	if err != nil {
+		return nil, err
+	}
+	modelsCache.Lock()
+	modelsCache.bySort[cacheKey] = cachedModels{at: time.Now(), items: items}
+	modelsCache.Unlock()
+	writeDiskModels(path, items)
+	return items, nil
+}
+
+// loadModelsFromAPI fetches one ordering. Oldest has no server-side sort, so it
+// is derived locally from the full catalogue.
+func loadModelsFromAPI(ctx context.Context, host *sdk.Host, baseURL, sortKey string) ([]modelInfo, error) {
+	apiKey, _ := readAPIKey(host) // /models is public; send the key when present.
+	apiSort := sortKey
+	if sortKey == sortOldest {
+		apiSort = ""
+	}
+	items, err := fetchModels(ctx, baseURL, apiKey, apiSort)
+	if err != nil {
+		return nil, err
+	}
+	if sortKey == sortOldest {
+		sort.SliceStable(items, func(i, j int) bool {
+			a, b := items[i].Created, items[j].Created
+			if a == 0 || b == 0 {
+				return a != 0 && b == 0
+			}
+			if a != b {
+				return a < b
+			}
+			return items[i].Name < items[j].Name
+		})
+	}
+	return items, nil
+}
+
+// onInit warms the on-disk catalogue when the plugin starts, so the picker can
+// open without waiting on the network. The default ordering is always
+// refreshed; other orderings only when their cache is missing or stale.
+func onInit(host *sdk.Host) {
+	baseURL := strings.TrimRight(getSettingStr(host, "baseUrl", defaultBaseURL), "/")
+	var wg sync.WaitGroup
+	for _, sortKey := range []string{sortMostPopular, sortNewest, sortOldest, sortTopWeekly} {
+		path := modelsCachePath(host, baseURL, sortKey)
+		if sortKey != sortMostPopular {
+			if entry, ok := readDiskModels(path); ok && time.Since(entry.at) < modelsDiskTTL {
+				continue
+			}
+		}
+		wg.Add(1)
+		go func(sortKey, path string) {
+			defer wg.Done()
+			refreshModels(host, baseURL, sortKey, path)
+		}(sortKey, path)
+	}
+	wg.Wait()
+}
+
+// refreshModels fetches one ordering in the background and rewrites its cache.
+func refreshModels(host *sdk.Host, baseURL, sortKey, path string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	items, err := loadModelsFromAPI(ctx, host, baseURL, sortKey)
+	if err != nil {
+		return // keep serving the previous cache; the next call retries
+	}
+	modelsCache.Lock()
+	modelsCache.bySort[baseURL+"|"+sortKey] = cachedModels{at: time.Now(), items: items}
+	modelsCache.Unlock()
+	writeDiskModels(path, items)
+	// Tell any open picker that the catalogue changed; it re-reads the cache.
+	_ = host.Notify("ui.emit", map[string]any{
+		"name": "models.updated",
+		"data": map[string]any{"sort": sortKey, "count": len(items)},
+	})
+}
+
+// modelsCachePath keeps one file per endpoint and ordering under the plugin's
+// disposable cache directory. The "v1" prefix versions the row schema.
+func modelsCachePath(host *sdk.Host, baseURL, sortKey string) string {
+	dir := host.CacheDir()
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	sum := sha256.Sum256([]byte(baseURL))
+	return filepath.Join(dir, "models", fmt.Sprintf("v1-%s-%x.json", sortKey, sum[:6]))
+}
+
+func readDiskModels(path string) (cachedModels, bool) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return cachedModels{}, false
+	}
+	var d diskModels
+	if err := json.Unmarshal(raw, &d); err != nil || len(d.Models) == 0 {
+		return cachedModels{}, false
+	}
+	return cachedModels{at: d.FetchedAt, items: d.Models}, true
+}
+
+func writeDiskModels(path string, items []modelInfo) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return
+	}
+	raw, err := json.Marshal(diskModels{FetchedAt: time.Now(), Models: items})
+	if err != nil {
+		return
+	}
+	f, err := os.CreateTemp(dir, ".models-*.tmp")
+	if err != nil {
+		return
+	}
+	tmp := f.Name()
+	_, werr := f.Write(raw)
+	cerr := f.Close()
+	if werr != nil || cerr != nil {
+		_ = os.Remove(tmp)
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+	}
+}
+
+func normalizeModelSort(s string) string {
+	switch strings.TrimSpace(s) {
+	case sortNewest:
+		return sortNewest
+	case sortOldest:
+		return sortOldest
+	case sortTopWeekly:
+		return sortTopWeekly
+	default:
+		return sortMostPopular
+	}
+}
+
+func fetchModels(ctx context.Context, baseURL, apiKey, apiSort string) ([]modelInfo, error) {
+	endpoint, err := url.Parse(baseURL + "/models")
+	if err != nil {
+		return nil, err
+	}
+	if apiSort != "" {
+		q := endpoint.Query()
+		q.Set("sort", apiSort)
+		endpoint.RawQuery = q.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("HTTP-Referer", "https://github.com/thinagent-project/thinagent")
+	req.Header.Set("X-Title", "ThinAgent")
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+
+	client := &http.Client{Timeout: 20 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return nil, fmt.Errorf("OpenRouter HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var payload struct {
+		Data []struct {
+			ID            string         `json:"id"`
+			Name          string         `json:"name"`
+			ContextLength int            `json:"context_length"`
+			Created       int64          `json:"created"`
+			Pricing       map[string]any `json:"pricing"`
+			Architecture  struct {
+				InputModalities  []string `json:"input_modalities"`
+				OutputModalities []string `json:"output_modalities"`
+			} `json:"architecture"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&payload); err != nil {
+		return nil, fmt.Errorf("decode OpenRouter models: %w", err)
+	}
+
+	items := make([]modelInfo, 0, len(payload.Data))
+	for _, m := range payload.Data {
+		id := strings.TrimSpace(m.ID)
+		if id == "" {
+			continue
+		}
+		name := strings.TrimSpace(m.Name)
+		if name == "" {
+			name = id
+		}
+		info := modelInfo{
+			ID:               id,
+			Name:             name,
+			ContextLength:    m.ContextLength,
+			Created:          m.Created,
+			PromptPrice:      priceValue(m.Pricing, "prompt"),
+			CompletionPrice:  priceValue(m.Pricing, "completion"),
+			InputModalities:  m.Architecture.InputModalities,
+			OutputModalities: m.Architecture.OutputModalities,
+		}
+		info.Categories = modelCategories(info)
+		items = append(items, info)
+	}
+	return items, nil
+}
+
+// modelCategories classifies a model by type. Categories describe what the
+// model produces (plus transcription, which is audio-in/text-out), not every
+// input modality it accepts, so vision-capable chat models stay "text".
+func modelCategories(m modelInfo) []string {
+	has := func(list []string, want string) bool {
+		for _, v := range list {
+			if v == want {
+				return true
+			}
+		}
+		return false
+	}
+	in, out := m.InputModalities, m.OutputModalities
+	lower := strings.ToLower(m.ID + " " + m.Name)
+	present := map[string]bool{
+		"text":          has(out, "text"),
+		"image":         has(out, "image"),
+		"video":         has(out, "video"),
+		"audio":         has(out, "audio"),
+		"speech":        has(out, "speech"), // v1 reports TTS as audio; "speech" appears in richer catalogues
+		"transcription": has(out, "transcription") || (has(in, "audio") && has(out, "text")),
+		"embeddings":    has(out, "embeddings") || strings.Contains(lower, "embed"),
+		"rerank":        has(out, "rerank") || strings.Contains(lower, "rerank"),
+		"decisions":     has(out, "decision") || has(out, "decisions"),
+	}
+	cats := make([]string, 0, len(present))
+	for _, c := range modelCategoryOrder {
+		if present[c] {
+			cats = append(cats, c)
+		}
+	}
+	return cats
+}
+
+// priceValue normalizes OpenRouter pricing fields (strings today, numbers in some payloads).
+func priceValue(pricing map[string]any, key string) string {
+	switch v := pricing[key].(type) {
+	case string:
+		return strings.TrimSpace(v)
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	}
+	return ""
 }
 
 func applyAnthropicCacheControl(model string, msgs []map[string]any) []map[string]any {
@@ -133,15 +506,11 @@ func applyAnthropicCacheControl(model string, msgs []map[string]any) []map[strin
 }
 
 func complete(ctx context.Context, host *sdk.Host, req completeReq) (completeResp, error) {
-	var sec struct {
-		Value string `json:"value"`
-		Found bool   `json:"found"`
+	apiKey, err := readAPIKey(host)
+	if err != nil {
+		return completeResp{}, err
 	}
-	if err := host.Call("secrets.get", map[string]string{"key": "apiKey"}, &sec); err != nil {
-		return completeResp{}, fmt.Errorf("read api key: %w", err)
-	}
-	apiKey := strings.TrimSpace(sec.Value)
-	if !sec.Found || apiKey == "" {
+	if apiKey == "" {
 		return completeResp{}, errors.New("OpenRouter API key is not set. Add it in Plugins → OpenRouter.")
 	}
 

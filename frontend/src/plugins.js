@@ -227,6 +227,25 @@ function makeApi(info, entry) {
         ui: MODE_UI,
         /** Ask the chat view to re-render (e.g. after a setting changed). */
         requestRender: () => rerender(),
+        /**
+         * Subscribe to events this plugin's backend emits with `host.Notify("ui.emit", ...)`.
+         * cb(data) fires for `name` only; removed automatically on reload/unload.
+         */
+        events: {
+            on(name, cb) {
+                const off = Events.On("plugin:event", (ev) => {
+                    const msg = ev?.data ?? ev;
+                    if (msg?.pluginId !== id || msg?.name !== name) return;
+                    try {
+                        cb(msg.data);
+                    } catch (e) {
+                        console.error(`[plugin ${id}] event ${name} handler failed`, e);
+                    }
+                });
+                entry.disposers.push(off);
+                return off;
+            },
+        },
         /** Lightweight per-plugin persistent JSON store (backed by plugin-data/<id>/state.json). */
         storage: {
             get: (k) => PluginSvc.GetState(id, k),

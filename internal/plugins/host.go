@@ -85,6 +85,8 @@ type Host struct {
 	deps     Deps
 	// OnChange is called (from any goroutine) when plugin state changes.
 	OnChange func()
+	// OnEvent is called (from any goroutine) when a backend emits a UI event via "ui.emit".
+	OnEvent func(pluginID, name string, data any)
 
 	mu      sync.Mutex
 	plugins map[string]*Plugin
@@ -520,6 +522,21 @@ func (h *Host) handleHostCall(ctx context.Context, pluginID, method string, para
 			return nil, err
 		}
 		return map[string]any{"value": v, "found": ok}, nil
+	case "ui.emit":
+		var a struct {
+			Name string `json:"name"`
+			Data any    `json:"data"`
+		}
+		if err := json.Unmarshal(params, &a); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(a.Name) == "" {
+			return nil, errors.New("ui.emit: name required")
+		}
+		if h.OnEvent != nil {
+			h.OnEvent(pluginID, a.Name, a.Data)
+		}
+		return nil, nil
 	case "stream.event":
 		var a struct {
 			StreamID string          `json:"streamId"`

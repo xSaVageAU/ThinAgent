@@ -386,6 +386,12 @@ func TestAgentToolCallLoop(t *testing.T) {
 
 	turn := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The provider warms its model catalogue with GET /models at startup;
+		// only chat completions advance the scripted turns.
+		if !strings.HasSuffix(r.URL.Path, "/chat/completions") {
+			http.NotFound(w, r)
+			return
+		}
 		turn++
 		w.Header().Set("Content-Type", "text/event-stream")
 		if turn == 1 {
