@@ -1,5 +1,8 @@
 # Architecture
 
+For a descriptive map of what is actually core, bundled, and user-installed today — including where
+those boundaries leak — see [`CORE-AND-PLUGINS.md`](CORE-AND-PLUGINS.md).
+
 ```mermaid
 flowchart LR
   subgraph Core["Core (Go + Wails v3, Windows)"]

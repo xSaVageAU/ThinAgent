@@ -45,6 +45,7 @@ go test ./internal/... ./pkg/...    # focused tests
 | [AGENTS.md](AGENTS.md) | Handoff: commands, map, gotchas, renaming, current focus |
 | [docs/VISION.md](docs/VISION.md) | Why it exists, strategy, principles, non-goals |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Core, bundled plugins, plugin contract, customization, storage |
+| [docs/CORE-AND-PLUGINS.md](docs/CORE-AND-PLUGINS.md) | Current-state boundary map: core vs bundled vs drop-in, seams, capability surface, leaks |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Done / next / later / not doing |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Decision log (ADR-lite) |
 | [docs/tasks/](docs/tasks/) | Proposed and active tasks |
