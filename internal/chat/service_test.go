@@ -12,7 +12,8 @@ import (
 )
 
 func TestSendAndPersist(t *testing.T) {
-	st, err := NewStore(t.TempDir())
+	dir := t.TempDir()
+	st, err := NewStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,6 +21,9 @@ func TestSendAndPersist(t *testing.T) {
 	s, err := svc.SendMessage("", "hello world")
 	if err != nil || len(s.Messages) != 2 || s.Messages[1].Role != RoleAssistant {
 		t.Fatalf("bad send: %v %+v", err, s)
+	}
+	if _, err := os.Stat(filepath.Join(dir, s.ID, "session.json")); err != nil {
+		t.Fatalf("want session folder layout: %v", err)
 	}
 	if len(s.Messages[1].Parts) != 1 || s.Messages[1].Parts[0].Type != "text" || s.Messages[1].PlainText() != "Echo: hello world" {
 		t.Fatalf("bad assistant parts: %+v", s.Messages[1])
@@ -42,10 +46,6 @@ func TestSendAndPersist(t *testing.T) {
 
 func TestLegacySessionNormalization(t *testing.T) {
 	dir := t.TempDir()
-	st, err := NewStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
 	legacy := map[string]any{
 		"id":        "legacy1",
 		"title":     "Old chat",
@@ -57,6 +57,10 @@ func TestLegacySessionNormalization(t *testing.T) {
 	}
 	b, _ := json.Marshal(legacy)
 	if err := os.WriteFile(filepath.Join(dir, "legacy1.json"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := NewStore(dir)
+	if err != nil {
 		t.Fatal(err)
 	}
 	sess, err := st.Get("legacy1")

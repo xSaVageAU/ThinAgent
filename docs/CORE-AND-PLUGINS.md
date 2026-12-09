@@ -228,7 +228,7 @@ Not a plugin: `cmd/a2a-mcp`, a separate stdio MCP→A2A bridge binary (`bin/a2a-
 |---|---|
 | `settings.json` | core (`appearance.*`, `models.*`, `role.*`, `plugins.disabled`, and the picker's `plugin.<id>.model`) and plugins (`plugin.<id>.*`) |
 | `secrets.json` | core, keyed per plugin id |
-| `sessions/` (`_projects.json`, `<id>.json`) | core only; plugins mutate through host methods |
+| `sessions/` (`_projects.json`, `<id>/session.json`) | core only; plugins mutate through host methods |
 | `plugin-data/<id>/state.json`, `cache/`, data | that plugin |
 | `%AppData%\ThinAgent\plugins\` | user / `core.self-extend` |
 

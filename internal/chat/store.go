@@ -15,9 +15,12 @@ var (
 	ErrProjectNotFound = errors.New("project not found")
 )
 
-const projectsFile = "_projects.json"
+const (
+	projectsFile = "_projects.json"
+	sessionFile  = "session.json"
+)
 
-// Store persists one JSON file per session under dir, plus _projects.json.
+// Store persists each session as <dir>/<sessionId>/session.json, plus _projects.json.
 type Store struct {
 	mu  sync.Mutex
 	dir string
@@ -27,11 +30,37 @@ func NewStore(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
+	migrateFlatSessions(dir)
 	return &Store{dir: dir}, nil
 }
 
-func (s *Store) path(id string) string { return filepath.Join(s.dir, filepath.Base(id)+".json") }
-func (s *Store) projectsPath() string  { return filepath.Join(s.dir, projectsFile) }
+func (s *Store) sessionDir(id string) string {
+	return filepath.Join(s.dir, filepath.Base(id))
+}
+func (s *Store) path(id string) string {
+	return filepath.Join(s.sessionDir(id), sessionFile)
+}
+func (s *Store) projectsPath() string { return filepath.Join(s.dir, projectsFile) }
+
+// migrateFlatSessions moves pre-folder <id>.json files into <id>/session.json.
+func migrateFlatSessions(dir string) {
+	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	for _, f := range files {
+		name := filepath.Base(f)
+		if strings.HasPrefix(name, "_") {
+			continue
+		}
+		id := strings.TrimSuffix(name, ".json")
+		target := filepath.Join(dir, id, sessionFile)
+		if _, err := os.Stat(target); err == nil {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			continue
+		}
+		_ = os.Rename(f, target)
+	}
+}
 
 // ----- Sessions ------------------------------------------------------------
 
@@ -88,6 +117,9 @@ func (s *Store) write(sess Session) error {
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(s.sessionDir(sess.ID), 0o755); err != nil {
+		return err
+	}
 	tmp := s.path(sess.ID) + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o644); err != nil {
 		return err
@@ -102,22 +134,24 @@ func (s *Store) Delete(id string) error {
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	// Only removes the folder when nothing else lives in it.
+	_ = os.Remove(s.sessionDir(id))
+	return nil
 }
 
 // List returns summaries, newest first. Unreadable files are skipped.
 func (s *Store) List() ([]Summary, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	files, err := filepath.Glob(filepath.Join(s.dir, "*.json"))
+	files, err := filepath.Glob(filepath.Join(s.dir, "*", sessionFile))
 	if err != nil {
 		return nil, err
 	}
 	out := []Summary{}
 	for _, f := range files {
-		if strings.HasPrefix(filepath.Base(f), "_") {
-			continue
-		}
 		b, err := os.ReadFile(f)
 		if err != nil {
 			continue
@@ -235,12 +269,9 @@ func (s *Store) DeleteProject(id string) error {
 		return err
 	}
 	// Detach any sessions that belonged to this project rather than deleting them.
-	files, _ := filepath.Glob(filepath.Join(s.dir, "*.json"))
+	files, _ := filepath.Glob(filepath.Join(s.dir, "*", sessionFile))
 	for _, f := range files {
-		if strings.HasPrefix(filepath.Base(f), "_") {
-			continue
-		}
-		sid := strings.TrimSuffix(filepath.Base(f), ".json")
+		sid := filepath.Base(filepath.Dir(f))
 		sess, err := s.read(sid)
 		if err == nil && sess.ProjectID == id {
 			sess.ProjectID = ""

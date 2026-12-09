@@ -211,7 +211,8 @@ instances):
 
 - `settings.json` — flat dotted-key core and plugin settings.
 - `secrets.json` — DPAPI-encrypted per-plugin credentials (never exported).
-- `sessions/` — `_projects.json` plus one `<sessionId>.json` per chat.
+- `sessions/` — `_projects.json` plus one `<sessionId>/session.json` folder per chat. Flat
+  `<sessionId>.json` files from older versions are migrated on startup.
 - `plugins/` — user-installed and self-extended plugin directories.
 - `plugin-data/<pluginId>/` — durable plugin `dataDir`, disposable `cache/`, and `state.json` backing
   UI-only `api.storage`.
