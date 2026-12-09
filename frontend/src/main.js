@@ -990,7 +990,7 @@ onViewChange((view) => {
 });
 
 newProjectBtn.addEventListener("click", addProject);
-newChatBtn.addEventListener("click", () => startNewChat(active?.projectId ?? draftProjectId));
+newChatBtn.addEventListener("click", () => startNewChat());
 settingsBtn.addEventListener("click", () => toggleSettings());
 hubBtn.addEventListener("click", () => toggleHub());
 sidebarToggle.addEventListener("click", toggleSidebar);
@@ -1039,7 +1039,7 @@ document.addEventListener("keydown", (e) => {
     const key = e.key.toLowerCase();
     if (key === "n") {
         e.preventDefault();
-        startNewChat(active?.projectId ?? draftProjectId);
+        startNewChat();
     } else if (key === "b" && currentView() === "chat") {
         e.preventDefault();
         toggleSidebar();
@@ -1093,7 +1093,7 @@ initSettings().then(() => {
     return initPlugins({onChange: render});
 });
 initMenu(
-    {"new-chat": () => startNewChat(active?.projectId ?? draftProjectId), settings: () => openSettings(), plugins: () => openHub(), about: openAbout},
+    {"new-chat": () => startNewChat(), settings: () => openSettings(), plugins: () => openHub(), about: openAbout},
     {onToggleTopbar: toggleTopbarButton},
 );
 syncTopbarButtons();
