@@ -74,6 +74,12 @@ func Serve(h Handler) error {
 
 // ServeContext is like Serve, passing a cancellable context to each request handler.
 func ServeContext(h ContextHandler) error {
+	return ServeLifecycle(nil, nil, h)
+}
+
+// ServeLifecycle is like ServeContext, with optional hooks invoked once after
+// "initialize" (onInit) and on "shutdown" / exit (onShutdown).
+func ServeLifecycle(onInit func(*Host), onShutdown func(), h ContextHandler) error {
 	host := &Host{}
 	done := make(chan struct{})
 	host.peer = rpc.NewPeer(os.Stdout, func(ctx context.Context, method string, params json.RawMessage) (any, error) {
@@ -88,8 +94,14 @@ func ServeContext(h ContextHandler) error {
 			host.pluginDir = init.PluginDir
 			host.dataDir = init.DataDir
 			host.cacheDir = init.CacheDir
+			if onInit != nil {
+				go onInit(host)
+			}
 			return map[string]any{}, nil
 		case "shutdown":
+			if onShutdown != nil {
+				onShutdown()
+			}
 			go func() { time.Sleep(50 * time.Millisecond); close(done) }()
 			return nil, nil
 		}
@@ -99,6 +111,9 @@ func ServeContext(h ContextHandler) error {
 	go func() { errc <- host.peer.Serve(os.Stdin) }()
 	select {
 	case err := <-errc:
+		if onShutdown != nil {
+			onShutdown()
+		}
 		return err
 	case <-done:
 		return nil

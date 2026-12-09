@@ -8,15 +8,15 @@
   IgnorableNamespaces="uap3">
   
   <Identity 
-    Name="com.example.hearth"
+    Name="com.hearthproject.hearth"
     Publisher="CN=Hearth Project"
-    Version="0.1.0.0"
+    Version="0.0.1.0"
     ProcessorArchitecture="x64" />
   
   <Properties>
     <DisplayName>Hearth</DisplayName>
     <PublisherDisplayName>Hearth Project</PublisherDisplayName>
-    <Description>A Hearth application</Description>
+    <Description>Minimal, extensible, open-source AI agent chat app</Description>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
   
@@ -29,10 +29,10 @@
   </Resources>
   
   <Applications>
-    <Application Id="com.example.hearth" Executable="Hearth.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="com.hearthproject.hearth" Executable="Hearth.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
         DisplayName="Hearth"
-        Description="A Hearth application"
+        Description="Minimal, extensible, open-source AI agent chat app"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">

@@ -14,6 +14,9 @@ export const THEMES = [
     {id: "dusk", label: "Dusk"},
     {id: "graphite", label: "Graphite"},
     {id: "midnight", label: "Midnight"},
+    {id: "nord", label: "Nord"},
+    {id: "solarized-dark", label: "Solarized Dark"},
+    {id: "paper", label: "Paper"},
     {id: "light", label: "Light"},
 ];
 
@@ -273,6 +276,12 @@ export async function reloadSettings() {
         raw = (await Prefs.GetAll()) ?? {};
         values = {...DEFAULTS};
         for (const k of Object.keys(DEFAULTS)) if (raw[PREFIX + k] !== undefined) values[k] = raw[PREFIX + k];
+        const legacyTheme = String(values.theme || "").match(/^plugin:hearth\.themes-extra:(.+)$/);
+        if (legacyTheme && THEMES.some((t) => t.id === legacyTheme[1])) {
+            values.theme = legacyTheme[1];
+            raw[PREFIX + "theme"] = values.theme;
+            Prefs.Set(PREFIX + "theme", values.theme).catch(console.error);
+        }
     } catch (e) {
         console.error(e);
     }

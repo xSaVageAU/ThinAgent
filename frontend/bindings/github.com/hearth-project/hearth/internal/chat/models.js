@@ -475,6 +475,13 @@ export class Summary {
              */
             this["count"] = 0;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {{ [_ in string]?: any } | undefined}
+             */
+            this["meta"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -485,7 +492,11 @@ export class Summary {
      * @returns {Summary}
      */
     static createFrom($$source = {}) {
+        const $$createField5_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("meta" in $$parsedSource) {
+            $$parsedSource["meta"] = $$createField5_0($$parsedSource["meta"]);
+        }
         return new Summary(/** @type {Partial<Summary>} */($$parsedSource));
     }
 }

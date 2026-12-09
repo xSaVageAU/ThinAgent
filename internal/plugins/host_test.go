@@ -12,7 +12,53 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/hearth-project/hearth/pkg/sdk"
 )
+
+// TestMain doubles as a plugin backend when the host spawns the test binary:
+// the child inherits HEARTH_PLUGIN_TEST and serves JSON-RPC instead of tests.
+func TestMain(m *testing.M) {
+	if os.Getenv("HEARTH_PLUGIN_TEST") != "1" {
+		os.Exit(m.Run())
+	}
+	err := sdk.Serve(func(host *sdk.Host, method string, params json.RawMessage) (any, error) {
+		if method != "command.run" {
+			return nil, fmt.Errorf("unknown method %q", method)
+		}
+		var c sdk.CommandCall
+		if err := json.Unmarshal(params, &c); err != nil {
+			return nil, err
+		}
+		switch c.Command {
+		case "reverse":
+			r := []rune(c.Args)
+			for i, j := 0, len(r)-1; i < j; i, j = i+1, j-1 {
+				r[i], r[j] = r[j], r[i]
+			}
+			return sdk.CommandResult{Text: string(r)}, nil
+		case "stats":
+			var sessions []struct {
+				Count int `json:"count"`
+			}
+			if err := host.Call("sessions.list", nil, &sessions); err != nil {
+				return nil, err
+			}
+			msgs := 0
+			for _, s := range sessions {
+				msgs += s.Count
+			}
+			return sdk.CommandResult{Text: fmt.Sprintf("%d chats, %d messages in total.", len(sessions), msgs)}, nil
+		default:
+			return nil, fmt.Errorf("unknown command %q", c.Command)
+		}
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
 
 // memStore mimics internal/settings: it keeps exactly the value that was Set
 // (a []string), while values loaded from disk are []any.
@@ -91,36 +137,46 @@ func TestSetEnabledAppliesImmediately(t *testing.T) {
 	check("enable b", map[string]string{"a": StateRunning, "b": StateRunning, "c": StateDisabled})
 }
 
-// Integration test against the real sample plugins. Needs `go run ./scripts/build-plugins` first.
-func TestHostRunsSlashPlugin(t *testing.T) {
-	dir, _ := filepath.Abs("../../plugins")
-	if _, err := os.Stat(filepath.Join(dir, "hearth.slash", "bin", "slash.exe")); err != nil {
-		if _, err2 := os.Stat(filepath.Join(dir, "hearth.slash", "bin", "slash")); err2 != nil {
-			t.Skip("slash plugin not built")
-		}
+// Integration test using the test binary itself as a plugin backend.
+func TestHostRunsPluginProcess(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
 	}
-	h := NewHost([]string{dir}, t.TempDir(), Deps{
+	root := t.TempDir()
+	dir := filepath.Join(root, "test.commands")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(dir, exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, _ := json.Marshal(map[string]any{
+		"id": "test.commands", "name": "Test Commands", "version": "0.1.0", "apiVersion": "0",
+		"backend": map[string]any{"command": filepath.ToSlash(rel)},
+		"contributes": map[string]any{
+			"commands": []map[string]any{{"name": "reverse"}, {"name": "stats"}},
+		},
+	})
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), manifest, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HEARTH_PLUGIN_TEST", "1")
+
+	h := NewHost([]string{root}, t.TempDir(), Deps{
 		Sessions: func() (any, error) { return []map[string]int{{"count": 2}, {"count": 3}}, nil },
 	})
 	h.Start()
 	defer h.Stop()
 
-	infos := map[string]Info{}
-	for _, i := range h.List() {
-		infos[i.Manifest.ID] = i
-	}
-	for _, id := range []string{"hearth.slash", "hearth.clock", "hearth.themes-extra", "hearth.msg-actions"} {
-		if infos[id].State != StateRunning {
-			t.Fatalf("%s: state=%q err=%q", id, infos[id].State, infos[id].Error)
-		}
+	if got := states(h)["test.commands"]; got.State != StateRunning {
+		t.Fatalf("test.commands: state=%q err=%q", got.State, got.Error)
 	}
 
 	text, pid, found, err := h.RunCommand("reverse", "abc", "")
-	if err != nil || !found || pid != "hearth.slash" || text != "cba" {
+	if err != nil || !found || pid != "test.commands" || text != "cba" {
 		t.Fatalf("reverse: %q %q %v %v", text, pid, found, err)
-	}
-	if text, _, _, err = h.RunCommand("roll", "3d6", ""); err != nil || !strings.Contains(text, "3d6") {
-		t.Fatalf("roll: %q %v", text, err)
 	}
 	if text, _, _, err = h.RunCommand("stats", "", ""); err != nil || !strings.Contains(text, "2 chats, 5 messages") {
 		t.Fatalf("stats (plugin->host call): %q %v", text, err)
@@ -130,20 +186,19 @@ func TestHostRunsSlashPlugin(t *testing.T) {
 	}
 
 	// Hot reload: touching the manifest restarts the plugin and bumps Rev.
-	before := h.List()
 	var rev int
-	for _, i := range before {
-		if i.Manifest.ID == "hearth.slash" {
+	for _, i := range h.List() {
+		if i.Manifest.ID == "test.commands" {
 			rev = i.Rev
 		}
 	}
-	mf := filepath.Join(dir, "hearth.slash", "plugin.json")
+	mf := filepath.Join(dir, "plugin.json")
 	now := time.Now().Add(time.Minute)
 	_ = os.Chtimes(mf, now, now)
 	defer os.Chtimes(mf, time.Now(), time.Now())
 	h.scan()
 	for _, i := range h.List() {
-		if i.Manifest.ID == "hearth.slash" && (i.Rev <= rev || i.State != StateRunning) {
+		if i.Manifest.ID == "test.commands" && (i.Rev <= rev || i.State != StateRunning) {
 			t.Fatalf("no reload: rev %d -> %d state %s", rev, i.Rev, i.State)
 		}
 	}
@@ -228,10 +283,10 @@ func TestAgentAndOpenRouterStreaming(t *testing.T) {
 	}
 
 	var (
-		mu      sync.Mutex
-		gotText strings.Builder
-		gotReas strings.Builder
-		gotMeta = map[string]any{}
+		mu        sync.Mutex
+		gotText   strings.Builder
+		gotReas   strings.Builder
+		gotMeta   = map[string]any{}
 		partTypes = map[string]string{}
 	)
 

@@ -132,6 +132,7 @@ func (s *Store) List() ([]Summary, error) {
 			Title:     sess.Title,
 			UpdatedAt: sess.UpdatedAt,
 			Count:     len(sess.Messages),
+			Meta:      sess.Meta,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt > out[j].UpdatedAt })

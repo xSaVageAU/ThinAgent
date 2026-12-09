@@ -1,0 +1,42 @@
+{
+  "id": "core.a2a.server",
+  "name": "A2A Server",
+  "version": "0.1.0",
+  "description": "Exposes Hearth as a local A2A (Agent2Agent) HTTP/JSON-RPC/SSE server so Claude Code, Antigravity, or other agents can delegate tasks and monitor runs.",
+  "apiVersion": "0",
+  "backend": { "command": "bin/a2a-server" },
+  "contributes": {
+    "events": [
+      "run.started",
+      "part.added",
+      "part.delta",
+      "part.updated",
+      "run.finished"
+    ],
+    "settings": [
+      {
+        "key": "port",
+        "type": "number",
+        "label": "Listen port",
+        "description": "Localhost port for the A2A HTTP server (127.0.0.1 only). Restart/reload plugin after changing.",
+        "default": 19420,
+        "min": 1024,
+        "max": 65535,
+        "step": 1
+      },
+      {
+        "key": "authToken",
+        "type": "secret",
+        "label": "Bearer token (optional)",
+        "description": "If set, A2A JSON-RPC requests must include Authorization: Bearer <token>. Stored encrypted via Windows DPAPI."
+      },
+      {
+        "key": "autoCreateProject",
+        "type": "bool",
+        "label": "Auto-create projects from path",
+        "description": "When an external agent delegates a task with a workspace projectPath not yet registered in Hearth, create the project automatically.",
+        "default": true
+      }
+    ]
+  }
+}

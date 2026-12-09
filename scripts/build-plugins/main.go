@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 )
 
 func main() {
@@ -32,7 +31,7 @@ func main() {
 			continue // not a Go plugin (e.g. Rust)
 		}
 		out := filepath.Join(dir, filepath.FromSlash(m.Backend.Command))
-		if runtime.GOOS == "windows" && filepath.Ext(out) == "" {
+		if filepath.Ext(out) == "" {
 			out += ".exe"
 		}
 		cmd := exec.Command("go", "build", "-o", out, "./"+filepath.ToSlash(dir))

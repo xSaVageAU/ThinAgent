@@ -2,53 +2,173 @@
 
 ```mermaid
 flowchart LR
-  subgraph Core["Core (Go + Wails v3 Microkernel)"]
-    UI["Webview shell<br/>projects, sessions, chat, slots"]
-    Host["Plugin host<br/>(lifecycle, hot reload, secrets)"]
-    Bus["Event bus, Hooks &<br/>Service/Role Registry"]
-    Store["Projects, Sessions &<br/>Run state"]
+  subgraph Core["Core (Go + Wails v3, Windows)"]
+    UI["Webview shell<br/>chat, projects, sessions<br/>core renderers"]
+    Host["Plugin host<br/>lifecycle, hot reload, secrets"]
+    Bus["Event bus, hooks,<br/>service/role registry"]
+    Store["Projects, sessions,<br/>run state"]
   end
   UI <--> Bus
   Host <--> Bus
   Bus <--> Store
-  Host -- "JSON-RPC / stdio" --> P1["Core Plugin: agent"]
-  Host -- "JSON-RPC / stdio" --> P2["Core Plugin: openrouter"]
-  Host -- "JSON-RPC / stdio" --> P3["Core Plugin: dev tools"]
-  Host -- "JSON-RPC / stdio" --> P4["Custom / 3rd-party plugins"]
+  Host -- "JSON-RPC / stdio" --> Agent["core.agent"]
+  Host -- "JSON-RPC / stdio" --> Provider["core.provider.openrouter"]
+  Host -- "JSON-RPC / stdio" --> Tools["core.tools.dev"]
+  Host -- "JSON-RPC / stdio" --> Extras["core.git, core.memory,<br/>core.session-info,<br/>core.self-extend"]
+  Host -- "JSON-RPC / stdio" --> A2A["core.a2a.server"]
+  MCP["cmd/a2a-mcp"] -- "HTTP/JSON-RPC/SSE" --> A2A
 ```
 
 ## Layers
-- **Core (microkernel)** owns the window, layout/theming, `Project` & `Session` persistence, the async `Run` streaming state machine, the OS-backed secrets store, and the plugin host + bus/registries. It has no hardcoded AI providers, agent loops, or tools.
-- **Core Plugins (bundled derivative)** ship with the app and provide the daily-driver experience (`core.provider.openrouter`, `core.agent`, `core.tools.dev`, `core.session-info`). They use the exact same public APIs as any other plugin.
-- **Plugin processes** are separate OS processes speaking newline-delimited JSON-RPC 2.0 over stdio (`pkg/rpc`). Reload = stop + respawn that one process. Keep the transport behind an interface so in-process pipes or sockets remain possible later.
-- **Plugin UI** is web code (ES modules) served by core under `/plugins/<id>/...` and dynamically `import()`ed into declared **slots** (top bar, sidebar panels, composer, message part renderers, custom settings pages).
 
-## Extension Model (3 tiers)
-To keep plugins composable and avoid imperative "plugin A disables plugin B" conflicts:
-1. **Single-Owner Roles (Swappable Slots):** For capabilities where one implementation runs at a time (e.g. `agent.runner`, `llm.provider`, a renderer for a specific message part type). Core maintains a registry + active selection (global or per-session), falling back to the default core plugin if a replacement is removed.
-2. **Multi-Owner Pipelines (Composable Hooks):** Ordered middleware where many plugins can observe, transform, or short-circuit (e.g. `chat.beforeSend`, `agent.buildContext`, `tool.beforeCall`, `tool.afterCall`).
-3. **Sub-Slots inside Core Plugins:** Core plugins delegate sub-features (e.g. context compaction, tool approval) to named sub-slots on the service registry, using their own built-in default only when no other plugin is selected.
+- **Core (microkernel)** owns the Windows window, layout/theming, `Project` & `Session` persistence,
+  the async `Run` streaming state machine, the DPAPI-backed secrets store, the plugin host, event bus,
+  ordered hooks, and the service/role registry. It has no hardcoded AI providers, agent loops, or tools.
+- **Core UI renderers** live in the frontend: Markdown (`markdown.js`), tool-call cards (`toolcard.js`),
+  and the Copy action (`main.js`). `api.messages.registerRenderer` lets a plugin replace a renderer.
+- **Bundled plugins** ship in `plugins/` and use the same public APIs as any user plugin:
 
-## What a plugin can contribute
-- **Roles / Services:** `agent.runner`, `llm.provider`, `tools.provider`, or custom named services callable by other plugins via core.
-- **Hooks & Events:** Ordered pipeline hooks + pub/sub event subscriptions (`session.*`, `run.*`, `settings.changed`, ...).
-- **Commands:** Slash commands (routed via `chat.beforeSend`).
-- **UI & Themes:** Declared slots, typed message-part renderers, declarative settings schemas, and CSS variable themes.
-- **Storage & Secrets:** Per-plugin data directory + per-plugin secrets store (API keys).
+| Plugin | Contribution |
+|---|---|
+| `core.agent` | `agent.runner` streaming loop; discovers tools and calls the active provider |
+| `core.provider.openrouter` | `llm.provider`; OpenRouter streaming, tool calls, model switcher, usage/cost |
+| `core.tools.dev` | `tools.provider`; project-scoped file, grep, and shell tools |
+| `core.git` | Inspector Git status, branch/ahead-behind, line stats, diff viewer |
+| `core.memory` | `tools.provider` + `agent.beforeTurn`; global/project Markdown memories and instructions |
+| `core.self-extend` | `tools.provider` + `agent.beforeTurn`; plugin guide, status, user-plugin files |
+| `core.session-info` | UI-only usage/context pill and Inspector sections (display name "Session Stats") |
+| `core.a2a.server` | local A2A HTTP/JSON-RPC/SSE server so external agents can delegate tasks |
+
+`cmd/a2a-mcp` is a companion stdio MCP server that bridges MCP clients to the A2A plugin. It is not
+a plugin and is not part of the app binary.
+
+- **Plugin processes** are separate OS processes speaking newline-delimited JSON-RPC 2.0 over stdio
+  (`pkg/rpc`). Reload = stop + respawn that one process. The transport stays behind an interface so
+  in-process pipes or sockets remain possible.
+- **Plugin UI** is web code (ES modules) served under `/plugins/<id>/...` and dynamically imported
+  into slots: top bar, composer bar, message decoration, part renderers, Inspector sections, and
+  custom Settings pages.
+
+## Extension model (3 tiers)
+
+1. **Single-owner roles (swappable):** `agent.runner`, `llm.provider`, `tools.provider`, or custom named
+   services. Core keeps a registry and active selection, falling back to the bundled default.
+2. **Multi-owner pipelines (composable hooks):** ordered middleware where plugins observe, transform,
+   or short-circuit. Implemented hooks include `chat.beforeSend`, `agent.beforeTurn`, and
+   `tool.beforeCall`.
+3. **Sub-slots inside core plugins:** core plugins can delegate sub-features (e.g. compaction, approval)
+   to named services, using their built-in default when nothing else is selected.
+
+Plugins can contribute roles/services, hooks/events, slash commands, UI slots, typed message-part
+renderers, declarative settings, CSS-variable themes, per-plugin storage, and per-plugin secrets.
+
+## Plugin contract
+
+### Discovery
+
+A plugin is a directory containing `plugin.json`. Directories are searched in order (first id wins):
+
+1. `$HEARTH_PLUGIN_DIRS`
+2. `./plugins`
+3. `<exe dir>/plugins`
+4. `<exe dir>/../plugins`
+5. `<user config>/Hearth/plugins`
+
+### Manifest
+
+```json
+{
+  "id": "example.plugin",
+  "name": "Example",
+  "version": "0.1.0",
+  "apiVersion": "0",
+  "backend": { "command": "bin/example" },
+  "ui": { "entry": "ui/index.js" },
+  "contributes": {
+    "roles": [{ "role": "tools.provider" }],
+    "hooks": [{ "hook": "agent.beforeTurn", "priority": 50 }],
+    "commands": [{ "name": "example", "description": "Do a thing" }],
+    "settings": [{ "key": "enabled", "type": "bool", "label": "Enabled", "default": true }],
+    "themes": [{ "id": "nord", "label": "Nord", "dark": true, "vars": { "bg": "#2e3440" } }]
+  }
+}
+```
+
+Every part is optional: a theme pack is only a manifest; a UI-only plugin has no backend. Backend
+commands are relative to the plugin directory and get `.exe` appended on Windows. `backend.args` is
+supported. Setting types are `bool`, `string`, `number` (with `min`/`max`/`step`), `enum`, and `secret`.
+
+### Backend protocol
+
+Newline-delimited JSON-RPC 2.0 over stdin/stdout; stderr is logged by the host.
+
+- Host → plugin: `initialize`, `shutdown`, `command.run`, `tools.list`, `tools.call`, `agent.run`,
+  `service.call`/`service.stream`, and `hook.run`.
+- Plugin → host: `sessions.list`, `session.get`, `session.setMeta`, `projects.list`,
+  `projects.create`, `chat.startRun`, `chat.cancelRun`, `chat.activeRuns`, `settings.get`,
+  `settings.export`, `settings.apply`, `secrets.get`, `stream.event`, `service.list`,
+  `service.call`, `service.stream`, `hook.run`, `plugins.status`, `plugins.reload`, and `log`.
+
+Go plugins use `pkg/sdk` (`sdk.Serve(handler)` or `sdk.ServeContext`). Any language can implement the
+same protocol.
+
+### UI API
+
+`activate(api)` returns a cleanup function. Everything registered through `api` is removed on reload.
+
+- `api.topbar.add(el, {side, order})`
+- `api.composer.add(el, {order})`
+- `api.chat.getSession()`, `api.chat.onSessionChange(cb)`
+- `api.settings.all()`, `get(key)`, `set(key, value)`, `onChange(cb)`, `addPage(section)`
+- `api.messages.decorate(fn)` and `api.messages.registerRenderer(partType, fn)`
+- `api.inspector.addSection(def)`
+- `api.storage.get/set/delete(key)` (backed by `plugin-data/<id>/state.json`)
+- `api.requestRender()`
+- `api.call(method, params)` (calls this plugin's own backend)
+
+## Customization
+
+- **Declarative settings (default):** manifest fields are rendered in the Plugin Hub and persisted as
+  `plugin.<id>.<key>`. Secrets go to the encrypted secrets store, never `settings.json`.
+- **Custom Settings page (escape hatch):** `api.settings.addPage` adds a page to the Settings sidebar.
+  It still reads/writes through the same settings API.
+- **Themes:** CSS-variable maps. Core ships Dusk, Graphite, Midnight, Nord, Solarized Dark, Paper, and
+  Light. Plugins can contribute more through `contributes.themes`.
+- **Core appearance:** `appearance.*` keys (theme, accent, density, sidebar width, font size, work style)
+  are applied by `frontend/src/settings.js` and `frontend/public/style.css`.
+
+Slash commands are routed after the `chat.beforeSend` hook. If no hook handles the text and it starts
+with `/`, the host's command registry runs the matching plugin command.
 
 ## Hot reload
-- Backend plugins: file watcher -> restart process -> re-register contributions.
-- Frontend contributions: bump module URL (`?v=rev`) and re-mount cleanly via disposers.
+
+- Backend plugins: poll `plugin.json`, `ui/**`, and the backend binary (~0.7s). A change restarts that
+  plugin only and bumps its `rev`.
+- Frontend contributions: re-import the module with `?v=rev` and re-mount through disposers.
 - Core itself: normal `wails3 dev` workflow.
 
 ## Security stance
-Out-of-process gives crash isolation, **not** sandboxing. Because this is private-first, plugins are trusted code for now — **except** API keys/secrets, which live in an OS-backed secrets store scoped per plugin (never plaintext `settings.json`). Manifest capability enforcement and OS/WASM sandboxing can be layered in before self-extension or public distribution.
+
+Out-of-process gives crash isolation, **not** sandboxing. Plugins are trusted code for now. API keys
+and other secrets are the exception: they live in the per-plugin secrets store, DPAPI-encrypted on
+Windows, and are never written to `settings.json`. Manifest capability enforcement and OS/WASM
+sandboxing can be added before public distribution.
 
 ## Storage layout (`internal/paths`)
-All runtime data lives under `<UserConfigDir>/Hearth` (or `$HEARTH_DATA_DIR` for isolated/portable instances):
-- `settings.json` — flat dotted-key core & plugin settings (profile-snapshottable).
-- `secrets.json` — DPAPI-encrypted per-plugin credentials (never exported).
-- `sessions/` — `_projects.json` + one `<sessionId>.json` per chat.
-- `plugins/` — user-installed & self-extended plugin directories.
-- `plugin-data/<pluginId>/` — durable plugin `dataDir` (plus `cache/` passed as `cacheDir`, and `state.json` backing UI-only `api.storage`).
 
+All runtime data lives under `<UserConfigDir>/Hearth` (or `$HEARTH_DATA_DIR` for isolated/portable
+instances):
+
+- `settings.json` — flat dotted-key core and plugin settings.
+- `secrets.json` — DPAPI-encrypted per-plugin credentials (never exported).
+- `sessions/` — `_projects.json` plus one `<sessionId>.json` per chat.
+- `plugins/` — user-installed and self-extended plugin directories.
+- `plugin-data/<pluginId>/` — durable plugin `dataDir`, disposable `cache/`, and `state.json` backing
+  UI-only `api.storage`.
+
+## A2A
+
+`core.a2a.server` exposes a local HTTP/JSON-RPC/SSE endpoint on `127.0.0.1` so external agents can
+send messages, stream runs, inspect tasks, and list projects. It auto-creates projects from a path
+when enabled and optionally requires a bearer token. `cmd/a2a-mcp` exposes the same surface to MCP
+clients such as Claude Code or Antigravity.

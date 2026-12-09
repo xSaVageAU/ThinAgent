@@ -103,11 +103,12 @@ type Session struct {
 
 // Summary is the lightweight form used by the sidebar.
 type Summary struct {
-	ID        string `json:"id"`
-	ProjectID string `json:"projectId,omitempty"`
-	Title     string `json:"title"`
-	UpdatedAt int64  `json:"updatedAt"`
-	Count     int    `json:"count"`
+	ID        string         `json:"id"`
+	ProjectID string         `json:"projectId,omitempty"`
+	Title     string         `json:"title"`
+	UpdatedAt int64          `json:"updatedAt"`
+	Count     int            `json:"count"`
+	Meta      map[string]any `json:"meta,omitempty"`
 }
 
 // RunStart is returned immediately when an async run begins.

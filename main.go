@@ -7,7 +7,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"runtime"
 	"time"
 
 	"github.com/hearth-project/hearth/internal/appinfo"
@@ -52,8 +51,14 @@ func main() {
 		GetSession:     func(id string) (any, error) { return chatSvc.GetSession(id) },
 		SetSessionMeta: store.SetSessionMeta,
 		Projects:       func() (any, error) { return chatSvc.ListProjects() },
-		Settings:       prefs.GetAll,
-		SetSetting:     prefs.Set,
+		CreateProject:  func(name, rootPath string) (any, error) { return chatSvc.CreateProject(name, rootPath) },
+		StartRun: func(sessionID, projectID, text string) (any, error) {
+			return chatSvc.StartRun(sessionID, projectID, text)
+		},
+		CancelRun:  chatSvc.CancelRun,
+		ActiveRuns: func() any { return chatSvc.ActiveRuns() },
+		Settings:   prefs.GetAll,
+		SetSetting: prefs.Set,
 		ApplySettings: func(data map[string]any) error {
 			if err := prefs.ReplaceAll(data); err != nil {
 				return err
@@ -85,23 +90,13 @@ func main() {
 			Handler:    application.AssetFileServerFS(assets),
 			Middleware: host.AssetMiddleware,
 		},
-		Mac: application.MacOptions{
-			ApplicationShouldTerminateAfterLastWindowClosed: true,
-		},
 	})
 
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: appinfo.Name,
-		// Custom title bar on Windows/Linux (drawn by the frontend top bar).
-		// macOS keeps its native hidden-inset title bar below.
-		Frameless: runtime.GOOS != "darwin",
-		Width:     1000,
-		Height:    618,
-		Mac: application.MacWindow{
-			InvisibleTitleBarHeight: 50,
-			Backdrop:                application.MacBackdropTranslucent,
-			TitleBar:                application.MacTitleBarHiddenInset,
-		},
+		Title:            appinfo.Name,
+		Frameless:        true,
+		Width:            1000,
+		Height:           618,
 		BackgroundColour: application.NewRGB(6, 7, 15),
 		URL:              "/",
 	})
@@ -148,12 +143,12 @@ func (r pluginAgentResponder) RespondStream(ctx context.Context, s chat.Session,
 	}
 	_, err := r.host.CallRoleStream(ctx, "agent.runner", "agent.run", streamID, params, func(raw json.RawMessage) {
 		var chunk struct {
-			Type   string         `json:"type"` // part.added | part.delta | part.updated | meta
-			PartID string         `json:"partId"`
-			Part   *chat.Part     `json:"part"`
-			Delta  string         `json:"delta"`
-			Key    string         `json:"key"`
-			Value  any            `json:"value"`
+			Type   string     `json:"type"` // part.added | part.delta | part.updated | meta
+			PartID string     `json:"partId"`
+			Part   *chat.Part `json:"part"`
+			Delta  string     `json:"delta"`
+			Key    string     `json:"key"`
+			Value  any        `json:"value"`
 		}
 		if json.Unmarshal(raw, &chunk) != nil {
 			return

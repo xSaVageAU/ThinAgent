@@ -1,8 +1,0 @@
-{
-  "id": "core.markdown",
-  "name": "Markdown Renderer",
-  "version": "0.1.0",
-  "description": "Renders assistant text parts as formatted Markdown with copyable code blocks.",
-  "apiVersion": "0",
-  "ui": { "entry": "ui/index.js" }
-}

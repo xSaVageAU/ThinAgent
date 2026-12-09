@@ -1,9 +1,0 @@
-{
-  "id": "core.profiles",
-  "name": "Profiles",
-  "version": "0.1.0",
-  "description": "Save and switch between complete configurations of enabled plugins, plugin settings, and core appearance/layout settings.",
-  "apiVersion": "0",
-  "backend": { "command": "bin/profiles" },
-  "ui": { "entry": "ui/index.js" }
-}

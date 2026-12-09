@@ -4,6 +4,8 @@ import * as Chat from "../bindings/github.com/hearth-project/hearth/internal/cha
 import {initMenu, openAbout, syncTopbarMenu} from "./menu.js";
 import {initHub, openHub, toggleHub} from "./hub.js";
 import {decorateMessage, getCommands, getPlugins, getToolGroups, initPlugins, notifySessionChange, renderPluginPart} from "./plugins.js";
+import {createMarkdownPart} from "./markdown.js";
+import {createToolCardPart} from "./toolcard.js";
 import {initInspector, renderInspector, toggleInspector} from "./inspector.js";
 import {getSetting, init as initSettings, onSettingChange, openSettings, setSetting, toggleSettings} from "./settings.js";
 import {backToChat, currentView, onViewChange, registerView, showView} from "./views.js";
@@ -31,6 +33,12 @@ const newChatBtn = document.getElementById("new-chat");
 const sessionList = document.getElementById("session-list");
 const chatTitle = document.getElementById("chat-title");
 const chatProject = document.getElementById("chat-project");
+const chatSource = document.createElement("span");
+chatSource.className = "chat-source-pill";
+chatSource.hidden = true;
+if (chatProject?.parentNode) {
+    chatProject.insertAdjacentElement("afterend", chatSource);
+}
 const thread = document.getElementById("thread");
 const messages = document.getElementById("messages");
 const composer = document.getElementById("composer");
@@ -79,10 +87,25 @@ function scrollToBottom() {
 
 // ----- Sidebar Rendering ---------------------------------------------------
 
+function formatDelegatedSource(meta) {
+    const raw = meta?.["a2a.source"];
+    if (!raw || typeof raw !== "string") return "";
+    const s = raw.trim().toLowerCase();
+    if (!s) return "";
+    if (s === "antigravity") return "Antigravity";
+    if (s === "claude-code" || s === "claude") return "Claude Code";
+    if (s === "a2a" || s === "mcp") return "A2A";
+    return raw.trim();
+}
+
 function makeSessionRow(s) {
     const row = document.createElement("div");
     const isLive = activeRuns.has(s.id);
-    row.className = "session" + (s.id === activeId() ? " active" : "") + (isLive ? " streaming" : "");
+    const sourceLabel = formatDelegatedSource(s.meta);
+    row.className = "session"
+        + (s.id === activeId() ? " active" : "")
+        + (isLive ? " streaming" : "")
+        + (sourceLabel ? " delegated" : "");
 
     const main = document.createElement("button");
     main.type = "button";
@@ -95,6 +118,14 @@ function makeSessionRow(s) {
         dot.className = "session-live-dot";
         dot.setAttribute("aria-label", "Streaming");
         main.append(dot);
+    }
+
+    if (sourceLabel) {
+        const badge = document.createElement("span");
+        badge.className = "session-badge";
+        badge.textContent = "A2A";
+        badge.title = `Delegated via A2A (${sourceLabel})`;
+        main.append(badge);
     }
 
     const title = document.createElement("span");
@@ -199,6 +230,18 @@ function createPartNode(part, message) {
     if (custom) {
         custom.dataset.partId = part.id;
         return custom;
+    }
+    if (part.type === "text" || !part.type) {
+        const md = createMarkdownPart(part, message);
+        if (md) {
+            md.dataset.partId = part.id;
+            return md;
+        }
+    }
+    if (part.type === "tool_call") {
+        const card = createToolCardPart(part);
+        card.dataset.partId = part.id;
+        return card;
     }
     const el = document.createElement("div");
     el.className = `part part-${part.type || "text"}`;
@@ -467,6 +510,30 @@ function refreshWorkGroupSummaries(entry, m) {
     updateLiveStatus(entry, m);
 }
 
+function messageText(m) {
+    if (m.text) return m.text;
+    return (m.parts ?? []).filter((p) => p.type === "text" || !p.type).map((p) => p.text ?? "").join("\n");
+}
+
+function ensureMessageActions(wrap, message) {
+    if (wrap.querySelector(".msg-actions")) return;
+    const bar = document.createElement("div");
+    bar.className = "msg-actions";
+
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "msg-copy";
+    copy.textContent = "Copy";
+    copy.addEventListener("click", async () => {
+        await navigator.clipboard.writeText(messageText(message)).catch(() => {});
+        copy.textContent = "Copied";
+        setTimeout(() => (copy.textContent = "Copy"), 1200);
+    });
+
+    bar.append(copy);
+    wrap.append(bar);
+}
+
 function mountMessage(m) {
     const wrap = document.createElement("div");
     wrap.className = `message ${m.role}` + (m.id === freshId ? " fresh" : "");
@@ -501,6 +568,7 @@ function mountMessage(m) {
 
     if (m.status !== "streaming") {
         decorateMessage(wrap, m);
+        ensureMessageActions(wrap, m);
     }
     msgNodes.set(m.id, entry);
     return entry;
@@ -519,6 +587,15 @@ function renderChatHeader() {
     } else {
         chatProject.hidden = true;
     }
+
+    const sourceLabel = formatDelegatedSource(active?.meta);
+    if (sourceLabel) {
+        chatSource.textContent = sourceLabel === "A2A" ? "A2A" : `A2A · ${sourceLabel}`;
+        chatSource.title = `Delegated session from ${sourceLabel} (contextId: ${active.id})`;
+        chatSource.hidden = false;
+    } else {
+        chatSource.hidden = true;
+    }
 }
 
 function renderChatFull() {
@@ -526,6 +603,25 @@ function renderChatFull() {
     thread.replaceChildren();
     msgNodes.clear();
     renderedSessionId = activeId();
+
+    const sourceLabel = formatDelegatedSource(active?.meta);
+    if (sourceLabel) {
+        const banner = document.createElement("div");
+        banner.className = "session-banner";
+        const left = document.createElement("div");
+        left.className = "session-banner-text";
+        const strong = document.createElement("strong");
+        strong.textContent = sourceLabel === "A2A" ? "Delegated via A2A" : `Delegated by ${sourceLabel}`;
+        const note = document.createElement("span");
+        note.textContent = "External agent session — monitor live or jump in anytime.";
+        left.append(strong, note);
+        const idTag = document.createElement("code");
+        idTag.className = "session-banner-id";
+        idTag.textContent = active.id;
+        idTag.title = "A2A contextId / Hearth sessionId";
+        banner.append(left, idTag);
+        thread.append(banner);
+    }
 
     const list = active?.messages ?? [];
     if (list.length === 0) {
@@ -577,7 +673,21 @@ function handleChatEvent(rawEv) {
 
     if (ev.type === "run.started") {
         activeRuns.set(ev.sessionId, {runId: ev.runId, sessionId: ev.sessionId, messageId: ev.messageId});
-        renderSidebar();
+        const known = summaries.some((s) => s.id === ev.sessionId);
+        if (!known) {
+            Promise.all([refreshProjects(), refreshSessions()]).then(() => renderSidebar());
+        } else {
+            renderSidebar();
+        }
+        if (active && active.id === ev.sessionId && !active.messages?.some((m) => m.id === ev.messageId)) {
+            Chat.GetSession(ev.sessionId).then((s) => {
+                if (active && active.id === s.id) {
+                    active = s;
+                    renderChatFull();
+                    thread.scrollTop = thread.scrollHeight;
+                }
+            }).catch(() => {});
+        }
         updateSendState();
         return;
     }
@@ -657,10 +767,11 @@ function handleChatEvent(rawEv) {
                     }
                     updateMessageStatus(entry, msg);
                     decorateMessage(entry.wrap, msg);
+                    ensureMessageActions(entry.wrap, msg);
                 }
             }
         }
-        refreshSessions().then(() => {
+        Promise.all([refreshProjects(), refreshSessions()]).then(() => {
             renderSidebar();
             updateSendState();
             notifySessionChange(active);
@@ -953,9 +1064,6 @@ document.getElementById("winctl").addEventListener("click", async (e) => {
 });
 window.addEventListener("resize", syncMaximised);
 syncMaximised();
-
-// macOS hidden-inset title bar needs room for the traffic lights.
-if (/Mac/i.test(navigator.platform)) document.body.classList.add("is-mac");
 
 Events.On("chat:event", handleChatEvent);
 

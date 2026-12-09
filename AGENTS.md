@@ -1,60 +1,101 @@
 # Hearth - contributor / agent handoff
 
-Read this first, then docs/VISION.md. "Hearth" is a placeholder name (see docs/RENAMING.md).
+Read this first, then `docs/VISION.md` and `docs/ARCHITECTURE.md`. "Hearth" is a placeholder name;
+see [Renaming](#renaming).
 
 ## What this is
-Minimal open-source desktop AI chat app (Go + Wails v3, vanilla JS frontend). Tiny core = window, chat, sessions,
-settings, plugin host. Everything else is a plugin (any language, out-of-process, hot-reloadable).
-There is **no agent loop yet** (deliberate: plugin system first). Replies come from `chat.EchoResponder`.
+
+Minimal Windows desktop AI chat app (Go + Wails v3, vanilla JS frontend). Tiny core = window,
+projects/sessions, streaming chat, settings, secrets, plugin host. The agent loop, LLM provider,
+dev tools, Git, memory, stats, A2A server, and self-extension are bundled plugins.
+
+Core UI primitives that every chat needs — Markdown, tool-call cards, and the Copy action — live
+in the frontend. Plugins can still override renderers through `api.messages.registerRenderer`.
 
 ## Run / build / test
-```
+
+```sh
 wails3 dev                          # dev mode with hot reload (frontend + Go)
-wails3 build                        # builds frontend + bin/Hearth.exe (a bare `go build` has no frontend -> blank error)
+wails3 build                        # builds frontend + bin/Hearth.exe
 go run ./scripts/build-plugins      # compile Go plugin backends (plugins/*/bin is gitignored)
-go test ./internal/...              # plugin host test needs the plugins built first (skips otherwise)
-wails3 generate bindings            # REQUIRED after changing exported methods on any Wails service
+go test ./internal/... ./pkg/...    # focused tests; plugin integration tests need built backends
+wails3 generate bindings            # REQUIRED after changing exported methods on a Wails service
 go run ./scripts/rename -name X -dry
 ```
 
+A bare `go build` has no frontend assets and gives a blank "no index.html" error. Use
+`wails3 build` / `wails3 dev`.
+
 ## Map
+
 | Path | Purpose |
 |---|---|
-| `main.go` | wiring: services, plugin host, asset middleware, window options (frameless on win/linux) |
-| `internal/chat` | sessions/messages, JSON-per-session store, `Responder` seam, slash-command routing to plugins |
+| `main.go` | wiring: services, plugin host, asset middleware, frameless Windows window |
+| `internal/chat` | projects/sessions, JSON-per-session store, typed parts, async run lifecycle, slash routing |
+| `internal/plugins` | manifest, host (spawn, JSON-RPC, 0.7s poll hot reload), roles/hooks, asset middleware |
 | `internal/settings` | flat dotted-key JSON store (`appearance.*`, `plugin.<id>.*`, `plugins.disabled`) |
-| `internal/plugins` | manifest, host (spawn, JSON-RPC, 0.7s poll hot reload), Wails service, `/plugins/<id>/ui/**` asset middleware |
+| `internal/secrets` | per-plugin secrets store, DPAPI-encrypted on Windows |
+| `internal/paths` | canonical data layout; `HEARTH_DATA_DIR` for isolated instances |
 | `internal/appinfo` | name/version/license constants + About data |
-| `pkg/rpc`, `pkg/sdk` | JSON-RPC peer; Go plugin SDK (public, for plugin authors) |
-| `frontend/src/main.js` | chat + sessions UI, window controls |
+| `pkg/rpc`, `pkg/sdk` | JSON-RPC peer; Go plugin SDK |
+| `frontend/src/main.js` | chat/session rendering, streaming events, Copy action, window controls |
+| `frontend/src/markdown.js` | core Markdown renderer |
+| `frontend/src/toolcard.js` | core tool-call card renderer |
 | `frontend/src/plugins.js` | plugin UI loader + `api` object given to `activate(api)` |
-| `frontend/src/settings.js` | appearance, theme registry, declarative plugin settings, plugin list |
-| `frontend/src/menu.js` | top bar app menu + About |
-| `frontend/public/style.css` | all styling; theme = CSS variables, `[data-theme]` blocks |
-| `plugins/` | 4 sample plugins (themes, clock, message actions, Go slash commands) |
-| `build/` | generated Wails platform assets (android/ios/linux/darwin unused for now) |
+| `frontend/src/settings.js` | appearance, theme registry, declarative plugin settings/pages |
+| `frontend/src/hub.js` | plugin hub: browse, enable/disable, reload, configure |
+| `frontend/src/inspector.js` | right-side Inspector section registry |
+| `frontend/src/views.js`, `widgets.js`, `menu.js` | view switcher, DOM helpers, app menu/About |
+| `frontend/public/style.css` | all styling, built-in themes, core renderer styles |
+| `plugins/` | 8 bundled plugins (see `docs/ARCHITECTURE.md`) |
+| `cmd/a2a-mcp` | MCP→A2A bridge for external agents |
+| `build/windows` | Windows icon, manifest, NSIS/MSIX assets |
+| `docs/tasks/` | living cleanup/hardening task |
+| `scripts/build-plugins` | compile Go plugin backends |
+| `scripts/rename` | replace the placeholder name |
 
 ## Gotchas
-- PowerShell 5.1: `Set-Content -Encoding utf8` writes a BOM; use `-Encoding ascii`/`[IO.File]::WriteAllText`. The host tolerates a BOM in plugin.json, but keep files clean.
-- Script execution is disabled on the dev machine: write tooling in Go, not .ps1.
-- Wails services must be pointers (`application.NewService(&T{})`); exported *fields* are not bound, exported *methods* are (avoid exporting helper methods on bound services).
+
+- Windows-only. There are no non-Windows build dirs or `!windows` shims.
+- `wails3 update build-assets` regenerates all Wails platforms; prune non-Windows output if run.
+- PowerShell 5.1: `Set-Content -Encoding utf8` writes a BOM; use `-Encoding ascii`/`[IO.File]::WriteAllText`.
+  The host tolerates a BOM in `plugin.json`, but keep files clean.
+- Script execution is disabled on the dev machine: write tooling in Go, not `.ps1`.
+- Wails services must be pointers (`application.NewService(&T{})`); exported fields are not bound,
+  exported methods are.
 - `frontend/bindings` is generated and contains the module path; regenerate after renaming.
-- `wails3 build` sometimes reports exit code 1 when piped through PowerShell; check `bin/Hearth.exe` timestamp instead.
+- `wails3 build` sometimes reports exit code 1 when piped through PowerShell; check
+  `bin/Hearth.exe` timestamp instead.
 - Plugin dev: rebuilding a backend binary or editing `ui/**`/`plugin.json` reloads it live.
+- Host integration tests now use the test binary as their own plugin backend; other plugin tests
+  still need `go run ./scripts/build-plugins`.
 
-## Direction / next steps (priority order)
-Strategy: private-first, **derivative-driven core** (see `docs/VISION.md`). Build our daily-driver OpenRouter/DeepSeek agent as bundled core plugins, letting their real needs shape core's interfaces.
-1. **Visually verify** the last session's UI work (it was built but never opened by the agent): frameless title bar
-   (resize edges, maximize vs taskbar), app menu + About, Settings dialog, clock/Copy/themes/slash plugins.
-2. **Core primitives for the first derivative** (`docs/ROADMAP.md` Phase 2):
-   - `Project` (workspace folder) alongside `Session`, typed `Message.Parts` + `Meta`, async streaming `Run` lifecycle (`StartRun`/`CancelRun`).
-   - `pkg/rpc` cancellation + streaming notifications; core Event bus, ordered Hook pipeline (migrate `/commands` to `chat.beforeSend`), Service/Role registry.
-   - OS-backed per-plugin secrets store (for API keys); remove unrestricted `api.raw.get`.
-   - Incremental/part-based frontend rendering, part renderers, composer/sidebar/`settings.page` slots, approval dialogs.
-3. **First derivative — Minimum Viable Daily Driver** (`docs/ROADMAP.md` Phase 3):
-   - Bundled core plugins: `core.provider.openrouter`, `core.agent` (`agent.runner`), `core.tools.dev` (`read`/`write`/`edit`/`shell`), `core.session-info` (usage/context).
-4. **Later (Phase 4–5):** self-extension, extra providers/agent loops, deep reskinning; defer non-Go reference plugin (Rust), install UI, sandboxing, and splitting the derivative out of core until/unless released.
-5. **Housekeeping:** initial git commit (repo is `git init`ed and staged, nothing committed), fix mojibake ellipsis in `internal/chat/service.go`, remove unused android/ios/linux build scaffolding when sure.
+## Current focus
 
-## Open decisions
-See `docs/DECISIONS.md` (agent loop = bundled core plugin, Projects in core, 3-tier extension model are now decided; transport remains behind an interface).
+The cleanup task in `docs/tasks/2026-12-10-reduce-bloat.md` is complete (Phases 1–4).
+Next work is tracked in `docs/ROADMAP.md`.
+
+A2A and self-extension are active development areas. Their interfaces and docs should stay in
+`docs/ARCHITECTURE.md`, not in separate plugin docs.
+
+## Renaming
+
+Placeholder tokens (all case variants are handled):
+
+| Token | Meaning |
+|---|---|
+| `Hearth` / `hearth` / `HEARTH` | Product name (display / identifiers, binaries / constants) |
+| `hearth-project` | GitHub org (Go module: `github.com/hearth-project/hearth`) |
+| `com.hearthproject.hearth` | Bundle identifier (in `build/config.yml`) — set manually |
+| `Hearth Project` | Company name in build metadata — set manually |
+
+```sh
+go run ./scripts/rename -name Ember -org ember-ai -dry   # preview
+go run ./scripts/rename -name Ember -org ember-ai        # apply
+```
+
+Afterwards regenerate bindings with `wails3 generate bindings`. If build assets need refreshing,
+run `wails3 task common:update:build-assets` and prune non-Windows directories afterward.
+
+Rule for contributors: **never hardcode a different spelling of the name** (e.g. "Hearth-App",
+"hearthy") so the script stays reliable. Prefer `internal/appinfo` constants over repeating the name.

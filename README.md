@@ -1,37 +1,48 @@
 # Hearth
 
-> **Hearth is a placeholder name.** See [docs/RENAMING.md](docs/RENAMING.md) to replace it in one command.
+> Hearth is a placeholder name. Renaming steps live in [AGENTS.md](AGENTS.md#renaming).
 
-A minimal, hackable desktop AI agent app. Tiny core (window, projects & sessions, streaming chat, plugin host); everything else — agent loop, LLM providers (OpenRouter, etc.), dev tools, session stats, and UI tweaks — is a plugin.
+A minimal, hackable Windows desktop AI agent. Tiny Go + Wails v3 core (window, projects,
+sessions, streaming chat, plugin host); the agent loop, OpenRouter provider, dev tools, Git,
+memory, stats, A2A server, and self-extension are bundled plugins.
 
-- **Core:** Go + [Wails v3](https://v3alpha.wails.io/) microkernel desktop shell.
-- **Core Plugins (the derivative):** Bundled plugins built on the public APIs to form a clean daily-driver agent (like OhMyPi on top of pi, in a desktop UI reminiscent of Antigravity / Claude Code).
-- **Plugins:** Separate processes speaking JSON-RPC over stdio + ES module UI, hot-reloaded at runtime without restarting.
+- **Core:** Go + [Wails v3](https://v3alpha.wails.io/) microkernel desktop shell, Windows-only.
+- **Bundled plugins:** `core.agent`, `core.provider.openrouter`, `core.tools.dev`, `core.git`,
+  `core.memory`, `core.session-info`, `core.self-extend`, `core.a2a.server`.
+- **Plugins:** separate processes speaking JSON-RPC over stdio + ES module UI, hot-reloaded
+  without restarting the app.
 
 ## Status
 
-Prototype. Done: chat + sessions UI, theming/settings, custom title bar, working plugin host with hot reload and 4 sample plugins. Next: core primitives (projects, streaming/parts, bus/hooks/registry, secrets), then the first daily-driver plugins (OpenRouter, default agent loop, dev tools, session info). **New contributor or agent? Start with [AGENTS.md](AGENTS.md).**
+Working prototype daily driver. Chat, projects/sessions, streaming agent runs, OpenRouter,
+dev tools, Git, memory, session stats, A2A, and self-extension all work. The cleanup and
+hardening pass in [docs/tasks/2026-12-10-reduce-bloat.md](docs/tasks/2026-12-10-reduce-bloat.md)
+is complete; next work is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
+**New contributor or agent? Start with [AGENTS.md](AGENTS.md).**
+
+## Requirements
+
+Windows 10/11, Go 1.26+, Node, and the [wails3 CLI](https://v3alpha.wails.io/getting-started/installation/).
+
+## Commands
+
+```sh
+wails3 dev                          # hot-reloading dev mode
+wails3 build                        # production build into bin/Hearth.exe
+go run ./scripts/build-plugins      # compile Go plugin backends
+go test ./internal/... ./pkg/...    # focused tests
+```
+
+> `frontend/dist` is not committed. Running a bare `go build` gives a blank "no index.html"
+> error. Always use `wails3 build` / `wails3 dev` so the frontend is built first.
 
 ## Docs
 
 | Doc | Purpose |
 |---|---|
-| [AGENTS.md](AGENTS.md) | Handoff: map, commands, gotchas, next steps |
-| [docs/VISION.md](docs/VISION.md) | Use case, strategy, principles, non-goals |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Microkernel + core plugins design and 3-tier extension model |
-| [docs/CUSTOMIZATION.md](docs/CUSTOMIZATION.md) | Settings / theming / plugin customization design |
-| [docs/PLUGINS.md](docs/PLUGINS.md) | Current plugin manifest + protocol implementation |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Phased plan to the daily-driver derivative |
+| [AGENTS.md](AGENTS.md) | Handoff: commands, map, gotchas, renaming, current focus |
+| [docs/VISION.md](docs/VISION.md) | Why it exists, strategy, principles, non-goals |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Core, bundled plugins, plugin contract, customization, storage |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Done / next / later / not doing |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Decision log (ADR-lite) |
-| [docs/RENAMING.md](docs/RENAMING.md) | Replacing the placeholder name |
-
-## Develop
-
-Requires Go 1.26+, Node, and the [wails3 CLI](https://v3alpha.wails.io/getting-started/installation/).
-
-```sh
-wails3 dev      # hot-reloading dev mode
-wails3 build    # production build into bin/Hearth.exe
-```
-
-> `frontend/dist` is not committed. Running a bare `go build` gives a blank "no index.html" error. Always use `wails3 build` / `wails3 dev` (they build the frontend first).
+| [docs/tasks/](docs/tasks/) | Living cleanup and hardening task |

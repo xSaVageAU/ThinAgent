@@ -41,6 +41,14 @@ type Deps struct {
 	SetSessionMeta func(id, key string, val any) error
 	// Projects returns the list of projects.
 	Projects func() (any, error)
+	// CreateProject creates a new workspace project.
+	CreateProject func(name, rootPath string) (any, error)
+	// StartRun starts an async chat run (creating a session when sessionID is empty).
+	StartRun func(sessionID, projectID, text string) (any, error)
+	// CancelRun cancels an active run by ID.
+	CancelRun func(runID string) error
+	// ActiveRuns returns the list of currently streaming runs.
+	ActiveRuns func() any
 	// Settings returns all stored settings.
 	Settings func() map[string]any
 	// SetSetting persists a setting.
@@ -412,6 +420,47 @@ func (h *Host) handleHostCall(ctx context.Context, pluginID, method string, para
 			return nil, errors.New("unavailable")
 		}
 		return h.deps.Projects()
+	case "projects.create":
+		if h.deps.CreateProject == nil {
+			return nil, errors.New("unavailable")
+		}
+		var a struct {
+			Name     string `json:"name"`
+			RootPath string `json:"rootPath"`
+		}
+		if err := json.Unmarshal(params, &a); err != nil {
+			return nil, err
+		}
+		return h.deps.CreateProject(a.Name, a.RootPath)
+	case "chat.startRun":
+		if h.deps.StartRun == nil {
+			return nil, errors.New("unavailable")
+		}
+		var a struct {
+			SessionID string `json:"sessionId"`
+			ProjectID string `json:"projectId"`
+			Text      string `json:"text"`
+		}
+		if err := json.Unmarshal(params, &a); err != nil {
+			return nil, err
+		}
+		return h.deps.StartRun(a.SessionID, a.ProjectID, a.Text)
+	case "chat.cancelRun":
+		if h.deps.CancelRun == nil {
+			return nil, errors.New("unavailable")
+		}
+		var a struct {
+			RunID string `json:"runId"`
+		}
+		if err := json.Unmarshal(params, &a); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true}, h.deps.CancelRun(a.RunID)
+	case "chat.activeRuns":
+		if h.deps.ActiveRuns == nil {
+			return []any{}, nil
+		}
+		return h.deps.ActiveRuns(), nil
 	case "settings.get":
 		var a struct{ Key string }
 		_ = json.Unmarshal(params, &a)

@@ -1,8 +1,8 @@
 {
   "id": "core.session-info",
-  "name": "Session Info & Tool View",
+  "name": "Session Stats",
   "version": "0.1.0",
-  "description": "Renders collapsible tool-call cards inside messages and displays model/token/cost usage.",
+  "description": "Displays model/token/cost usage and Inspector sections for context, tools, and files.",
   "apiVersion": "0",
   "ui": { "entry": "ui/index.js" },
   "contributes": {

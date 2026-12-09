@@ -17,16 +17,16 @@
         PackageDisplayName="Hearth"
         PublisherName="CN=Hearth Project"
         PublisherDisplayName="Hearth Project"
-        Version="0.1.0.0"
-        PackageDescription="A Hearth application">
+        Version="0.0.1.0"
+        PackageDescription="Minimal, extensible, open-source AI agent chat app">
         <Capabilities>
             <Capability Name="runFullTrust" />
             
         </Capabilities>
         <Applications>
             <Application
-                Id="com.example.hearth"
-                Description="A Hearth application"
+                Id="com.hearthproject.hearth"
+                Description="Minimal, extensible, open-source AI agent chat app"
                 DisplayName="Hearth"
                 ExecutableName="Hearth.exe"
                 EntryPoint="Windows.FullTrustApplication">
@@ -43,7 +43,7 @@
             <Framework>false</Framework>
             <DisplayName>Hearth</DisplayName>
             <PublisherDisplayName>Hearth Project</PublisherDisplayName>
-            <Description>A Hearth application</Description>
+            <Description>Minimal, extensible, open-source AI agent chat app</Description>
             <Logo>Assets\AppIcon.png</Logo>
         </Properties>
     </PackageInformation>

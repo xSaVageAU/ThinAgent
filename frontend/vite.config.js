@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { defineConfig } from "vite";
 import wails from "@wailsio/runtime/plugins/vite";
 
@@ -8,5 +10,15 @@ export default defineConfig({
     port: Number(process.env.WAILS_VITE_PORT) || 9245,
     strictPort: true,
   },
-  plugins: [wails("./bindings")],
+  plugins: [
+    wails("./bindings"),
+    {
+      // Vite empties dist on build; keep the placeholder that lets a bare
+      // `go build` compile before the frontend has been built.
+      name: "keep-dist-gitkeep",
+      closeBundle() {
+        writeFileSync(resolve("dist", ".gitkeep"), "");
+      },
+    },
+  ],
 });

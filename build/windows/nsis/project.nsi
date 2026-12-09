@@ -22,7 +22,7 @@ Unicode true
 ## !define INFO_PROJECTNAME    "my-project" # Default "Hearth"
 ## !define INFO_COMPANYNAME    "Hearth Project" # Default "Hearth Project"
 ## !define INFO_PRODUCTNAME    "Hearth Name" # Default "Hearth"
-## !define INFO_PRODUCTVERSION "1.0.0"     # Default "0.1.0"
+## !define INFO_PRODUCTVERSION "1.0.0"     # Default "0.0.1"
 ## !define INFO_COPYRIGHT      "(c) Now, Hearth Project" # Default "© 2026, Hearth Project"
 ###
 ## !define PRODUCT_EXECUTABLE  "Application.exe"      # Default "${INFO_PROJECTNAME}.exe"
