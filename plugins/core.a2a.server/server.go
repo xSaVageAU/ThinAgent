@@ -183,10 +183,10 @@ type Server struct {
 	backend Backend
 	cfg     Config
 
-	mu      sync.Mutex
-	tasks   map[string]*taskRecord                 // taskId (runId) -> record
-	byCtx   map[string]string                      // contextId (sessionId) -> latest taskId
-	subs    map[string]map[chan thinagentRunEvent]struct{} // runId -> event subscribers
+	mu    sync.Mutex
+	tasks map[string]*taskRecord                         // taskId (runId) -> record
+	byCtx map[string]string                              // contextId (sessionId) -> latest taskId
+	subs  map[string]map[chan thinagentRunEvent]struct{} // runId -> event subscribers
 }
 
 func NewServer(backend Backend, cfg Config) *Server {

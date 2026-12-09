@@ -44,12 +44,12 @@ type Part struct {
 }
 
 type Message struct {
-	ID     string         `json:"id"`
-	Role   Role           `json:"role"`
-	Parts  []Part         `json:"parts"`
+	ID    string `json:"id"`
+	Role  Role   `json:"role"`
+	Parts []Part `json:"parts"`
 	// Text mirrors concatenated text parts for convenience and legacy compatibility.
-	Text   string         `json:"text,omitempty"`
-	At     int64          `json:"at"` // unix milliseconds
+	Text string `json:"text,omitempty"`
+	At   int64  `json:"at"` // unix milliseconds
 	// Source is the plugin id that produced this message (e.g. a slash command), if any.
 	Source string         `json:"source,omitempty"`
 	Status MessageStatus  `json:"status,omitempty"`
@@ -127,13 +127,13 @@ type ActiveRun struct {
 
 // RunEvent is emitted over the event bus as a run streams parts and completes.
 type RunEvent struct {
-	Type      string        `json:"type"` // run.started | part.added | part.delta | part.updated | run.finished
-	RunID     string        `json:"runId"`
-	SessionID string        `json:"sessionId"`
-	MessageID string        `json:"messageId"`
-	PartID    string        `json:"partId,omitempty"`
-	Part      *Part         `json:"part,omitempty"`
-	Delta     string        `json:"delta,omitempty"`
+	Type      string         `json:"type"` // run.started | part.added | part.delta | part.updated | run.finished
+	RunID     string         `json:"runId"`
+	SessionID string         `json:"sessionId"`
+	MessageID string         `json:"messageId"`
+	PartID    string         `json:"partId,omitempty"`
+	Part      *Part          `json:"part,omitempty"`
+	Delta     string         `json:"delta,omitempty"`
 	Status    MessageStatus  `json:"status,omitempty"`
 	Error     string         `json:"error,omitempty"`
 	Source    string         `json:"source,omitempty"`

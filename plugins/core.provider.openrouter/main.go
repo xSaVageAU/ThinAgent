@@ -197,11 +197,11 @@ func complete(ctx context.Context, host *sdk.Host, req completeReq) (completeRes
 	}
 
 	var (
-		out         completeResp
-		contentBuf  strings.Builder
-		reasonBuf   strings.Builder
-		toolMap     = map[int]*toolCallAccum{}
-		maxToolIdx  = -1
+		out        completeResp
+		contentBuf strings.Builder
+		reasonBuf  strings.Builder
+		toolMap    = map[int]*toolCallAccum{}
+		maxToolIdx = -1
 	)
 	out.Model = model
 
@@ -223,9 +223,9 @@ func complete(ctx context.Context, host *sdk.Host, req completeReq) (completeRes
 		}
 
 		var chunk struct {
-			Model   string         `json:"model"`
-			Usage   map[string]any `json:"usage"`
-			Error   *struct {
+			Model string         `json:"model"`
+			Usage map[string]any `json:"usage"`
+			Error *struct {
 				Message string `json:"message"`
 			} `json:"error"`
 			Choices []struct {
