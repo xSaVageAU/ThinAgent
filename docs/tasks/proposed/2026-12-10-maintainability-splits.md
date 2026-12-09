@@ -1,6 +1,6 @@
 # Split the two largest core files
 
-**Status:** Proposed, refactor
+**Status:** Proposed
 **Created:** 2026-12-10
 **Area:** Frontend / plugin host
 **Origin:** `docs/archive/tasks/2026-12-10-reduce-bloat.md` Phase 4 (deferred)

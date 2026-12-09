@@ -1,6 +1,6 @@
 # Session info: decide what stays in core vs plugin
 
-**Status:** Needs thinking
+**Status:** Proposed
 **Created:** 2026-12-10
 **Area:** Frontend / plugin boundary
 **Origin:** `docs/archive/tasks/2026-12-10-reduce-bloat.md` decision #17

@@ -1,6 +1,6 @@
 # Decision models (`decision.provider`)
 
-**Status:** Needs thinking
+**Status:** Proposed
 **Created:** 2026-12-10
 **Area:** Agent policy / roles
 **Origin:** `docs/ROADMAP.md` Later

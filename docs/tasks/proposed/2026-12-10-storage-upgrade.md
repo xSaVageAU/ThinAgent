@@ -1,6 +1,6 @@
 # Storage upgrade: index or SQLite
 
-**Status:** Proposed, conditional
+**Status:** Proposed
 **Created:** 2026-12-10
 **Area:** Session persistence
 **Origin:** `docs/ROADMAP.md` Later

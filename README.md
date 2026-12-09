@@ -46,5 +46,5 @@ go test ./internal/... ./pkg/...    # focused tests
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Core, bundled plugins, plugin contract, customization, storage |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Done / next / later / not doing |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Decision log (ADR-lite) |
-| [docs/tasks/](docs/tasks/) | Proposed follow-up tasks |
+| [docs/tasks/](docs/tasks/) | Proposed and active tasks |
 | [docs/archive/](docs/archive/) | Archive of completed tasks |

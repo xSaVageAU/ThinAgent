@@ -1,7 +1,7 @@
 # Archive
 
 Completed task documents live under `tasks/`. These are historical records: do not rewrite them to
-match new work; create a new task in `docs/tasks/` instead.
+match new work; create a new task in `docs/tasks/proposed/` instead.
 
 ## Tasks
 

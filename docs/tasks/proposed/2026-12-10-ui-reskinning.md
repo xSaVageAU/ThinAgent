@@ -1,6 +1,6 @@
 # Deeper UI reskinning and layouts
 
-**Status:** Needs thinking
+**Status:** Proposed
 **Created:** 2026-12-10
 **Area:** Frontend / themes / slots
 **Origin:** `docs/ROADMAP.md` Later
