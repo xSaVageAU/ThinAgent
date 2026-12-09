@@ -87,12 +87,14 @@ const (
 
 type cachedModels struct {
 	at    time.Time
+	hash  string
 	items []modelInfo
 }
 
 // diskModels is the on-disk shape of one sorted catalogue.
 type diskModels struct {
 	FetchedAt time.Time   `json:"fetchedAt"`
+	Hash      string      `json:"hash,omitempty"`
 	Models    []modelInfo `json:"models"`
 }
 
@@ -191,7 +193,7 @@ func listModels(ctx context.Context, host *sdk.Host, params json.RawMessage) ([]
 			stale := time.Since(entry.at) > modelsDiskTTL
 			modelsCache.Lock()
 			// Mark the memory copy fresh so concurrent opens don't each launch a refresh.
-			modelsCache.bySort[cacheKey] = cachedModels{at: time.Now(), items: entry.items}
+			modelsCache.bySort[cacheKey] = cachedModels{at: time.Now(), hash: entry.hash, items: entry.items}
 			modelsCache.Unlock()
 			if stale {
 				go refreshModels(host, baseURL, sortKey, path)
@@ -200,14 +202,18 @@ func listModels(ctx context.Context, host *sdk.Host, params json.RawMessage) ([]
 		}
 	}
 
+	prior, hadPrior := cachedModelsBefore(host, baseURL, sortKey, path)
 	items, err := loadModelsFromAPI(ctx, host, baseURL, sortKey)
 	if err != nil {
 		return nil, err
 	}
+	hash := modelsHash(items)
 	modelsCache.Lock()
-	modelsCache.bySort[cacheKey] = cachedModels{at: time.Now(), items: items}
+	modelsCache.bySort[cacheKey] = cachedModels{at: time.Now(), hash: hash, items: items}
 	modelsCache.Unlock()
-	writeDiskModels(path, items)
+	if !hadPrior || prior.hash != hash {
+		writeDiskModels(path, items, hash)
+	}
 	return items, nil
 }
 
@@ -260,23 +266,53 @@ func onInit(host *sdk.Host) {
 	wg.Wait()
 }
 
-// refreshModels fetches one ordering in the background and rewrites its cache.
+// refreshModels fetches one ordering in the background. Identical payloads only
+// refresh the memory timestamp; the disk file and UI are left untouched.
 func refreshModels(host *sdk.Host, baseURL, sortKey, path string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	prior, hadPrior := cachedModelsBefore(host, baseURL, sortKey, path)
 	items, err := loadModelsFromAPI(ctx, host, baseURL, sortKey)
 	if err != nil {
 		return // keep serving the previous cache; the next call retries
 	}
+	hash := modelsHash(items)
 	modelsCache.Lock()
-	modelsCache.bySort[baseURL+"|"+sortKey] = cachedModels{at: time.Now(), items: items}
+	modelsCache.bySort[baseURL+"|"+sortKey] = cachedModels{at: time.Now(), hash: hash, items: items}
 	modelsCache.Unlock()
-	writeDiskModels(path, items)
+	if hadPrior && prior.hash == hash {
+		return
+	}
+	writeDiskModels(path, items, hash)
 	// Tell any open picker that the catalogue changed; it re-reads the cache.
 	_ = host.Notify("ui.emit", map[string]any{
 		"name": "models.updated",
 		"data": map[string]any{"sort": sortKey, "count": len(items)},
 	})
+}
+
+// cachedModelsBefore returns the newest copy we can compare a fresh pull against.
+func cachedModelsBefore(host *sdk.Host, baseURL, sortKey, path string) (cachedModels, bool) {
+	modelsCache.Lock()
+	entry, ok := modelsCache.bySort[baseURL+"|"+sortKey]
+	modelsCache.Unlock()
+	if ok && len(entry.items) > 0 {
+		if entry.hash == "" {
+			entry.hash = modelsHash(entry.items)
+		}
+		return entry, true
+	}
+	return readDiskModels(path)
+}
+
+// modelsHash identifies a catalogue payload so identical refreshes are no-ops.
+func modelsHash(items []modelInfo) string {
+	raw, err := json.Marshal(items)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return fmt.Sprintf("%x", sum)
 }
 
 // modelsCachePath keeps one file per endpoint and ordering under the plugin's
@@ -299,15 +335,18 @@ func readDiskModels(path string) (cachedModels, bool) {
 	if err := json.Unmarshal(raw, &d); err != nil || len(d.Models) == 0 {
 		return cachedModels{}, false
 	}
-	return cachedModels{at: d.FetchedAt, items: d.Models}, true
+	if d.Hash == "" {
+		d.Hash = modelsHash(d.Models)
+	}
+	return cachedModels{at: d.FetchedAt, hash: d.Hash, items: d.Models}, true
 }
 
-func writeDiskModels(path string, items []modelInfo) {
+func writeDiskModels(path string, items []modelInfo, hash string) {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return
 	}
-	raw, err := json.Marshal(diskModels{FetchedAt: time.Now(), Models: items})
+	raw, err := json.Marshal(diskModels{FetchedAt: time.Now(), Hash: hash, Models: items})
 	if err != nil {
 		return
 	}
