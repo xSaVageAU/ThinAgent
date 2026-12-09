@@ -20,6 +20,10 @@ let ui = null; // {filters, list, detail, count} - built once per open so the se
 
 const stamp = (i) => (i ? `${i.rev}|${i.state}|${i.enabled}|${i.error}` : "");
 
+const GROUPS = ["running", "failed", "disabled"];
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const monogram = (name) => ((name ?? "").trim()[0] ?? "?").toUpperCase();
+
 function matches(info, q) {
     if (filter !== "all" && info.state !== filter) return false;
     if (!q) return true;
@@ -28,7 +32,22 @@ function matches(info, q) {
     return hay.includes(q);
 }
 
-const visible = () => infos.filter((i) => matches(i, query.trim().toLowerCase()));
+// Running plugins first, then failures, then disabled ones.
+function visible() {
+    const items = infos.filter((i) => matches(i, query.trim().toLowerCase()));
+    if (filter !== "all") return items;
+    return [...GROUPS.flatMap((st) => items.filter((i) => i.state === st)), ...items.filter((i) => !GROUPS.includes(i.state))];
+}
+
+function keepSelectionVisible() {
+    if (!visible().some((i) => i.manifest.id === selected)) selected = visible()[0]?.manifest.id ?? null;
+}
+
+function chip(text, title) {
+    const c = el("span", {className: "hub-chip", textContent: text});
+    if (title) c.title = title;
+    return c;
+}
 
 // ----- Detail pane -----------------------------------------------------------
 
@@ -101,22 +120,46 @@ function section(title, ...children) {
     );
 }
 
+function capabilityChips(m) {
+    const c = m.contributes ?? {};
+    const chips = [];
+    const add = (text, title) => chips.push(chip(text, title));
+    if (m.backend) add("Backend", "Runs a background process");
+    if (m.ui) add("Interface", "Adds UI to the app");
+    if (c.roles?.length) add(plural(c.roles.length, "role"), c.roles.map((r) => r.role).join(", "));
+    if (c.hooks?.length) add(plural(c.hooks.length, "hook"), c.hooks.map((h) => h.hook).join(", "));
+    if (c.commands?.length) add(plural(c.commands.length, "command"), c.commands.map((x) => `/${x.name}`).join(", "));
+    if (c.events?.length) add(plural(c.events.length, "event"), c.events.join(", "));
+    if (c.themes?.length) add(plural(c.themes.length, "theme"), c.themes.map((t) => t.label).join(", "));
+    return chips;
+}
+
 function provides(m) {
     const c = m.contributes ?? {};
     const rows = [];
-    const line = (k, v) => rows.push(el("div", {className: "hub-kv"}, el("span", {className: "k", textContent: k}), v));
+    const line = (k, ...nodes) => rows.push(el("div", {className: "hub-kv"},
+        el("span", {className: "k", textContent: k}), el("div", {className: "v"}, ...nodes)));
+    const tags = (...nodes) => el("div", {className: "hub-tags"}, ...nodes);
 
+    if (c.roles?.length) {
+        const list = el("div", {className: "hub-cmds"});
+        for (const r of c.roles) {
+            const item = el("div", {}, el("code", {textContent: r.role}), r.description ? ` ${r.description}` : "");
+            if (r.default) item.append(el("span", {className: "hub-default", textContent: "default"}));
+            list.append(item);
+        }
+        line("Roles", list);
+    }
+    if (c.hooks?.length) line("Hooks", tags(...c.hooks.map((h) => chip(h.hook, `Priority ${h.priority ?? 0}`))));
     if (c.commands?.length) {
-        const list = el("div", {className: "v hub-cmds"});
+        const list = el("div", {className: "hub-cmds"});
         for (const cmd of c.commands) {
             list.append(el("div", {}, el("code", {textContent: `/${cmd.name}`}), cmd.description ? ` ${cmd.description}` : ""));
         }
         line("Commands", list);
     }
-    if (c.themes?.length) line("Themes", el("span", {className: "v", textContent: c.themes.map((t) => t.label).join(", ")}));
-    if (c.settings?.length) line("Settings", el("span", {className: "v", textContent: `${c.settings.length} option${c.settings.length === 1 ? "" : "s"}`}));
-    if (m.ui) line("Interface", el("span", {className: "v", textContent: "Adds UI to the app"}));
-    if (m.backend) line("Backend", el("span", {className: "v", textContent: "Runs a background process"}));
+    if (c.events?.length) line("Events", tags(...c.events.map((e) => chip(e))));
+    if (c.themes?.length) line("Themes", tags(...c.themes.map((t) => chip(t.label))));
     return rows;
 }
 
@@ -125,26 +168,36 @@ function renderDetail() {
     d.replaceChildren();
     const info = infos.find((i) => i.manifest.id === selected);
     if (!info) {
-        d.append(el("div", {className: "hub-empty", textContent: infos.length ? "Select a plugin" : "No plugins installed."}));
+        d.append(el("div", {className: "hub-empty"},
+            el("div", {className: "hub-empty-title", textContent: infos.length ? "Select a plugin" : "No plugins installed"}),
+            el("div", {className: "hub-empty-sub", textContent: infos.length ? "Pick one from the list to see what it provides and configure it." : "Plugin folders in the plugins directory appear here."})));
         return;
     }
     const m = info.manifest;
 
     const title = el("div", {className: "hub-title"},
-        el("div", {className: "hub-name"}, m.name, el("span", {className: "plugin-ver", textContent: m.version ?? ""})),
+        el("div", {className: "hub-name"},
+            m.name,
+            el("span", {className: "plugin-ver", textContent: m.version ?? ""}),
+            el("span", {className: `pill ${info.state}`, textContent: STATUS[info.state] ?? info.state})),
         el("div", {className: "hub-id", textContent: m.id}));
     const actions = el("div", {className: "plugin-actions"},
-        el("span", {className: `pill ${info.state}`, textContent: STATUS[info.state] ?? info.state}),
         el("button", {
             type: "button", className: "icon-btn", title: "Reload plugin", ariaLabel: "Reload plugin",
             innerHTML: RELOAD_ICON, disabled: !info.enabled,
             onclick: () => PluginSvc.Reload(m.id),
         }),
         toggle(info.enabled, (v) => PluginSvc.SetEnabled(m.id, v).catch(console.error), `Enable ${m.name}`));
-    d.append(el("div", {className: "hub-head"}, title, actions));
+    d.append(el("div", {className: "hub-head"},
+        el("div", {className: "hub-badge", textContent: monogram(m.name)}),
+        title,
+        actions));
 
     if (m.description) d.append(el("div", {className: "hub-desc", textContent: m.description}));
     if (info.error) d.append(el("div", {className: "hub-error", textContent: info.error}));
+
+    const chips = capabilityChips(m);
+    if (chips.length) d.append(el("div", {className: "hub-chips"}, ...chips));
 
     const rows = provides(m);
     if (rows.length) d.append(section("Provides", ...rows));
@@ -181,8 +234,7 @@ function renderFilters() {
             textContent: o.label,
             onclick: () => {
                 filter = o.id;
-                const first = visible()[0];
-                if (first && !visible().some((i) => i.manifest.id === selected)) selected = first.manifest.id;
+                keepSelectionVisible();
                 renderFilters();
                 renderList();
                 renderDetail();
@@ -191,23 +243,44 @@ function renderFilters() {
     }
 }
 
+function itemRow(info) {
+    const m = info.manifest;
+    return el("button", {
+        type: "button",
+        className: `hub-item${m.id === selected ? " on" : ""}${info.enabled ? "" : " off"}`,
+        onclick: () => select(m.id),
+    },
+        el("span", {className: "hub-tile", textContent: monogram(m.name)}),
+        el("span", {className: "hub-item-text"},
+            el("span", {className: "hub-item-name"},
+                el("span", {className: "name", textContent: m.name}),
+                el("span", {className: "plugin-ver", textContent: m.version ?? ""})),
+            el("span", {className: "hub-item-desc", textContent: m.description ?? ""})),
+        el("span", {className: `dot ${info.state}`, title: STATUS[info.state] ?? info.state}));
+}
+
 function renderList() {
     const items = visible();
     ui.list.replaceChildren();
-    for (const info of items) {
-        const m = info.manifest;
-        ui.list.append(el("button", {
-            type: "button",
-            className: `hub-item${m.id === selected ? " on" : ""}${info.enabled ? "" : " off"}`,
-            onclick: () => select(m.id),
-        }, el("span", {className: `dot ${info.state}`, title: STATUS[info.state] ?? info.state}), el("span", {className: "name", textContent: m.name})));
+    if (filter === "all") {
+        for (const st of GROUPS) {
+            const group = items.filter((i) => i.state === st);
+            if (!group.length) continue;
+            ui.list.append(el("div", {className: "hub-group-title"},
+                el("span", {textContent: STATUS[st]}),
+                el("span", {className: "hub-group-count", textContent: String(group.length)})));
+            for (const info of group) ui.list.append(itemRow(info));
+        }
+        for (const info of items.filter((i) => !GROUPS.includes(i.state))) ui.list.append(itemRow(info));
+    } else {
+        for (const info of items) ui.list.append(itemRow(info));
     }
     if (items.length === 0) {
         ui.list.append(el("div", {className: "hint hub-none", textContent: infos.length ? "No plugins match." : "No plugins found."}));
     }
     const on = infos.filter((i) => i.state === "running").length;
     const failed = infos.filter((i) => i.state === "failed").length;
-    ui.count.textContent = `${infos.length} installed · ${on} running` + (failed ? ` · ${failed} failed` : "");
+    ui.stats.textContent = `${infos.length} installed · ${on} running` + (failed ? ` · ${failed} failed` : "");
 }
 
 // ----- Page ------------------------------------------------------------------
@@ -220,25 +293,25 @@ function build() {
     const search = el("input", {type: "search", className: "text", placeholder: "Search plugins", ariaLabel: "Search plugins", value: query});
     search.addEventListener("input", () => {
         query = search.value;
-        const first = visible()[0];
-        if (first && !visible().some((i) => i.manifest.id === selected)) selected = first.manifest.id;
+        keepSelectionVisible();
         renderList();
         renderDetail();
     });
     const filters = el("div", {className: "hub-filters", role: "group", ariaLabel: "Filter plugins"});
     const list = el("div", {className: "hub-list"});
-    const count = el("div", {className: "hint hub-count"});
+    const stats = el("div", {className: "hint hub-rail-sub"});
     const detail = el("div", {className: "page-inner"});
 
     const rail = el("aside", {className: "page-rail hub-rail"},
         el("div", {className: "page-rail-head"}, backButton(backToChat)),
-        el("div", {className: "page-rail-title", textContent: "Plugins"}),
+        el("div", {className: "hub-rail-head"},
+            el("div", {className: "page-rail-title", textContent: "Plugins"}),
+            stats),
         el("div", {className: "hub-controls"}, search, filters),
         el("div", {className: "page-rail-body"}, list),
-        el("div", {className: "page-rail-foot"}, count),
     );
 
-    ui = {filters, list, detail, count};
+    ui = {filters, list, detail, stats};
     root.append(rail, el("div", {className: "page-main"}, detail));
 }
 
@@ -249,7 +322,7 @@ export function initHub() {
             infos = (await PluginSvc.List().catch(() => [])) ?? [];
             query = "";
             filter = "all";
-            selected = infos.some((i) => i.manifest.id === id) ? id : (infos[0]?.manifest.id ?? null);
+            selected = infos.some((i) => i.manifest.id === id) ? id : (visible()[0]?.manifest.id ?? null);
             build();
             renderFilters();
             renderList();
@@ -275,7 +348,7 @@ export function refreshHub(next) {
     const before = stamp(infos.find((i) => i.manifest.id === selected));
     infos = next;
     if (currentView() !== "plugins" || !ui) return;
-    if (!infos.some((i) => i.manifest.id === selected)) selected = visible()[0]?.manifest.id ?? infos[0]?.manifest.id ?? null;
+    if (!infos.some((i) => i.manifest.id === selected)) selected = visible()[0]?.manifest.id ?? null;
     renderFilters();
     renderList();
     // Re-render the detail only when the selected plugin actually changed, so edits in progress survive.
