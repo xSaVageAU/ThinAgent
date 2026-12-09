@@ -8,6 +8,7 @@ import {createMarkdownPart} from "./markdown.js";
 import {createToolCardPart} from "./toolcard.js";
 import {initInspector, renderInspector, toggleInspector} from "./inspector.js";
 import {getSetting, init as initSettings, onSettingChange, openSettings, setSetting, toggleSettings} from "./settings.js";
+import {initModes, isPluginMode} from "./modes.js";
 import {backToChat, currentView, onViewChange, registerView, showView} from "./views.js";
 
 // Enables data-wml-openURL links so they open in the system browser.
@@ -1126,6 +1127,8 @@ sessionList.addEventListener("click", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
+    // A plugin mode owns its own interface and keyboard handling.
+    if (isPluginMode()) return;
     if (e.key === "Escape") {
         if (document.querySelector("dialog[open]") || !appMenu.hidden) return;
         if (e.target instanceof HTMLInputElement && e.target.type === "search" && e.target.value) return;
@@ -1178,6 +1181,7 @@ onSettingChange((k) => {
 });
 initSettings().then(() => {
     initMode();
+    initModes();
     syncTopbarButtons();
     initInspector({
         contextProvider: () => {

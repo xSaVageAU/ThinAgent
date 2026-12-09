@@ -512,7 +512,16 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .topbar .icon { width: 15px; height: 15px; }
 
 .topbar-group { display: flex; align-items: center; gap: 2px; }
-.topbar-right { margin-left: auto; }
+
+/* Plugin buttons, inspector toggle, and window controls share one right-anchored
+   group, so hiding any of them (e.g. in a mode) never moves the window controls. */
+.topbar-end {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: auto;
+    align-self: stretch;
+}
 
 .topbar-label {
     --wails-draggable: no-drag;
@@ -534,6 +543,28 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
     min-height: 0;
     display: flex;
 }
+
+/* A plugin mode replaces the default workspace; only its own root is shown. */
+.mode-root {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    background: var(--bg);
+}
+
+.mode-root[hidden] { display: none; }
+
+.app[data-ui-mode="plugin"] .workspace { display: none; }
+.app[data-ui-mode="plugin"] #toggle-sidebar,
+.app[data-ui-mode="plugin"] #open-hub,
+.app[data-ui-mode="plugin"] #open-settings,
+.app[data-ui-mode="plugin"] #topbar-right,
+.app[data-ui-mode="plugin"] #toggle-inspector { display: none; }
+
+/* The app menu stays reachable in a mode so Modes (and About) remain available. */
+.app[data-ui-mode="plugin"] #app-menu > [data-action]:not([data-action="about"]),
+.app[data-ui-mode="plugin"] #app-menu > hr,
+.app[data-ui-mode="plugin"] #topbar-submenu-wrap { display: none; }
 
 /* Custom window controls. */
 .winctl { display: flex; align-self: stretch; margin-left: 4px; }
@@ -610,15 +641,18 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
     width: 8px;
     height: 100%;
 }
-.menu [role="menuitemcheckbox"] { justify-content: flex-start; gap: 8px; }
-.menu [role="menuitemcheckbox"] .check {
+.menu [role="menuitemcheckbox"],
+.menu [role="menuitemradio"] { justify-content: flex-start; gap: 8px; }
+.menu [role="menuitemcheckbox"] .check,
+.menu [role="menuitemradio"] .check {
     width: 14px;
     text-align: center;
     font-size: 12px;
     color: var(--accent);
     opacity: 0;
 }
-.menu [role="menuitemcheckbox"][aria-checked="true"] .check { opacity: 1; }
+.menu [role="menuitemcheckbox"][aria-checked="true"] .check,
+.menu [role="menuitemradio"][aria-checked="true"] .check { opacity: 1; }
 
 dialog.about { width: min(340px, calc(100vw - 32px)); }
 .about-body { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 24px 24px; text-align: center; }

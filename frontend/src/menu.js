@@ -5,27 +5,36 @@ import * as Info from "../bindings/github.com/thinagent-project/thinagent/intern
 
 const btn = document.getElementById("app-menu-btn");
 const menu = document.getElementById("app-menu");
-const subWrap = document.getElementById("topbar-submenu-wrap");
-const subBtn = document.getElementById("topbar-submenu-btn");
-const subMenu = document.getElementById("topbar-submenu");
 const about = document.getElementById("about");
 
-function setSubmenu(open) {
-    if (!subMenu || !subBtn) return;
-    subMenu.hidden = !open;
-    subBtn.setAttribute("aria-expanded", String(open));
+/** Submenus inside the app menu ("Modes", "Top bar buttons"). */
+const SUBMENUS = [
+    {wrap: document.getElementById("topbar-submenu-wrap"), btn: document.getElementById("topbar-submenu-btn"), menu: document.getElementById("topbar-submenu")},
+    {wrap: document.getElementById("mode-submenu-wrap"), btn: document.getElementById("mode-submenu-btn"), menu: document.getElementById("mode-submenu")},
+].filter((s) => s.wrap && s.btn && s.menu);
+const topbarSubmenu = SUBMENUS.find((s) => s.menu.id === "topbar-submenu");
+
+function setSubmenu(entry, open) {
+    entry.menu.hidden = !open;
+    entry.btn.setAttribute("aria-expanded", String(open));
+}
+
+function closeSubmenus(except) {
+    for (const entry of SUBMENUS) {
+        if (entry !== except) setSubmenu(entry, false);
+    }
 }
 
 function setMenu(open) {
     menu.hidden = !open;
     btn.setAttribute("aria-expanded", String(open));
-    if (!open) setSubmenu(false);
+    if (!open) closeSubmenus();
 }
 
 /** Update checkbox states in the "Top bar buttons" submenu. */
 export function syncTopbarMenu(visibility) {
-    if (!subMenu) return;
-    for (const item of subMenu.querySelectorAll("[data-topbar-toggle]")) {
+    if (!topbarSubmenu) return;
+    for (const item of topbarSubmenu.menu.querySelectorAll("[data-topbar-toggle]")) {
         const key = item.dataset.topbarToggle;
         item.setAttribute("aria-checked", String(visibility[key] !== false));
     }
@@ -47,9 +56,15 @@ export function initMenu(actions, opts = {}) {
             opts.onToggleTopbar?.(toggle.dataset.topbarToggle);
             return;
         }
-        if (e.target.closest("#topbar-submenu-btn")) {
+        const trigger = e.target.closest(".submenu-trigger");
+        if (trigger) {
             e.stopPropagation();
-            setSubmenu(subMenu.hidden);
+            const entry = SUBMENUS.find((s) => s.btn === trigger);
+            if (entry) {
+                const open = entry.menu.hidden;
+                closeSubmenus(entry);
+                setSubmenu(entry, open);
+            }
             return;
         }
         const act = e.target.closest("[data-action]")?.dataset.action;
@@ -57,8 +72,13 @@ export function initMenu(actions, opts = {}) {
         setMenu(false);
         actions[act]?.();
     });
-    subWrap?.addEventListener("mouseenter", () => setSubmenu(true));
-    subWrap?.addEventListener("mouseleave", () => setSubmenu(false));
+    for (const entry of SUBMENUS) {
+        entry.wrap.addEventListener("mouseenter", () => {
+            closeSubmenus(entry);
+            setSubmenu(entry, true);
+        });
+        entry.wrap.addEventListener("mouseleave", () => setSubmenu(entry, false));
+    }
     document.addEventListener("click", () => setMenu(false));
     document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") setMenu(false);

@@ -3,6 +3,7 @@ import * as PluginSvc from "../bindings/github.com/thinagent-project/thinagent/i
 import {onSettingChange, pluginSettings, registerSettingsSection, setPluginInfos, setSetting} from "./settings.js";
 import {refreshHub} from "./hub.js";
 import {registerInspectorSection, renderInspector} from "./inspector.js";
+import {MODE_UI, registerMode} from "./modes.js";
 
 // Plugin loader. Runs each plugin's UI module (ES module exporting activate(api)),
 // and reloads it whenever the host reports a new revision, with no app restart.
@@ -211,6 +212,19 @@ function makeApi(info, entry) {
                 return off;
             },
         },
+        /**
+         * Register a full-window mode: {id, label, description?, order?, activate(root, ctx)}.
+         * `activate` owns the whole workspace root and returns a cleanup function.
+         */
+        modes: {
+            register(def) {
+                const off = registerMode({...def, pluginId: id});
+                entry.disposers.push(off);
+                return off;
+            },
+        },
+        /** Core DOM builders and renderers a plugin UI (or a mode) may reuse. */
+        ui: MODE_UI,
         /** Ask the chat view to re-render (e.g. after a setting changed). */
         requestRender: () => rerender(),
         /** Lightweight per-plugin persistent JSON store (backed by plugin-data/<id>/state.json). */

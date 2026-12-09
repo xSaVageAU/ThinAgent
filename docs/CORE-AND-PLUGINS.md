@@ -71,6 +71,7 @@ Frontend (`frontend/src`):
 | `settings.js` | Appearance settings, built-in themes, accent/density, settings section registry, plugin theme merge |
 | `hub.js` | Plugin Hub: list, enable/disable, stored settings, secrets entry |
 | `plugins.js` | ES-module loader, `activate(api)` slots, renderer/decorator registries, revision-based reload |
+| `modes.js` | Full-window mode registry, `#mode-root` lifecycle, app-menu Modes submenu, persisted `modes.active` |
 | `views.js`, `widgets.js`, `menu.js` | View switching, DOM helpers, app menu/About |
 
 Not in core: any provider, agent loop, tool implementation, Git, memory, token/cost stats UI, A2A
@@ -144,10 +145,14 @@ disable. Core owns the shell; plugins fill these holes only:
 | Inspector sections | `api.inspector.addSection(def)` | yes |
 | Settings pages | `api.settings.addPage(section)` | yes |
 | Themes | `contributes.themes` (CSS variables) | yes |
+| Full-window mode | `api.modes.register({id, label, activate(root, ctx)})` | yes — hides `#mode-root` and falls back to the default shell |
 
-There is no slot for: the sidebar/session list, chat header, message action row (Copy is hardcoded),
-composer input itself, layout/panes, or additional views. Part renderers are matched newest-first, so
-load order (not a priority field) decides who wins a type.
+The default mode is the chat shell plus all slots above. A registered mode takes over `#mode-root`
+with its own interface; the top bar, window controls, and theme variables remain core. There is still
+no slot for: the sidebar/session list, chat header, message action row (Copy is hardcoded), composer
+input itself, or layout/panes inside the default shell — a mode is the escape hatch and owns its whole
+workspace instead of patching the shell. Part renderers are matched newest-first, so load order (not a
+priority field) decides who wins a type.
 
 ### 4.7 Message parts
 

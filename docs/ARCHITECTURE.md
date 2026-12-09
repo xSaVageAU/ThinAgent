@@ -40,6 +40,7 @@ flowchart LR
 | `core.memory` | `tools.provider` + `agent.beforeTurn`; global/project Markdown memories and instructions |
 | `core.self-extend` | `tools.provider` + `agent.beforeTurn`; plugin guide, status, user-plugin files |
 | `core.session-info` | UI-only usage/context pill and Inspector sections (display name "Session Stats") |
+| `core.test-mode` | UI-only reference mode: its own full-window interface built from core renderers, theme tokens, storage, and settings |
 | `core.a2a.server` | local A2A HTTP/JSON-RPC/SSE server so external agents can delegate tasks |
 
 `cmd/a2a-mcp` is a companion stdio MCP server that bridges MCP clients to the A2A plugin. It is not
@@ -55,8 +56,8 @@ a plugin and is not part of the app binary.
   plugins fresh; on shutdown it stops tracked processes and clears its entries. Another live
   instance's entries are left alone.
 - **Plugin UI** is web code (ES modules) served under `/plugins/<id>/...` and dynamically imported
-  into slots: top bar, composer bar, message decoration, part renderers, Inspector sections, and
-  custom Settings pages.
+  into slots: top bar, composer bar, message decoration, part renderers, Inspector sections, custom
+  Settings pages, and full-window modes.
 
 ## Extension model (3 tiers)
 
@@ -135,9 +136,27 @@ same protocol.
 - `api.settings.all()`, `get(key)`, `set(key, value)`, `onChange(cb)`, `addPage(section)`
 - `api.messages.decorate(fn)` and `api.messages.registerRenderer(partType, fn)`
 - `api.inspector.addSection(def)`
+- `api.modes.register({id, label, description?, order?, activate(root, ctx)})` — full-window mode
+- `api.ui` — core `el`/`widgets` helpers plus `markdown()` and `toolCard()` renderers
 - `api.storage.get/set/delete(key)` (backed by `plugin-data/<id>/state.json`)
 - `api.requestRender()`
 - `api.call(method, params)` (calls this plugin's own backend)
+
+### Modes
+
+The **default mode** is the chat shell: sidebar, thread, composer, inspector, Settings/Hub pages, and
+every slot above. `api.modes.register` adds a mode whose `activate(root, ctx)` builds an entire
+workspace inside `root`; returning a function tears it down on exit, plugin unload, or reload. `ctx`
+provides `{id, label, pluginId, exit(), ui}`.
+
+A mode replaces the `#mode-root` content and hides the default workspace, but the top bar, window
+controls, and CSS theme variables stay core-owned, so themes and accent choices apply automatically
+and core renderers are reusable via `ctx.ui`. Mode ids only need to be unique per plugin (the registry
+keys them as `<pluginId>:<id>`); the active mode is persisted as `modes.active` and restored when its
+plugin loads. A `Modes` submenu appears in the ThinAgent app menu once at least one mode is registered
+and stays reachable while a mode is active (the rest of the default-shell menu items are hidden).
+Modes are UI composition, not a security boundary: plugin UI already shares the webview
+and DOM (see [`CORE-AND-PLUGINS.md`](CORE-AND-PLUGINS.md)).
 
 ## Customization
 

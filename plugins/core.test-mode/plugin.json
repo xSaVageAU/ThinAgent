@@ -1,0 +1,19 @@
+{
+  "id": "core.test-mode",
+  "name": "Test Mode",
+  "version": "0.1.0",
+  "description": "Reference full-window mode: builds its own interface from core renderers, DOM helpers, theme tokens, plugin storage, and settings.",
+  "apiVersion": "0",
+  "ui": { "entry": "ui/index.js" },
+  "contributes": {
+    "settings": [
+      {
+        "key": "greeting",
+        "type": "string",
+        "label": "Greeting",
+        "description": "Text shown in the test mode's settings card.",
+        "default": "Test mode online"
+      }
+    ]
+  }
+}

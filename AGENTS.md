@@ -43,6 +43,7 @@ A bare `go build` has no frontend assets and gives a blank "no index.html" error
 | `internal/appinfo` | name/version/license constants + About data |
 | `pkg/rpc`, `pkg/sdk` | JSON-RPC peer; Go plugin SDK |
 | `frontend/src/main.js` | chat/session rendering, streaming events, Copy action, window controls |
+| `frontend/src/modes.js` | full-window plugin modes, `#mode-root` lifecycle, app-menu Modes submenu |
 | `frontend/src/markdown.js` | core Markdown renderer |
 | `frontend/src/toolcard.js` | core tool-call card renderer |
 | `frontend/src/plugins.js` | plugin UI loader + `api` object given to `activate(api)` |

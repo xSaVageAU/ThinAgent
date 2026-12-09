@@ -27,6 +27,13 @@
                 <button type="button" role="menuitem" data-action="settings">Settings<kbd>Ctrl+,</kbd></button>
                 <button type="button" role="menuitem" data-action="plugins">Plugins</button>
                 <hr>
+                <div class="submenu-wrap" id="mode-submenu-wrap" hidden>
+                    <button type="button" class="submenu-trigger" id="mode-submenu-btn" role="menuitem" aria-haspopup="menu" aria-expanded="false">
+                        Modes
+                        <svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+                    </button>
+                    <div class="menu submenu" id="mode-submenu" role="menu" hidden></div>
+                </div>
                 <div class="submenu-wrap" id="topbar-submenu-wrap">
                     <button type="button" class="submenu-trigger" id="topbar-submenu-btn" role="menuitem" aria-haspopup="menu" aria-expanded="false">
                         Top bar buttons
@@ -53,17 +60,19 @@
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
             Settings
         </button>
-        <div class="topbar-group topbar-right" id="topbar-right"></div>
-        <button class="icon-btn" id="toggle-inspector" type="button" title="Toggle inspector (Ctrl+I)"
-                aria-label="Toggle inspector" aria-controls="inspector" aria-pressed="true">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/>
-            </svg>
-        </button>
-        <div class="winctl" id="winctl">
-            <button type="button" data-win="min" aria-label="Minimize" title="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></button>
-            <button type="button" data-win="max" aria-label="Maximize" title="Maximize"><svg class="max-icon" viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9"/></svg><svg class="restore-icon" viewBox="0 0 10 10"><rect x="0.5" y="2.5" width="7" height="7"/><path d="M2.5 2.5v-2h7v7h-2"/></svg></button>
-            <button type="button" data-win="close" class="close" aria-label="Close" title="Close"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+        <div class="topbar-end">
+            <div class="topbar-group topbar-right" id="topbar-right"></div>
+            <button class="icon-btn" id="toggle-inspector" type="button" title="Toggle inspector (Ctrl+I)"
+                    aria-label="Toggle inspector" aria-controls="inspector" aria-pressed="true">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/>
+                </svg>
+            </button>
+            <div class="winctl" id="winctl">
+                <button type="button" data-win="min" aria-label="Minimize" title="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></button>
+                <button type="button" data-win="max" aria-label="Maximize" title="Maximize"><svg class="max-icon" viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9"/></svg><svg class="restore-icon" viewBox="0 0 10 10"><rect x="0.5" y="2.5" width="7" height="7"/><path d="M2.5 2.5v-2h7v7h-2"/></svg></button>
+                <button type="button" data-win="close" class="close" aria-label="Close" title="Close"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+            </div>
         </div>
     </header>
     <div class="workspace">
@@ -114,6 +123,7 @@
     <section class="page" id="settings-page" aria-label="Settings" hidden></section>
     <section class="page" id="hub-page" aria-label="Plugins" hidden></section>
     </div>
+    <main class="mode-root" id="mode-root" hidden></main>
 </div>
 
 <dialog class="modal about" id="about"></dialog>
