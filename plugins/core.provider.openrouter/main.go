@@ -13,8 +13,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/hearth-project/hearth/pkg/rpc"
-	"github.com/hearth-project/hearth/pkg/sdk"
+	"github.com/thinagent-project/thinagent/pkg/rpc"
+	"github.com/thinagent-project/thinagent/pkg/sdk"
 )
 
 const (
@@ -173,8 +173,8 @@ func complete(ctx context.Context, host *sdk.Host, req completeReq) (completeRes
 	}
 	httpReq.Header.Set("Authorization", "Bearer "+apiKey)
 	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("HTTP-Referer", "https://github.com/hearth-project/hearth")
-	httpReq.Header.Set("X-Title", "Hearth")
+	httpReq.Header.Set("HTTP-Referer", "https://github.com/thinagent-project/thinagent")
+	httpReq.Header.Set("X-Title", "ThinAgent")
 
 	resp, err := http.DefaultClient.Do(httpReq)
 	if err != nil {

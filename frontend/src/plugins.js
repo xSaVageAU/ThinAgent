@@ -1,5 +1,5 @@
 import {Events} from "@wailsio/runtime";
-import * as PluginSvc from "../bindings/github.com/hearth-project/hearth/internal/plugins/service.js";
+import * as PluginSvc from "../bindings/github.com/thinagent-project/thinagent/internal/plugins/service.js";
 import {onSettingChange, pluginSettings, registerSettingsSection, setPluginInfos, setSetting} from "./settings.js";
 import {refreshHub} from "./hub.js";
 import {registerInspectorSection, renderInspector} from "./inspector.js";

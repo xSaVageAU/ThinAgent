@@ -1,5 +1,5 @@
-// Core plugin: Self-Extension Helper — queryable Hearth plugin guide, live plugin status,
-// and safe file operations scoped strictly to Hearth's user plugins directory.
+// Core plugin: Self-Extension Helper — queryable ThinAgent plugin guide, live plugin status,
+// and safe file operations scoped strictly to ThinAgent's user plugins directory.
 package main
 
 import (
@@ -15,8 +15,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/hearth-project/hearth/pkg/rpc"
-	"github.com/hearth-project/hearth/pkg/sdk"
+	"github.com/thinagent-project/thinagent/pkg/rpc"
+	"github.com/thinagent-project/thinagent/pkg/sdk"
 )
 
 var idRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
@@ -42,7 +42,7 @@ func handle(ctx context.Context, host *sdk.Host, method string, params json.RawM
 			isFirst, _ := req.Payload["isFirstTurn"].(bool)
 			if isFirst {
 				sp, _ := req.Payload["systemPrompt"].(string)
-				note := "\n\nYou can extend Hearth itself by creating or editing plugins (UI widgets, themes, tools, slash commands, Inspector sections, Settings pages). Call `hearth_plugin_guide` before creating or modifying a Hearth plugin."
+				note := "\n\nYou can extend ThinAgent itself by creating or editing plugins (UI widgets, themes, tools, slash commands, Inspector sections, Settings pages). Call `thinagent_plugin_guide` before creating or modifying a ThinAgent plugin."
 				return map[string]any{"payload": map[string]any{"systemPrompt": sp + note}}, nil
 			}
 		}
@@ -83,7 +83,7 @@ func toolDefs() []map[string]any {
 		}
 	}
 	return []map[string]any{
-		fn("hearth_plugin_guide", "Read Hearth's plugin authoring reference (manifest schema, UI slots/API, CSS theme tokens, stdio JSON-RPC backend protocol, and examples).",
+		fn("thinagent_plugin_guide", "Read ThinAgent's plugin authoring reference (manifest schema, UI slots/API, CSS theme tokens, stdio JSON-RPC backend protocol, and examples).",
 			map[string]any{
 				"topic": map[string]any{
 					"type":        "string",
@@ -91,9 +91,9 @@ func toolDefs() []map[string]any {
 					"description": "Guide section to read (default: overview)",
 				},
 			}, []string{}),
-		fn("hearth_plugins_status", "Inspect all discovered Hearth plugins (id, dir, state: running/disabled/failed, error message) and the userPluginsDir path.",
+		fn("thinagent_plugins_status", "Inspect all discovered ThinAgent plugins (id, dir, state: running/disabled/failed, error message) and the userPluginsDir path.",
 			map[string]any{}, []string{}),
-		fn("hearth_plugin_file", "Create, read, list, delete, or reload files inside Hearth's user plugins directory (%AppData%/Hearth/plugins/<pluginId>/). Changes hot-reload automatically.",
+		fn("thinagent_plugin_file", "Create, read, list, delete, or reload files inside ThinAgent's user plugins directory (%AppData%/ThinAgent/plugins/<pluginId>/). Changes hot-reload automatically.",
 			map[string]any{
 				"action":   map[string]any{"type": "string", "enum": []string{"list", "read", "write", "delete", "reload"}, "description": "Operation to perform"},
 				"pluginId": map[string]any{"type": "string", "description": "Plugin ID folder name (lowercase alphanumeric + . _ -, e.g. user.pomodoro)"},
@@ -145,14 +145,14 @@ func executeTool(ctx context.Context, host *sdk.Host, name string, rawArgs json.
 	}
 
 	switch name {
-	case "hearth_plugin_guide":
+	case "thinagent_plugin_guide":
 		var a struct {
 			Topic string `json:"topic"`
 		}
 		_ = json.Unmarshal(rawArgs, &a)
 		return guideFor(a.Topic), false
 
-	case "hearth_plugins_status":
+	case "thinagent_plugins_status":
 		var res struct {
 			UserPluginsDir string `json:"userPluginsDir"`
 			Plugins        []struct {
@@ -179,7 +179,7 @@ func executeTool(ctx context.Context, host *sdk.Host, name string, rawArgs json.
 		}
 		return sb.String(), false
 
-	case "hearth_plugin_file":
+	case "thinagent_plugin_file":
 		var a struct {
 			Action   string `json:"action"`
 			PluginID string `json:"pluginId"`
@@ -261,7 +261,7 @@ func executeTool(ctx context.Context, host *sdk.Host, name string, rawArgs json.
 func guideFor(topic string) string {
 	switch strings.ToLower(strings.TrimSpace(topic)) {
 	case "manifest":
-		return `# Hearth Plugin Manifest (plugin.json)
+		return `# ThinAgent Plugin Manifest (plugin.json)
 Every plugin is a directory containing plugin.json (id must match ^[a-z0-9][a-z0-9._-]*$, apiVersion MUST be "0").
 All parts (backend, ui, contributes) are optional:
 - Theme-only plugin: only plugin.json with contributes.themes
@@ -293,7 +293,7 @@ All parts (backend, ui, contributes) are optional:
 }`
 
 	case "ui-api":
-		return `# Hearth Plugin UI API (ui/index.js)
+		return `# ThinAgent Plugin UI API (ui/index.js)
 Export: export function activate(api) { ...; return () => cleanup(); }
 Everything registered via api is auto-disposed on hot-reload; return a cleanup function for custom <style> tags or timers.
 
@@ -314,7 +314,7 @@ Available on api:
 - api.call(method, params)                       // JSON-RPC call to this plugin's own backend`
 
 	case "backend-rpc":
-		return `# Hearth Backend Protocol (newline-delimited JSON-RPC 2.0 on stdio)
+		return `# ThinAgent Backend Protocol (newline-delimited JSON-RPC 2.0 on stdio)
 Each message is one JSON line terminated by \n. Log ONLY to stderr (stdout is the RPC channel).
 Backends can be compiled binaries ("command": "bin/foo") OR PATH runtimes ("command": "node", "args": ["index.js"] or "command": "python", "args": ["main.py"]).
 
@@ -338,7 +338,7 @@ Plugin -> Host requests:
 - "log" { message }`
 
 	case "themes":
-		return `# Hearth CSS Theme Tokens
+		return `# ThinAgent CSS Theme Tokens
 Theme-only plugins only need plugin.json with contributes.themes[].vars (keys without leading "--"):
 - bg             Main chat background
 - sidebar-bg     Left sidebar & right Inspector background
@@ -392,13 +392,13 @@ rl.on("line", (line) => {
 });`
 
 	default:
-		return `# Hearth Self-Extension Overview
-Hearth discovers plugins in its userPluginsDir (%AppData%/Hearth/plugins) and hot-reloads changes automatically (~0.7s).
-Workflow to build or edit a Hearth plugin:
-1. Call hearth_plugin_guide with topics: "manifest", "ui-api", "backend-rpc", "themes", or "examples" as needed.
-2. Call hearth_plugins_status to see existing plugins, errors, and userPluginsDir.
-3. Use hearth_plugin_file(action="write", pluginId="user.<name>", path="plugin.json", content=...) and ui/index.js (or index.js / main.py for zero-compile Node/Python backends).
-4. Wait ~1s or call hearth_plugins_status to verify state="running" (if state="failed", read the error field and fix it!).
+		return `# ThinAgent Self-Extension Overview
+ThinAgent discovers plugins in its userPluginsDir (%AppData%/ThinAgent/plugins) and hot-reloads changes automatically (~0.7s).
+Workflow to build or edit a ThinAgent plugin:
+1. Call thinagent_plugin_guide with topics: "manifest", "ui-api", "backend-rpc", "themes", or "examples" as needed.
+2. Call thinagent_plugins_status to see existing plugins, errors, and userPluginsDir.
+3. Use thinagent_plugin_file(action="write", pluginId="user.<name>", path="plugin.json", content=...) and ui/index.js (or index.js / main.py for zero-compile Node/Python backends).
+4. Wait ~1s or call thinagent_plugins_status to verify state="running" (if state="failed", read the error field and fix it!).
 Note: Prefix custom user plugin IDs with "user." (e.g. "user.pomodoro") so they never collide with bundled "core.*" plugins.`
 	}
 }

@@ -1,7 +1,7 @@
 import {Browser} from "@wailsio/runtime";
-import * as Info from "../bindings/github.com/hearth-project/hearth/internal/appinfo/service.js";
+import * as Info from "../bindings/github.com/thinagent-project/thinagent/internal/appinfo/service.js";
 
-// App menu (the "Hearth" label in the top bar) and the About dialog.
+// App menu (the "ThinAgent" label in the top bar) and the About dialog.
 
 const btn = document.getElementById("app-menu-btn");
 const menu = document.getElementById("app-menu");

@@ -2,7 +2,7 @@
 //
 //	go run ./scripts/rename -name Ember -org ember-ai [-dry]
 //
-// Replaces: Hearth->Name, hearth->name, HEARTH->NAME and hearth-project->org.
+// Replaces: oldName->Name, oldName(lower)->name, oldName(upper)->NAME and oldOrg->org.
 package main
 
 import (
@@ -16,12 +16,20 @@ import (
 )
 
 const (
-	oldName = "Hearth"
-	oldOrg  = "hearth-project"
+	oldName = "ThinAgent"
+	oldOrg  = "thinagent-project"
 )
 
-var skipDirs = map[string]bool{"node_modules": true, ".git": true, "dist": true, "bin": true, ".task": true, "bindings": true}
+var skipDirs = map[string]bool{"node_modules": true, ".git": true, "dist": true, "bin": true, ".task": true, "bindings": true, "archive": true}
 var skipExt = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".ico": true, ".icns": true, ".jar": true, ".car": true, ".gif": true, ".exe": true, ".woff": true, ".woff2": true}
+
+// skipFiles must be edited by hand: DECISIONS.md keeps historical decision text
+// and settings.js keeps legacy saved-value matchers alongside a bindings import.
+// Archived task docs are excluded by skipDirs ("archive").
+var skipFiles = map[string]bool{
+	"docs/DECISIONS.md":        true,
+	"frontend/src/settings.js": true,
+}
 
 func main() {
 	name := flag.String("name", "", "new product name, e.g. Ember (required)")
@@ -59,6 +67,9 @@ func main() {
 			return nil
 		}
 		if abs, _ := filepath.Abs(p); abs == self || skipExt[strings.ToLower(filepath.Ext(p))] {
+			return nil
+		}
+		if skipFiles[filepath.ToSlash(p)] {
 			return nil
 		}
 		if strings.Contains(d.Name(), oldName) {

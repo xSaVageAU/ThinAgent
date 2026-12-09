@@ -20,7 +20,7 @@ import * as $models from "./models.js";
  * @returns {$CancellablePromise<string>}
  */
 export function ActiveProvider(role) {
-    return $Call.ByID(1168513168, role);
+    return $Call.ByID(2881218666, role);
 }
 
 /**
@@ -31,14 +31,14 @@ export function ActiveProvider(role) {
  * @returns {$CancellablePromise<any>}
  */
 export function Call(id, method, params) {
-    return $Call.ByID(3154648935, id, method, params);
+    return $Call.ByID(3664271805, id, method, params);
 }
 
 /**
  * @returns {$CancellablePromise<$models.CommandInfo[]>}
  */
 export function Commands() {
-    return $Call.ByID(408803221).then(/** @type {($result: any) => any} */(($result) => {
+    return $Call.ByID(2925329119).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType1($result);
     }));
 }
@@ -49,7 +49,7 @@ export function Commands() {
  * @returns {$CancellablePromise<any>}
  */
 export function GetState(pluginID, key) {
-    return $Call.ByID(3755717714, pluginID, key);
+    return $Call.ByID(3525594524, pluginID, key);
 }
 
 /**
@@ -58,14 +58,14 @@ export function GetState(pluginID, key) {
  * @returns {$CancellablePromise<boolean>}
  */
 export function HasSecret(pluginID, key) {
-    return $Call.ByID(2420442497, pluginID, key);
+    return $Call.ByID(274491559, pluginID, key);
 }
 
 /**
  * @returns {$CancellablePromise<$models.Info[]>}
  */
 export function List() {
-    return $Call.ByID(248443679).then(/** @type {($result: any) => any} */(($result) => {
+    return $Call.ByID(3301832549).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType3($result);
     }));
 }
@@ -75,7 +75,7 @@ export function List() {
  * @returns {$CancellablePromise<$models.RoleProvider[]>}
  */
 export function ProvidersFor(role) {
-    return $Call.ByID(2931356634, role).then(/** @type {($result: any) => any} */(($result) => {
+    return $Call.ByID(972510444, role).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType5($result);
     }));
 }
@@ -85,7 +85,7 @@ export function ProvidersFor(role) {
  * @returns {$CancellablePromise<void>}
  */
 export function Reload(id) {
-    return $Call.ByID(2312025646, id);
+    return $Call.ByID(1001247392, id);
 }
 
 /**
@@ -94,7 +94,7 @@ export function Reload(id) {
  * @returns {$CancellablePromise<void>}
  */
 export function SetEnabled(id, enabled) {
-    return $Call.ByID(3703503798, id, enabled);
+    return $Call.ByID(3496160724, id, enabled);
 }
 
 /**
@@ -104,7 +104,7 @@ export function SetEnabled(id, enabled) {
  * @returns {$CancellablePromise<void>}
  */
 export function SetSecret(pluginID, key, value) {
-    return $Call.ByID(840740633, pluginID, key, value);
+    return $Call.ByID(2605480807, pluginID, key, value);
 }
 
 /**
@@ -114,14 +114,14 @@ export function SetSecret(pluginID, key, value) {
  * @returns {$CancellablePromise<void>}
  */
 export function SetState(pluginID, key, value) {
-    return $Call.ByID(272998222, pluginID, key, value);
+    return $Call.ByID(2652758976, pluginID, key, value);
 }
 
 /**
  * @returns {$CancellablePromise<$models.ToolGroup[]>}
  */
 export function Tools() {
-    return $Call.ByID(219203350).then(/** @type {($result: any) => any} */(($result) => {
+    return $Call.ByID(4131568936).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType7($result);
     }));
 }

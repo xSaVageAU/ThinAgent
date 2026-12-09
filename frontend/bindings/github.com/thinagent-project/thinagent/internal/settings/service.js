@@ -16,7 +16,7 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
  * @returns {$CancellablePromise<{ [_ in string]?: any }>}
  */
 export function GetAll() {
-    return $Call.ByID(2896958339).then(/** @type {($result: any) => any} */(($result) => {
+    return $Call.ByID(222584561).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType0($result);
     }));
 }
@@ -27,7 +27,7 @@ export function GetAll() {
  * @returns {$CancellablePromise<void>}
  */
 export function ReplaceAll(data) {
-    return $Call.ByID(3934617687, data);
+    return $Call.ByID(360928817, data);
 }
 
 /**
@@ -38,7 +38,7 @@ export function ReplaceAll(data) {
  * @returns {$CancellablePromise<void>}
  */
 export function Set(key, value) {
-    return $Call.ByID(2962268188, key, value);
+    return $Call.ByID(106538662, key, value);
 }
 
 // Private type creation functions

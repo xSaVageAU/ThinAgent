@@ -9,12 +9,12 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/hearth-project/hearth/internal/appinfo"
-	"github.com/hearth-project/hearth/internal/chat"
-	"github.com/hearth-project/hearth/internal/paths"
-	"github.com/hearth-project/hearth/internal/plugins"
-	"github.com/hearth-project/hearth/internal/secrets"
-	"github.com/hearth-project/hearth/internal/settings"
+	"github.com/thinagent-project/thinagent/internal/appinfo"
+	"github.com/thinagent-project/thinagent/internal/chat"
+	"github.com/thinagent-project/thinagent/internal/paths"
+	"github.com/thinagent-project/thinagent/internal/plugins"
+	"github.com/thinagent-project/thinagent/internal/secrets"
+	"github.com/thinagent-project/thinagent/internal/settings"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -173,11 +173,16 @@ func (r pluginAgentResponder) RespondStream(ctx context.Context, s chat.Session,
 	return err
 }
 
-// pluginDirs lists where plugins are discovered: $HEARTH_PLUGIN_DIRS, a
-// ./plugins dev folder (cwd or next to the exe), then the user plugins dir.
+// pluginDirs lists where plugins are discovered: $THINAGENT_PLUGIN_DIRS
+// (deprecated $HEARTH_PLUGIN_DIRS still works), a ./plugins dev folder (cwd or
+// next to the exe), then the user plugins dir.
 func pluginDirs(d paths.Dirs) []string {
 	var dirs []string
-	if env := os.Getenv("HEARTH_PLUGIN_DIRS"); env != "" {
+	env := os.Getenv("THINAGENT_PLUGIN_DIRS")
+	if env == "" {
+		env = os.Getenv("HEARTH_PLUGIN_DIRS")
+	}
+	if env != "" {
 		dirs = append(dirs, filepath.SplitList(env)...)
 	}
 	if wd, err := os.Getwd(); err == nil {

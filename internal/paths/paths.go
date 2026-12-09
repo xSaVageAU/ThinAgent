@@ -1,5 +1,5 @@
-// Package paths defines Hearth's canonical on-disk storage layout.
-// Set HEARTH_DATA_DIR to run an isolated/portable instance in any folder.
+// Package paths defines ThinAgent's canonical on-disk storage layout.
+// Set THINAGENT_DATA_DIR to run an isolated/portable instance in any folder.
 package paths
 
 import (
@@ -13,20 +13,61 @@ type Dirs struct {
 	Root string
 }
 
-// Resolve returns the standard data root ($HEARTH_DATA_DIR if set, else <UserConfigDir>/<appName>).
+// Pre-rename names are kept so existing installs migrate instead of starting empty.
+const (
+	legacyAppName    = "Hearth"
+	legacyDataDirEnv = "HEARTH_DATA_DIR"
+)
+
+// Resolve returns the standard data root ($THINAGENT_DATA_DIR if set, else <UserConfigDir>/<appName>).
+// A pre-rename <UserConfigDir>/Hearth root is moved into place when the new root does not exist yet.
 func Resolve(appName string) (Dirs, error) {
-	if env := strings.TrimSpace(os.Getenv("HEARTH_DATA_DIR")); env != "" {
-		abs, err := filepath.Abs(env)
-		if err != nil {
-			return Dirs{}, err
-		}
-		return Dirs{Root: abs}, nil
+	if root, ok, err := envRoot("THINAGENT_DATA_DIR"); err != nil {
+		return Dirs{}, err
+	} else if ok {
+		return Dirs{Root: root}, nil
+	}
+	if root, ok, err := envRoot(legacyDataDirEnv); err != nil {
+		return Dirs{}, err
+	} else if ok {
+		return Dirs{Root: root}, nil
 	}
 	cfg, err := os.UserConfigDir()
 	if err != nil {
 		return Dirs{}, err
 	}
-	return Dirs{Root: filepath.Join(cfg, appName)}, nil
+	return Dirs{Root: adoptLegacyRoot(filepath.Join(cfg, appName), filepath.Join(cfg, legacyAppName))}, nil
+}
+
+func envRoot(key string) (string, bool, error) {
+	env := strings.TrimSpace(os.Getenv(key))
+	if env == "" {
+		return "", false, nil
+	}
+	abs, err := filepath.Abs(env)
+	if err != nil {
+		return "", false, err
+	}
+	return abs, true, nil
+}
+
+// adoptLegacyRoot prefers root; when root is absent but legacy exists it moves
+// legacy to root. If the move fails (locked file, permissions) it keeps using
+// legacy so the app still starts with the user's data and retries next launch.
+func adoptLegacyRoot(root, legacy string) string {
+	if root == legacy {
+		return root
+	}
+	if _, err := os.Stat(root); err == nil {
+		return root
+	}
+	if _, err := os.Stat(legacy); err != nil {
+		return root
+	}
+	if err := os.Rename(legacy, root); err != nil {
+		return legacy
+	}
+	return root
 }
 
 func (d Dirs) SettingsFile() string   { return filepath.Join(d.Root, "settings.json") }

@@ -32,7 +32,7 @@ That is simple and portable, but could become slow with large histories or many 
 ## Constraints
 
 - No data loss on migration.
-- Keep `HEARTH_DATA_DIR` portable behavior.
+- Keep `THINAGENT_DATA_DIR` portable behavior.
 - Do not block the UI on migration.
 - No schema change without a migration test.
 

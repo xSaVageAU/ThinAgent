@@ -15,60 +15,60 @@ import (
 	"time"
 )
 
-// ----- Hearth Host Data Types ----------------------------------------------
+// ----- ThinAgent Host Data Types ----------------------------------------------
 
-type hearthProject struct {
+type thinagentProject struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	RootPath string `json:"rootPath"`
 }
 
-type hearthPart struct {
+type thinagentPart struct {
 	ID   string         `json:"id"`
 	Type string         `json:"type"`
 	Text string         `json:"text,omitempty"`
 	Data map[string]any `json:"data,omitempty"`
 }
 
-type hearthMessage struct {
-	ID     string         `json:"id"`
-	Role   string         `json:"role"`
-	Parts  []hearthPart   `json:"parts"`
-	Text   string         `json:"text,omitempty"`
-	At     int64          `json:"at"`
-	Status string         `json:"status,omitempty"`
-	Error  string         `json:"error,omitempty"`
-	Meta   map[string]any `json:"meta,omitempty"`
+type thinagentMessage struct {
+	ID     string          `json:"id"`
+	Role   string          `json:"role"`
+	Parts  []thinagentPart `json:"parts"`
+	Text   string          `json:"text,omitempty"`
+	At     int64           `json:"at"`
+	Status string          `json:"status,omitempty"`
+	Error  string          `json:"error,omitempty"`
+	Meta   map[string]any  `json:"meta,omitempty"`
 }
 
-type hearthSession struct {
-	ID        string          `json:"id"`
-	ProjectID string          `json:"projectId,omitempty"`
-	Title     string          `json:"title"`
-	Messages  []hearthMessage `json:"messages"`
-	UpdatedAt int64           `json:"updatedAt"`
-	Meta      map[string]any  `json:"meta,omitempty"`
+type thinagentSession struct {
+	ID        string             `json:"id"`
+	ProjectID string             `json:"projectId,omitempty"`
+	Title     string             `json:"title"`
+	Messages  []thinagentMessage `json:"messages"`
+	UpdatedAt int64              `json:"updatedAt"`
+	Meta      map[string]any     `json:"meta,omitempty"`
 }
 
-type hearthRunStart struct {
-	RunID     string        `json:"runId"`
-	MessageID string        `json:"messageId"`
-	Session   hearthSession `json:"session"`
+type thinagentRunStart struct {
+	RunID     string           `json:"runId"`
+	MessageID string           `json:"messageId"`
+	Session   thinagentSession `json:"session"`
 }
 
-type hearthActiveRun struct {
+type thinagentActiveRun struct {
 	RunID     string `json:"runId"`
 	SessionID string `json:"sessionId"`
 	MessageID string `json:"messageId"`
 }
 
-type hearthRunEvent struct {
+type thinagentRunEvent struct {
 	Type      string         `json:"type"`
 	RunID     string         `json:"runId"`
 	SessionID string         `json:"sessionId"`
 	MessageID string         `json:"messageId"`
 	PartID    string         `json:"partId,omitempty"`
-	Part      *hearthPart    `json:"part,omitempty"`
+	Part      *thinagentPart `json:"part,omitempty"`
 	Delta     string         `json:"delta,omitempty"`
 	Status    string         `json:"status,omitempty"`
 	Error     string         `json:"error,omitempty"`
@@ -76,14 +76,14 @@ type hearthRunEvent struct {
 	Meta      map[string]any `json:"meta,omitempty"`
 }
 
-// Backend abstracts calls into the Hearth host so the A2A server is easily unit-tested.
+// Backend abstracts calls into the ThinAgent host so the A2A server is easily unit-tested.
 type Backend interface {
-	ListProjects() ([]hearthProject, error)
-	CreateProject(name, rootPath string) (hearthProject, error)
-	StartRun(sessionID, projectID, text string) (hearthRunStart, error)
+	ListProjects() ([]thinagentProject, error)
+	CreateProject(name, rootPath string) (thinagentProject, error)
+	StartRun(sessionID, projectID, text string) (thinagentRunStart, error)
 	CancelRun(runID string) error
-	ActiveRuns() ([]hearthActiveRun, error)
-	GetSession(sessionID string) (hearthSession, error)
+	ActiveRuns() ([]thinagentActiveRun, error)
+	GetSession(sessionID string) (thinagentSession, error)
 	SetSessionMeta(sessionID, key string, val any) error
 }
 
@@ -153,8 +153,8 @@ type rpcResponse struct {
 
 type taskRecord struct {
 	ID        string
-	ContextID string // Hearth sessionId
-	MessageID string // Hearth assistant messageId
+	ContextID string // ThinAgent sessionId
+	MessageID string // ThinAgent assistant messageId
 	ProjectID string
 	Source    string
 	Prompt    string
@@ -186,7 +186,7 @@ type Server struct {
 	mu      sync.Mutex
 	tasks   map[string]*taskRecord                 // taskId (runId) -> record
 	byCtx   map[string]string                      // contextId (sessionId) -> latest taskId
-	subs    map[string]map[chan hearthRunEvent]struct{} // runId -> event subscribers
+	subs    map[string]map[chan thinagentRunEvent]struct{} // runId -> event subscribers
 }
 
 func NewServer(backend Backend, cfg Config) *Server {
@@ -198,19 +198,19 @@ func NewServer(backend Backend, cfg Config) *Server {
 		cfg:     cfg,
 		tasks:   map[string]*taskRecord{},
 		byCtx:   map[string]string{},
-		subs:    map[string]map[chan hearthRunEvent]struct{}{},
+		subs:    map[string]map[chan thinagentRunEvent]struct{}{},
 	}
 }
 
-// OnRunEvent should be called whenever Hearth emits a chat.RunEvent notification.
-func (s *Server) OnRunEvent(ev hearthRunEvent) {
+// OnRunEvent should be called whenever ThinAgent emits a chat.RunEvent notification.
+func (s *Server) OnRunEvent(ev thinagentRunEvent) {
 	s.mu.Lock()
 	if ev.Type == "run.finished" {
 		if rec, ok := s.tasks[ev.RunID]; ok {
-			rec.finish(mapHearthStatus(ev.Status), ev.Error)
+			rec.finish(mapThinAgentStatus(ev.Status), ev.Error)
 		}
 	}
-	var chans []chan hearthRunEvent
+	var chans []chan thinagentRunEvent
 	if m, ok := s.subs[ev.RunID]; ok {
 		for ch := range m {
 			chans = append(chans, ch)
@@ -227,11 +227,11 @@ func (s *Server) OnRunEvent(ev hearthRunEvent) {
 	}
 }
 
-func (s *Server) subscribe(runID string) (chan hearthRunEvent, func()) {
-	ch := make(chan hearthRunEvent, 128)
+func (s *Server) subscribe(runID string) (chan thinagentRunEvent, func()) {
+	ch := make(chan thinagentRunEvent, 128)
 	s.mu.Lock()
 	if s.subs[runID] == nil {
-		s.subs[runID] = map[chan hearthRunEvent]struct{}{}
+		s.subs[runID] = map[chan thinagentRunEvent]struct{}{}
 	}
 	s.subs[runID][ch] = struct{}{}
 	s.mu.Unlock()
@@ -258,7 +258,7 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "agent": "Hearth"})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "agent": "ThinAgent"})
 }
 
 func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
@@ -279,8 +279,8 @@ func (s *Server) handleAgentCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	card := map[string]any{
-		"name":            "Hearth",
-		"description":     "Local desktop AI coding agent (Hearth). Delegates coding, file editing, research, and shell tasks to Hearth's active agent and workspace tools.",
+		"name":            "ThinAgent",
+		"description":     "Local desktop AI coding agent (ThinAgent). Delegates coding, file editing, research, and shell tasks to ThinAgent's active agent and workspace tools.",
 		"url":             strings.TrimRight(s.cfg.BaseURL, "/") + "/",
 		"version":         "0.1.0",
 		"protocolVersion": "0.2.5",
@@ -353,8 +353,8 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 		s.handleTasksCancel(w, req)
 	case "tasks/list":
 		s.handleTasksList(w, req)
-	case "hearth/projects":
-		s.handleHearthProjects(w, req)
+	case "thinagent/projects":
+		s.handleThinAgentProjects(w, req)
 	default:
 		writeRPCError(w, req.ID, -32601, "method not found: "+req.Method)
 	}
@@ -610,7 +610,7 @@ func (s *Server) handleTasksList(w http.ResponseWriter, req rpcRequest) {
 	writeRPCResult(w, req.ID, map[string]any{"tasks": out})
 }
 
-func (s *Server) handleHearthProjects(w http.ResponseWriter, req rpcRequest) {
+func (s *Server) handleThinAgentProjects(w http.ResponseWriter, req rpcRequest) {
 	projs, err := s.backend.ListProjects()
 	if err != nil {
 		writeRPCError(w, req.ID, -32603, err.Error())
@@ -670,12 +670,12 @@ func (s *Server) buildTaskView(rec *taskRecord) a2aTask {
 			if m.ID != rec.MessageID {
 				continue
 			}
-			replyText = extractHearthText(m)
+			replyText = extractThinAgentText(m)
 			tools = extractToolSummaries(m)
 			msgMeta = m.Meta
 			// Sync state if the run completed without us seeing the event (e.g. fast completion).
 			if state == "working" && m.Status != "" && m.Status != "streaming" {
-				state = mapHearthStatus(m.Status)
+				state = mapThinAgentStatus(m.Status)
 				errMsg = m.Error
 				s.mu.Lock()
 				rec.finish(state, errMsg)
@@ -735,7 +735,7 @@ func (s *Server) buildTaskView(rec *taskRecord) a2aTask {
 		meta["sessionTitle"] = sessTitle
 	}
 	if len(msgMeta) > 0 {
-		meta["hearthMeta"] = msgMeta
+		meta["thinagentMeta"] = msgMeta
 	}
 
 	return a2aTask{
@@ -767,7 +767,7 @@ func (s *Server) resolveProjectByPath(rawPath string) (string, error) {
 		}
 	}
 	if !s.cfg.AutoCreateProject {
-		return "", fmt.Errorf("no Hearth project matches path %q (enable autoCreateProject or create it in Hearth)", want)
+		return "", fmt.Errorf("no ThinAgent project matches path %q (enable autoCreateProject or create it in ThinAgent)", want)
 	}
 	created, err := s.backend.CreateProject(filepath.Base(want), want)
 	if err != nil {
@@ -801,7 +801,7 @@ func extractPrompt(parts []a2aPart) string {
 	return strings.TrimSpace(sb.String())
 }
 
-func extractHearthText(m hearthMessage) string {
+func extractThinAgentText(m thinagentMessage) string {
 	if len(m.Parts) == 0 {
 		return m.Text
 	}
@@ -820,7 +820,7 @@ func extractHearthText(m hearthMessage) string {
 	return sb.String()
 }
 
-func extractToolSummaries(m hearthMessage) []map[string]any {
+func extractToolSummaries(m thinagentMessage) []map[string]any {
 	var out []map[string]any
 	for _, p := range m.Parts {
 		if p.Type == "tool_call" {
@@ -830,7 +830,7 @@ func extractToolSummaries(m hearthMessage) []map[string]any {
 	return out
 }
 
-func summarizeToolPart(p hearthPart) map[string]any {
+func summarizeToolPart(p thinagentPart) map[string]any {
 	out := map[string]any{"id": p.ID}
 	if p.Data != nil {
 		if name, ok := p.Data["name"]; ok {
@@ -846,7 +846,7 @@ func summarizeToolPart(p hearthPart) map[string]any {
 	return out
 }
 
-func mapHearthStatus(s string) string {
+func mapThinAgentStatus(s string) string {
 	switch s {
 	case "done":
 		return "completed"

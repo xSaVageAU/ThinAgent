@@ -1,6 +1,4 @@
-# Hearth
-
-> Hearth is a placeholder name. Renaming steps live in [AGENTS.md](AGENTS.md#renaming).
+# ThinAgent
 
 A minimal, hackable Windows desktop AI agent. Tiny Go + Wails v3 core (window, projects,
 sessions, streaming chat, plugin host); the agent loop, OpenRouter provider, dev tools, Git,
@@ -29,7 +27,7 @@ Windows 10/11, Go 1.26+, Node, and the [wails3 CLI](https://v3alpha.wails.io/get
 
 ```sh
 wails3 dev                          # hot-reloading dev mode
-wails3 build                        # production build into bin/Hearth.exe
+wails3 build                        # production build into bin/ThinAgent.exe
 go run ./scripts/build-plugins      # compile Go plugin backends
 go test ./internal/... ./pkg/...    # focused tests
 ```

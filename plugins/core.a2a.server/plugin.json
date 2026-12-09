@@ -2,7 +2,7 @@
   "id": "core.a2a.server",
   "name": "A2A Server",
   "version": "0.1.0",
-  "description": "Exposes Hearth as a local A2A (Agent2Agent) HTTP/JSON-RPC/SSE server so Claude Code, Antigravity, or other agents can delegate tasks and monitor runs.",
+  "description": "Exposes ThinAgent as a local A2A (Agent2Agent) HTTP/JSON-RPC/SSE server so Claude Code, Antigravity, or other agents can delegate tasks and monitor runs.",
   "apiVersion": "0",
   "backend": { "command": "bin/a2a-server" },
   "contributes": {
@@ -34,7 +34,7 @@
         "key": "autoCreateProject",
         "type": "bool",
         "label": "Auto-create projects from path",
-        "description": "When an external agent delegates a task with a workspace projectPath not yet registered in Hearth, create the project automatically.",
+        "description": "When an external agent delegates a task with a workspace projectPath not yet registered in ThinAgent, create the project automatically.",
         "default": true
       }
     ]

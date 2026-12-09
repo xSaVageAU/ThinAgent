@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hearth-project/hearth/pkg/rpc"
-	"github.com/hearth-project/hearth/pkg/sdk"
+	"github.com/thinagent-project/thinagent/pkg/rpc"
+	"github.com/thinagent-project/thinagent/pkg/sdk"
 )
 
 const maxOutputBytes = 32 * 1024

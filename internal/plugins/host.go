@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hearth-project/hearth/pkg/rpc"
+	"github.com/thinagent-project/thinagent/pkg/rpc"
 )
 
 const (

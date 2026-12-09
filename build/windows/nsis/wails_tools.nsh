@@ -5,19 +5,19 @@
 !include "FileFunc.nsh"
 
 !ifndef INFO_PROJECTNAME
-    !define INFO_PROJECTNAME "Hearth"
+    !define INFO_PROJECTNAME "ThinAgent"
 !endif
 !ifndef INFO_COMPANYNAME
-    !define INFO_COMPANYNAME "Hearth Project"
+    !define INFO_COMPANYNAME "ThinAgent Project"
 !endif
 !ifndef INFO_PRODUCTNAME
-    !define INFO_PRODUCTNAME "Hearth"
+    !define INFO_PRODUCTNAME "ThinAgent"
 !endif
 !ifndef INFO_PRODUCTVERSION
     !define INFO_PRODUCTVERSION "0.0.1"
 !endif
 !ifndef INFO_COPYRIGHT
-    !define INFO_COPYRIGHT "© 2026, Hearth Project"
+    !define INFO_COPYRIGHT "© 2026, ThinAgent Project"
 !endif
 !ifndef PRODUCT_EXECUTABLE
     !define PRODUCT_EXECUTABLE "${INFO_PROJECTNAME}.exe"

@@ -17,7 +17,6 @@ No active tasks. Move a file here from `proposed/` when work starts and set `**S
 
 | Task | Readiness | Why it needs thinking |
 |---|---|---|
-| [Rename to ThinAgent](proposed/2026-12-10-rename-thinagent.md) | proposed | Mechanical token swap plus data-dir migration, bindings regen, MSIX identity break |
 | [Profiles concept](proposed/2026-12-10-profiles-concept.md) | needs thinking | Define what a “profile” actually is before rebuilding it |
 | [Session info placement](proposed/2026-12-10-session-info-placement.md) | needs thinking | Decide what stats/Inspector UI belongs in core vs a plugin |
 | [A2A improvements](proposed/2026-12-10-a2a-improvements.md) | proposed | Threat model, auth/defaults, task lifecycle, external-agent UX |

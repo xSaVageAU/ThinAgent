@@ -15,7 +15,7 @@ func TestMCPStdioBridge(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/.well-known/agent-card.json" {
-			_ = json.NewEncoder(w).Encode(map[string]any{"name": "Hearth", "version": "0.1.0"})
+			_ = json.NewEncoder(w).Encode(map[string]any{"name": "ThinAgent", "version": "0.1.0"})
 			return
 		}
 		var req struct {
@@ -26,7 +26,7 @@ func TestMCPStdioBridge(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		lastMethod = req.Method
 		switch req.Method {
-		case "hearth/projects":
+		case "thinagent/projects":
 			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{"projects": []any{}}})
 		case "message/send":
 			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{
@@ -67,8 +67,8 @@ func TestMCPStdioBridge(t *testing.T) {
 	if !strings.Contains(lines[1], "a2a_send_task") {
 		t.Fatalf("tools/list missing a2a_send_task: %s", lines[1])
 	}
-	if !strings.Contains(lines[2], "Hearth") {
-		t.Fatalf("a2a_agent_info missing Hearth: %s", lines[2])
+	if !strings.Contains(lines[2], "ThinAgent") {
+		t.Fatalf("a2a_agent_info missing ThinAgent: %s", lines[2])
 	}
 	if !strings.Contains(lines[3], "run-42") {
 		t.Fatalf("a2a_send_task missing run-42: %s", lines[3])

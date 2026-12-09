@@ -2,11 +2,11 @@
 package appinfo
 
 const (
-	Name        = "Hearth"
+	Name        = "ThinAgent"
 	Description = "Minimal, extensible, open-source AI agent chat app"
 	Version     = "0.0.1"
 	License     = "MIT"
-	Repository  = "https://github.com/hearth-project/hearth"
+	Repository  = "https://github.com/thinagent-project/thinagent"
 )
 
 // Info is shown in the About dialog.

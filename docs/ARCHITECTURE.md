@@ -68,11 +68,11 @@ renderers, declarative settings, CSS-variable themes, per-plugin storage, and pe
 
 A plugin is a directory containing `plugin.json`. Directories are searched in order (first id wins):
 
-1. `$HEARTH_PLUGIN_DIRS`
+1. `$THINAGENT_PLUGIN_DIRS`
 2. `./plugins`
 3. `<exe dir>/plugins`
 4. `<exe dir>/../plugins`
-5. `<user config>/Hearth/plugins`
+5. `<user config>/ThinAgent/plugins`
 
 ### Manifest
 
@@ -156,7 +156,7 @@ sandboxing can be added before public distribution.
 
 ## Storage layout (`internal/paths`)
 
-All runtime data lives under `<UserConfigDir>/Hearth` (or `$HEARTH_DATA_DIR` for isolated/portable
+All runtime data lives under `<UserConfigDir>/ThinAgent` (or `$THINAGENT_DATA_DIR` for isolated/portable
 instances):
 
 - `settings.json` — flat dotted-key core and plugin settings.

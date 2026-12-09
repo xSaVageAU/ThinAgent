@@ -15,8 +15,8 @@ import (
 
 type fakeBackend struct {
 	mu       sync.Mutex
-	projects []hearthProject
-	sessions map[string]*hearthSession
+	projects []thinagentProject
+	sessions map[string]*thinagentSession
 	meta     map[string]map[string]any
 	canceled map[string]bool
 	seq      int
@@ -24,36 +24,36 @@ type fakeBackend struct {
 
 func newFakeBackend() *fakeBackend {
 	return &fakeBackend{
-		sessions: map[string]*hearthSession{},
+		sessions: map[string]*thinagentSession{},
 		meta:     map[string]map[string]any{},
 		canceled: map[string]bool{},
 	}
 }
 
-func (f *fakeBackend) ListProjects() ([]hearthProject, error) {
+func (f *fakeBackend) ListProjects() ([]thinagentProject, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := make([]hearthProject, len(f.projects))
+	out := make([]thinagentProject, len(f.projects))
 	copy(out, f.projects)
 	return out, nil
 }
 
-func (f *fakeBackend) CreateProject(name, rootPath string) (hearthProject, error) {
+func (f *fakeBackend) CreateProject(name, rootPath string) (thinagentProject, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.seq++
-	p := hearthProject{ID: fmt.Sprintf("proj-%d", f.seq), Name: name, RootPath: rootPath}
+	p := thinagentProject{ID: fmt.Sprintf("proj-%d", f.seq), Name: name, RootPath: rootPath}
 	f.projects = append(f.projects, p)
 	return p, nil
 }
 
-func (f *fakeBackend) StartRun(sessionID, projectID, text string) (hearthRunStart, error) {
+func (f *fakeBackend) StartRun(sessionID, projectID, text string) (thinagentRunStart, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.seq++
 	if sessionID == "" {
 		sessionID = fmt.Sprintf("sess-%d", f.seq)
-		f.sessions[sessionID] = &hearthSession{
+		f.sessions[sessionID] = &thinagentSession{
 			ID:        sessionID,
 			ProjectID: projectID,
 			Title:     text,
@@ -63,10 +63,10 @@ func (f *fakeBackend) StartRun(sessionID, projectID, text string) (hearthRunStar
 	runID := fmt.Sprintf("run-%d", f.seq)
 	msgID := fmt.Sprintf("msg-%d", f.seq)
 	sess.Messages = append(sess.Messages,
-		hearthMessage{ID: "u-" + msgID, Role: "user", Text: text, Parts: []hearthPart{{ID: "p0", Type: "text", Text: text}}},
-		hearthMessage{ID: msgID, Role: "assistant", Status: "streaming", Parts: []hearthPart{}},
+		thinagentMessage{ID: "u-" + msgID, Role: "user", Text: text, Parts: []thinagentPart{{ID: "p0", Type: "text", Text: text}}},
+		thinagentMessage{ID: msgID, Role: "assistant", Status: "streaming", Parts: []thinagentPart{}},
 	)
-	return hearthRunStart{RunID: runID, MessageID: msgID, Session: *sess}, nil
+	return thinagentRunStart{RunID: runID, MessageID: msgID, Session: *sess}, nil
 }
 
 func (f *fakeBackend) completeMessage(sessionID, msgID, reply, status string) {
@@ -80,7 +80,7 @@ func (f *fakeBackend) completeMessage(sessionID, msgID, reply, status string) {
 		if sess.Messages[i].ID == msgID {
 			sess.Messages[i].Status = status
 			sess.Messages[i].Text = reply
-			sess.Messages[i].Parts = []hearthPart{
+			sess.Messages[i].Parts = []thinagentPart{
 				{ID: "t1", Type: "tool_call", Data: map[string]any{"name": "read_file", "status": "done"}},
 				{ID: "p1", Type: "text", Text: reply},
 			}
@@ -95,14 +95,14 @@ func (f *fakeBackend) CancelRun(runID string) error {
 	return nil
 }
 
-func (f *fakeBackend) ActiveRuns() ([]hearthActiveRun, error) { return nil, nil }
+func (f *fakeBackend) ActiveRuns() ([]thinagentActiveRun, error) { return nil, nil }
 
-func (f *fakeBackend) GetSession(sessionID string) (hearthSession, error) {
+func (f *fakeBackend) GetSession(sessionID string) (thinagentSession, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	s, ok := f.sessions[sessionID]
 	if !ok {
-		return hearthSession{}, fmt.Errorf("not found")
+		return thinagentSession{}, fmt.Errorf("not found")
 	}
 	return *s, nil
 }
@@ -161,7 +161,7 @@ func TestAgentCardAndAuth(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&card); err != nil {
 		t.Fatal(err)
 	}
-	if card["name"] != "Hearth" {
+	if card["name"] != "ThinAgent" {
 		t.Fatalf("unexpected card name: %v", card["name"])
 	}
 
@@ -219,7 +219,7 @@ func TestSendGetFollowUpAndCancel(t *testing.T) {
 	// 2. Simulate completion event and verify tasks/get returns artifacts + completed state.
 	msgID := task.Metadata["messageId"].(string)
 	fb.completeMessage(task.ContextID, msgID, "All tests pass.", "done")
-	srv.OnRunEvent(hearthRunEvent{
+	srv.OnRunEvent(thinagentRunEvent{
 		Type:      "run.finished",
 		RunID:     task.ID,
 		SessionID: task.ContextID,
@@ -241,7 +241,7 @@ func TestSendGetFollowUpAndCancel(t *testing.T) {
 		t.Fatalf("expected response + tool_activity artifacts, got %+v", doneTask.Artifacts)
 	}
 
-	// 3. Follow-up message reusing contextId should stay in the same Hearth session.
+	// 3. Follow-up message reusing contextId should stay in the same ThinAgent session.
 	followRes := postRPC(t, ts.URL, "", "message/send", map[string]any{
 		"message": map[string]any{
 			"role":      "user",
@@ -312,9 +312,9 @@ func TestMessageStreamSSE(t *testing.T) {
 	// Emit a delta and completion from another goroutine.
 	go func() {
 		time.Sleep(15 * time.Millisecond)
-		srv.OnRunEvent(hearthRunEvent{Type: "part.delta", RunID: initial.ID, SessionID: initial.ContextID, MessageID: msgID, PartID: "p1", Delta: "hello "})
+		srv.OnRunEvent(thinagentRunEvent{Type: "part.delta", RunID: initial.ID, SessionID: initial.ContextID, MessageID: msgID, PartID: "p1", Delta: "hello "})
 		fb.completeMessage(initial.ContextID, msgID, "hello world", "done")
-		srv.OnRunEvent(hearthRunEvent{Type: "run.finished", RunID: initial.ID, SessionID: initial.ContextID, MessageID: msgID, Status: "done"})
+		srv.OnRunEvent(thinagentRunEvent{Type: "run.finished", RunID: initial.ID, SessionID: initial.ContextID, MessageID: msgID, Status: "done"})
 	}()
 
 	deltaEv := readSSE()

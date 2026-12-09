@@ -19,11 +19,11 @@ Unicode true
 ####
 ## The following information is taken from the wails_tools.nsh file, but they can be overwritten here.
 ####
-## !define INFO_PROJECTNAME    "my-project" # Default "Hearth"
-## !define INFO_COMPANYNAME    "Hearth Project" # Default "Hearth Project"
-## !define INFO_PRODUCTNAME    "Hearth Name" # Default "Hearth"
+## !define INFO_PROJECTNAME    "my-project" # Default "ThinAgent"
+## !define INFO_COMPANYNAME    "ThinAgent Project" # Default "ThinAgent Project"
+## !define INFO_PRODUCTNAME    "ThinAgent Name" # Default "ThinAgent"
 ## !define INFO_PRODUCTVERSION "1.0.0"     # Default "0.0.1"
-## !define INFO_COPYRIGHT      "(c) Now, Hearth Project" # Default "© 2026, Hearth Project"
+## !define INFO_COPYRIGHT      "(c) Now, ThinAgent Project" # Default "© 2026, ThinAgent Project"
 ###
 ## !define PRODUCT_EXECUTABLE  "Application.exe"      # Default "${INFO_PROJECTNAME}.exe"
 ## !define UNINST_KEY_NAME     "UninstKeyInRegistry"  # Default "${INFO_COMPANYNAME}${INFO_PRODUCTNAME}"

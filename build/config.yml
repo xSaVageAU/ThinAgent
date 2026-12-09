@@ -4,11 +4,11 @@ version: '3'
 
 # This information is used to generate the build assets.
 info:
-  companyName: "Hearth Project" # The name of the company
-  productName: "Hearth" # The name of the application
-  productIdentifier: "com.hearthproject.hearth" # The unique product identifier
+  companyName: "ThinAgent Project" # The name of the company
+  productName: "ThinAgent" # The name of the application
+  productIdentifier: "com.thinagentproject.thinagent" # The unique product identifier
   description: "Minimal, extensible, open-source AI agent chat app" # The application description
-  copyright: "(c) 2026, Hearth Project" # Copyright text
+  copyright: "(c) 2026, ThinAgent Project" # Copyright text
   comments: "Minimal, extensible, open-source AI agent chat app" # Comments
   version: "0.0.1" # The application version
 

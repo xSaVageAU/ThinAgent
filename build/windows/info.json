@@ -7,10 +7,10 @@
 		"0409": {
 			"FileVersion": "0.0.1",
 			"ProductVersion": "0.0.1",
-			"CompanyName": "Hearth Project",
+			"CompanyName": "ThinAgent Project",
 			"FileDescription": "Minimal, extensible, open-source AI agent chat app",
-			"LegalCopyright": "© 2026, Hearth Project",
-			"ProductName": "Hearth",
+			"LegalCopyright": "© 2026, ThinAgent Project",
+			"ProductName": "ThinAgent",
 			"Comments": "Minimal, extensible, open-source AI agent chat app"
 		}
 	}

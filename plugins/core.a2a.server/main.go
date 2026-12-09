@@ -1,5 +1,5 @@
 // Core plugin: Local A2A (Agent2Agent) HTTP/JSON-RPC/SSE server.
-// Exposes Hearth on 127.0.0.1:<port> so external agents (Claude Code, Antigravity, etc.)
+// Exposes ThinAgent on 127.0.0.1:<port> so external agents (Claude Code, Antigravity, etc.)
 // can delegate tasks, monitor live runs, and send follow-up messages.
 package main
 
@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hearth-project/hearth/pkg/sdk"
+	"github.com/thinagent-project/thinagent/pkg/sdk"
 )
 
 const defaultPort = 19420
@@ -23,14 +23,14 @@ type hostBackend struct {
 	host *sdk.Host
 }
 
-func (b *hostBackend) ListProjects() ([]hearthProject, error) {
-	var out []hearthProject
+func (b *hostBackend) ListProjects() ([]thinagentProject, error) {
+	var out []thinagentProject
 	err := b.host.Call("projects.list", nil, &out)
 	return out, err
 }
 
-func (b *hostBackend) CreateProject(name, rootPath string) (hearthProject, error) {
-	var out hearthProject
+func (b *hostBackend) CreateProject(name, rootPath string) (thinagentProject, error) {
+	var out thinagentProject
 	err := b.host.Call("projects.create", map[string]any{
 		"name":     name,
 		"rootPath": rootPath,
@@ -38,8 +38,8 @@ func (b *hostBackend) CreateProject(name, rootPath string) (hearthProject, error
 	return out, err
 }
 
-func (b *hostBackend) StartRun(sessionID, projectID, text string) (hearthRunStart, error) {
-	var out hearthRunStart
+func (b *hostBackend) StartRun(sessionID, projectID, text string) (thinagentRunStart, error) {
+	var out thinagentRunStart
 	err := b.host.Call("chat.startRun", map[string]any{
 		"sessionId": sessionID,
 		"projectId": projectID,
@@ -52,14 +52,14 @@ func (b *hostBackend) CancelRun(runID string) error {
 	return b.host.Call("chat.cancelRun", map[string]any{"runId": runID}, nil)
 }
 
-func (b *hostBackend) ActiveRuns() ([]hearthActiveRun, error) {
-	var out []hearthActiveRun
+func (b *hostBackend) ActiveRuns() ([]thinagentActiveRun, error) {
+	var out []thinagentActiveRun
 	err := b.host.Call("chat.activeRuns", nil, &out)
 	return out, err
 }
 
-func (b *hostBackend) GetSession(sessionID string) (hearthSession, error) {
-	var out hearthSession
+func (b *hostBackend) GetSession(sessionID string) (thinagentSession, error) {
+	var out thinagentSession
 	err := b.host.Call("session.get", map[string]any{"id": sessionID}, &out)
 	return out, err
 }
@@ -129,8 +129,8 @@ func stopHTTPServer() {
 func handle(_ context.Context, _ *sdk.Host, method string, params json.RawMessage) (any, error) {
 	if method == "event" {
 		var env struct {
-			Topic   string         `json:"topic"`
-			Payload hearthRunEvent `json:"payload"`
+			Topic   string            `json:"topic"`
+			Payload thinagentRunEvent `json:"payload"`
 		}
 		if json.Unmarshal(params, &env) == nil {
 			srvMu.Lock()

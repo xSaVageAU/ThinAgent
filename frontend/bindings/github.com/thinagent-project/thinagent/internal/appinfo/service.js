@@ -19,7 +19,7 @@ import * as $models from "./models.js";
  * @returns {$CancellablePromise<$models.Info>}
  */
 export function Info() {
-    return $Call.ByID(2910922354).then(/** @type {($result: any) => any} */(($result) => {
+    return $Call.ByID(2579101008).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType0($result);
     }));
 }

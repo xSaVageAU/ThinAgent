@@ -13,13 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hearth-project/hearth/pkg/sdk"
+	"github.com/thinagent-project/thinagent/pkg/sdk"
 )
 
 // TestMain doubles as a plugin backend when the host spawns the test binary:
-// the child inherits HEARTH_PLUGIN_TEST and serves JSON-RPC instead of tests.
+// the child inherits THINAGENT_PLUGIN_TEST and serves JSON-RPC instead of tests.
 func TestMain(m *testing.M) {
-	if os.Getenv("HEARTH_PLUGIN_TEST") != "1" {
+	if os.Getenv("THINAGENT_PLUGIN_TEST") != "1" {
 		os.Exit(m.Run())
 	}
 	err := sdk.Serve(func(host *sdk.Host, method string, params json.RawMessage) (any, error) {
@@ -162,7 +162,7 @@ func TestHostRunsPluginProcess(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), manifest, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HEARTH_PLUGIN_TEST", "1")
+	t.Setenv("THINAGENT_PLUGIN_TEST", "1")
 
 	h := NewHost([]string{root}, t.TempDir(), Deps{
 		Sessions: func() (any, error) { return []map[string]int{{"count": 2}, {"count": 3}}, nil },

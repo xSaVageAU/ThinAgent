@@ -1,5 +1,5 @@
 import {Events, WML, Window} from "@wailsio/runtime";
-import * as Chat from "../bindings/github.com/hearth-project/hearth/internal/chat/service.js";
+import * as Chat from "../bindings/github.com/thinagent-project/thinagent/internal/chat/service.js";
 
 import {initMenu, openAbout, syncTopbarMenu} from "./menu.js";
 import {initHub, openHub, toggleHub} from "./hub.js";
@@ -618,7 +618,7 @@ function renderChatFull() {
         const idTag = document.createElement("code");
         idTag.className = "session-banner-id";
         idTag.textContent = active.id;
-        idTag.title = "A2A contextId / Hearth sessionId";
+        idTag.title = "A2A contextId / ThinAgent sessionId";
         banner.append(left, idTag);
         thread.append(banner);
     }

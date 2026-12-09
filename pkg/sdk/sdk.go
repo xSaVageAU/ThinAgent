@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/hearth-project/hearth/pkg/rpc"
+	"github.com/thinagent-project/thinagent/pkg/rpc"
 )
 
 // Host calls back into the application (e.g. "sessions.list", "secrets.get", "service.call").

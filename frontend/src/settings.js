@@ -1,5 +1,5 @@
 import {Events} from "@wailsio/runtime";
-import * as Prefs from "../bindings/github.com/hearth-project/hearth/internal/settings/service.js";
+import * as Prefs from "../bindings/github.com/thinagent-project/thinagent/internal/settings/service.js";
 import {backToChat, currentView, registerView, showView, toggleView} from "./views.js";
 import {backButton, el, field, seg, slider} from "./widgets.js";
 

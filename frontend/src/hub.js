@@ -1,4 +1,4 @@
-import * as PluginSvc from "../bindings/github.com/hearth-project/hearth/internal/plugins/service.js";
+import * as PluginSvc from "../bindings/github.com/thinagent-project/thinagent/internal/plugins/service.js";
 import {getSetting, setSetting} from "./settings.js";
 import {backToChat, currentView, registerView, showView, toggleView} from "./views.js";
 import {backButton, el, field, row, seg, slider, toggle} from "./widgets.js";

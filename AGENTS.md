@@ -1,7 +1,7 @@
-# Hearth - contributor / agent handoff
+# ThinAgent - contributor / agent handoff
 
-Read this first, then `docs/VISION.md` and `docs/ARCHITECTURE.md`. "Hearth" is a placeholder name;
-see [Renaming](#renaming).
+Read this first, then `docs/VISION.md` and `docs/ARCHITECTURE.md`. Name tokens and the rename
+procedure are documented in [Renaming](#renaming).
 
 ## What this is
 
@@ -16,7 +16,7 @@ in the frontend. Plugins can still override renderers through `api.messages.regi
 
 ```sh
 wails3 dev                          # dev mode with hot reload (frontend + Go)
-wails3 build                        # builds frontend + bin/Hearth.exe
+wails3 build                        # builds frontend + bin/ThinAgent.exe
 go run ./scripts/build-plugins      # compile Go plugin backends (plugins/*/bin is gitignored)
 go test ./internal/... ./pkg/...    # focused tests; plugin integration tests need built backends
 wails3 generate bindings            # REQUIRED after changing exported methods on a Wails service
@@ -35,7 +35,7 @@ A bare `go build` has no frontend assets and gives a blank "no index.html" error
 | `internal/plugins` | manifest, host (spawn, JSON-RPC, 0.7s poll hot reload), roles/hooks, asset middleware |
 | `internal/settings` | flat dotted-key JSON store (`appearance.*`, `plugin.<id>.*`, `plugins.disabled`) |
 | `internal/secrets` | per-plugin secrets store, DPAPI-encrypted on Windows |
-| `internal/paths` | canonical data layout; `HEARTH_DATA_DIR` for isolated instances |
+| `internal/paths` | canonical data layout; `THINAGENT_DATA_DIR` for isolated instances |
 | `internal/appinfo` | name/version/license constants + About data |
 | `pkg/rpc`, `pkg/sdk` | JSON-RPC peer; Go plugin SDK |
 | `frontend/src/main.js` | chat/session rendering, streaming events, Copy action, window controls |
@@ -66,7 +66,7 @@ A bare `go build` has no frontend assets and gives a blank "no index.html" error
   exported methods are.
 - `frontend/bindings` is generated and contains the module path; regenerate after renaming.
 - `wails3 build` sometimes reports exit code 1 when piped through PowerShell; check
-  `bin/Hearth.exe` timestamp instead.
+  `bin/ThinAgent.exe` timestamp instead.
 - Plugin dev: rebuilding a backend binary or editing `ui/**`/`plugin.json` reloads it live.
 - Host integration tests now use the test binary as their own plugin backend; other plugin tests
   still need `go run ./scripts/build-plugins`.
@@ -82,14 +82,14 @@ A2A and self-extension are current development areas. Their interfaces and docs 
 
 ## Renaming
 
-Placeholder tokens (all case variants are handled):
+Name tokens (all case variants are handled):
 
 | Token | Meaning |
 |---|---|
-| `Hearth` / `hearth` / `HEARTH` | Product name (display / identifiers, binaries / constants) |
-| `hearth-project` | GitHub org (Go module: `github.com/hearth-project/hearth`) |
-| `com.hearthproject.hearth` | Bundle identifier (in `build/config.yml`) — set manually |
-| `Hearth Project` | Company name in build metadata — set manually |
+| `ThinAgent` / `thinagent` / `THINAGENT` | Product name (display / identifiers, binaries / constants) |
+| `thinagent-project` | GitHub org (Go module: `github.com/thinagent-project/thinagent`) |
+| `com.thinagentproject.thinagent` | Bundle identifier (in `build/config.yml`) — set manually |
+| `ThinAgent Project` | Company name in build metadata — set manually |
 
 ```sh
 go run ./scripts/rename -name Ember -org ember-ai -dry   # preview
@@ -99,5 +99,10 @@ go run ./scripts/rename -name Ember -org ember-ai        # apply
 Afterwards regenerate bindings with `wails3 generate bindings`. If build assets need refreshing,
 run `wails3 task common:update:build-assets` and prune non-Windows directories afterward.
 
-Rule for contributors: **never hardcode a different spelling of the name** (e.g. "Hearth-App",
-"hearthy") so the script stays reliable. Prefer `internal/appinfo` constants over repeating the name.
+The script leaves `docs/archive/**`, `docs/DECISIONS.md`, and `frontend/src/settings.js` alone on
+purpose: history, past decisions, and legacy saved-value matchers (`plugin:<oldname>.*`) must not
+be rewritten. Edit those by hand, and update the script's `oldName`/`oldOrg` constants so the next
+rename starts from the current name.
+
+Rule for contributors: **never hardcode a different spelling of the name** (e.g. "ThinAgent-App",
+"thinagenty") so the script stays reliable. Prefer `internal/appinfo` constants over repeating the name.

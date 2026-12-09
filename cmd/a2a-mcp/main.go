@@ -1,6 +1,6 @@
 // Command a2a-mcp is a lightweight stdio MCP server that bridges MCP clients
 // (such as Claude Code or Antigravity) to an A2A (Agent2Agent) HTTP server
-// (such as Hearth's core.a2a.server plugin).
+// (such as ThinAgent's core.a2a.server plugin).
 //
 // Usage:
 //
@@ -69,7 +69,7 @@ func (c *a2aClient) getJSON(path string) (json.RawMessage, error) {
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("cannot reach A2A server at %s: %w (is Hearth running with core.a2a.server enabled?)", c.baseURL, err)
+		return nil, fmt.Errorf("cannot reach A2A server at %s: %w (is ThinAgent running with core.a2a.server enabled?)", c.baseURL, err)
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
@@ -103,7 +103,7 @@ func (c *a2aClient) rpc(method string, params any) (json.RawMessage, error) {
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("cannot reach A2A server at %s: %w (is Hearth running with core.a2a.server enabled?)", c.baseURL, err)
+		return nil, fmt.Errorf("cannot reach A2A server at %s: %w (is ThinAgent running with core.a2a.server enabled?)", c.baseURL, err)
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
@@ -137,7 +137,7 @@ func (b *bridge) tools() []map[string]any {
 	return []map[string]any{
 		{
 			"name":        "a2a_agent_info",
-			"description": "Fetch the remote A2A agent card and (when connected to Hearth) the list of registered workspace projects.",
+			"description": "Fetch the remote A2A agent card and (when connected to ThinAgent) the list of registered workspace projects.",
 			"inputSchema": map[string]any{
 				"type":       "object",
 				"properties": map[string]any{},
@@ -145,7 +145,7 @@ func (b *bridge) tools() []map[string]any {
 		},
 		{
 			"name":        "a2a_send_task",
-			"description": "Delegate a new task to the A2A agent (Hearth) or send a follow-up message to an existing session/context. Returns a taskId and contextId (Hearth sessionId) for monitoring or follow-ups.",
+			"description": "Delegate a new task to the A2A agent (ThinAgent) or send a follow-up message to an existing session/context. Returns a taskId and contextId (ThinAgent sessionId) for monitoring or follow-ups.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -159,11 +159,11 @@ func (b *bridge) tools() []map[string]any {
 					},
 					"project_id": map[string]any{
 						"type":        "string",
-						"description": "Optional existing Hearth project ID.",
+						"description": "Optional existing ThinAgent project ID.",
 					},
 					"context_id": map[string]any{
 						"type":        "string",
-						"description": "Optional contextId (Hearth sessionId) to continue an existing conversation.",
+						"description": "Optional contextId (ThinAgent sessionId) to continue an existing conversation.",
 					},
 					"task_id": map[string]any{
 						"type":        "string",
@@ -189,7 +189,7 @@ func (b *bridge) tools() []map[string]any {
 					},
 					"context_id": map[string]any{
 						"type":        "string",
-						"description": "Optional contextId (Hearth sessionId) if you want the latest task in that session.",
+						"description": "Optional contextId (ThinAgent sessionId) if you want the latest task in that session.",
 					},
 				},
 			},
@@ -227,8 +227,8 @@ func (b *bridge) callTool(name string, rawArgs json.RawMessage) (any, error) {
 			return nil, err
 		}
 		out := map[string]any{"agentCard": card}
-		if projs, err := b.client.rpc("hearth/projects", map[string]any{}); err == nil {
-			out["hearthProjects"] = projs
+		if projs, err := b.client.rpc("thinagent/projects", map[string]any{}); err == nil {
+			out["thinagentProjects"] = projs
 		}
 		return toolJSONResult(out), nil
 
@@ -355,7 +355,7 @@ func (b *bridge) handleRequest(req mcpRequest) *mcpResponse {
 				"protocolVersion": mcpProtocolVersion,
 				"capabilities":    map[string]any{"tools": map[string]any{}},
 				"serverInfo": map[string]any{
-					"name":    "hearth-a2a-mcp",
+					"name":    "thinagent-a2a-mcp",
 					"version": "0.1.0",
 				},
 			},
@@ -444,7 +444,7 @@ func envOr(key, fallback string) string {
 func main() {
 	urlFlag := flag.String("url", envOr("A2A_URL", "http://127.0.0.1:19420"), "A2A server base URL")
 	tokenFlag := flag.String("token", envOr("A2A_TOKEN", ""), "Optional Bearer token for the A2A server")
-	sourceFlag := flag.String("source", envOr("A2A_SOURCE", "mcp"), "Caller label recorded in Hearth session metadata (e.g. claude-code, antigravity)")
+	sourceFlag := flag.String("source", envOr("A2A_SOURCE", "mcp"), "Caller label recorded in ThinAgent session metadata (e.g. claude-code, antigravity)")
 	flag.Parse()
 
 	b := &bridge{client: newA2AClient(*urlFlag, *tokenFlag, *sourceFlag)}

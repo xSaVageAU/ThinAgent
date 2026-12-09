@@ -1,10 +1,16 @@
 # Rename: Hearth → ThinAgent
 
-**Status:** Proposed
+**Status:** Archived (complete)
 **Created:** 2026-12-10
+**Archived:** 2026-12-10
+**Owner:** agent
+**Reviewer:** user
 **Area:** Product identity, build, docs
 **Origin:** Placeholder name decision #5 in `docs/DECISIONS.md`
 **Depends on:** nothing (mechanical rename + one data-dir migration)
+
+> Rename complete and archived (decision #20). The document keeps the old-to-new mapping as the
+> historical record; `scripts/rename` skips `docs/archive/**` for this reason.
 
 ## Why this exists
 
@@ -142,15 +148,20 @@ Paths are repo-relative; counts from `rg -i -c hearth`.
    package identity: an installed old MSIX will not upgrade in place. Document "uninstall the old
    package first" in the release note; NSIS install dir also changes to
    `C:\Program Files\ThinAgent Project\ThinAgent`.
+6. **Script exclusions.** The replacer must not rewrite semantics. Implemented in
+   `scripts/rename/main.go`: `archive` added to `skipDirs`, and `skipFiles` covers
+   `docs/DECISIONS.md` and `frontend/src/settings.js`; the active rename task doc is skipped
+   explicitly (the archive rule covers it once moved). A dry run before the rename reported 39
+   files after exclusions, and none of the protected files. `settings.js` gets its bindings import
+   changed by hand while the `plugin:hearth.themes-extra` matcher stays.
 
 ## Open questions
 
-- Org/repo: default `thinagent-project/thinagent` (script default: `<name>-project`). Confirm the
-  GitHub org/repo actually exists before shipping the About/repository link.
-- Keep `HEARTH_DATA_DIR` / `HEARTH_PLUGIN_DIRS` fallbacks indefinitely or drop after one release?
-  Recommendation: keep, cost is two `os.Getenv` calls.
-- Mechanical Go type names become `thinagentProject`, `thinagentRunEvent`, `thinagentMeta`. Accept
-  for consistency; no manual shortening in this task.
+- Org/repo: `thinagent-project/thinagent` (script default `<name>-project`). Settled.
+- `HEARTH_DATA_DIR` / `HEARTH_PLUGIN_DIRS` fallbacks are kept. Settled; cost is two `os.Getenv`
+  calls.
+- Mechanical Go type names become `thinagentProject`, `thinagentRunEvent`, `thinagentMeta`.
+  Accepted for consistency; no manual shortening in this task.
 
 ## Steps
 
@@ -170,7 +181,8 @@ Paths are repo-relative; counts from `rg -i -c hearth`.
 ## Verification
 
 - `rg -i hearth` returns only allowlisted hits: `docs/archive/**` (this task file once archived),
-  `docs/DECISIONS.md` #5, `frontend/src/settings.js` legacy matcher, git history.
+  `docs/DECISIONS.md` #5, `frontend/src/settings.js` legacy matcher, legacy constants/fallbacks in
+  `internal/paths`, `main.go`, and `scripts/rename`'s skip list, and git history.
 - `go test ./internal/... ./pkg/... ./cmd/...` passes; `go run ./scripts/build-plugins` then
   `go test ./plugins/...` passes.
 - `wails3 build` produces `bin/ThinAgent.exe`; launching it shows `ThinAgent` in the top bar,
@@ -190,6 +202,21 @@ Paths are repo-relative; counts from `rg -i -c hearth`.
 - Tests and plugin build pass; `bin/ThinAgent.exe` runs with working chat.
 - Existing installs migrate their data directory (or fall back) without manual steps.
 - Rename script's constants point at ThinAgent for future renames.
+
+## Outcome
+
+- Script exclusions added (`archive` dir, `DECISIONS.md`, `settings.js`, active task doc); dry run
+  went from 43 to 39 rewritten files.
+- Rename applied: 39 files rewritten plus the bindings import in `settings.js`, `DECISIONS.md` #20,
+  README/AGENTS prose, and script constants (now `ThinAgent`/`thinagent-project`).
+- Data migration implemented in `internal/paths` (`THINAGENT_DATA_DIR`, deprecated
+  `HEARTH_DATA_DIR`, one-time `Hearth` → `ThinAgent` root adoption) and `main.go`
+  (`THINAGENT_PLUGIN_DIRS`, deprecated `HEARTH_PLUGIN_DIRS`); covered by four `paths` tests.
+- Bindings regenerated under `frontend/bindings/github.com/thinagent-project/thinagent/`.
+- `go test ./internal/... ./pkg/... ./cmd/...` and `go test ./plugins/...` pass; `wails3 build`
+  produced `bin/ThinAgent.exe`.
+- Launched the build: window title `ThinAgent`; `%AppData%\Hearth` was adopted into
+  `%AppData%\ThinAgent` with sessions, settings, secrets, and plugin data intact.
 
 ## References
 

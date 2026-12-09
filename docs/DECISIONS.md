@@ -6,7 +6,7 @@
 | 2 | 2026-12-06 | Core has no agent tools; features come from plugins | accepted |
 | 3 | 2026-12-06 | Plugins are out-of-process, any language (Go + JS first for our own plugins) | accepted |
 | 4 | 2026-12-06 | Build plugin system before the agent loop | accepted |
-| 5 | 2026-12-06 | Placeholder name "Hearth", replaceable via `scripts/rename` | accepted (temporary) |
+| 5 | 2026-12-06 | Placeholder name "Hearth", replaceable via `scripts/rename` | accepted (temporary); superseded by #20 |
 | 6 | 2026-12-06 | Plugin transport: newline-delimited JSON-RPC 2.0 over stdio (`pkg/rpc`), kept behind an interface | accepted, implemented |
 | 7 | 2026-12-07 | Agent loop is a bundled **core plugin** (`agent.runner` role), not hardcoded in core | accepted |
 | 8 | 2026-12-06 | License: MIT | accepted |
@@ -21,3 +21,4 @@
 | 17 | 2026-12-10 | Keep A2A (`core.a2a.server` + `cmd/a2a-mcp`) and self-extension; remove demo plugins; move Markdown, tool cards, Copy, and extra themes into core | accepted |
 | 18 | 2026-12-10 | Delete `core.profiles` for now; revisit what a profile means later | accepted (deferred) |
 | 19 | 2026-12-10 | Consolidate docs into README, AGENTS, VISION, ARCHITECTURE, ROADMAP, and DECISIONS; fold PLUGINS/CUSTOMIZATION/RENAMING into them | accepted |
+| 20 | 2026-12-10 | Rename product to "ThinAgent" (`thinagent-project` org, `THINAGENT_*` env vars, `%AppData%\ThinAgent` data root); one-time migration from `Hearth` roots and deprecated `HEARTH_*` env fallbacks; archive, `DECISIONS.md`, and legacy saved-value matchers are hand-edited | accepted, implemented |

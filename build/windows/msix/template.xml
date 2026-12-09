@@ -8,15 +8,15 @@
         AllowPromptForPassword="false">
     </Settings>
     <Installer
-        Path="Hearth.exe"
+        Path="ThinAgent.exe"
         Arguments=""
-        InstallLocation="C:\Program Files\Hearth Project\Hearth">
+        InstallLocation="C:\Program Files\ThinAgent Project\ThinAgent">
     </Installer>
     <PackageInformation
-        PackageName="Hearth"
-        PackageDisplayName="Hearth"
-        PublisherName="CN=Hearth Project"
-        PublisherDisplayName="Hearth Project"
+        PackageName="ThinAgent"
+        PackageDisplayName="ThinAgent"
+        PublisherName="CN=ThinAgent Project"
+        PublisherDisplayName="ThinAgent Project"
         Version="0.0.1.0"
         PackageDescription="Minimal, extensible, open-source AI agent chat app">
         <Capabilities>
@@ -25,10 +25,10 @@
         </Capabilities>
         <Applications>
             <Application
-                Id="com.hearthproject.hearth"
+                Id="com.thinagentproject.thinagent"
                 Description="Minimal, extensible, open-source AI agent chat app"
-                DisplayName="Hearth"
-                ExecutableName="Hearth.exe"
+                DisplayName="ThinAgent"
+                ExecutableName="ThinAgent.exe"
                 EntryPoint="Windows.FullTrustApplication">
                 
             </Application>
@@ -41,13 +41,13 @@
         </Dependencies>
         <Properties>
             <Framework>false</Framework>
-            <DisplayName>Hearth</DisplayName>
-            <PublisherDisplayName>Hearth Project</PublisherDisplayName>
+            <DisplayName>ThinAgent</DisplayName>
+            <PublisherDisplayName>ThinAgent Project</PublisherDisplayName>
             <Description>Minimal, extensible, open-source AI agent chat app</Description>
             <Logo>Assets\AppIcon.png</Logo>
         </Properties>
     </PackageInformation>
-    <SaveLocation PackagePath="Hearth.msix" />
+    <SaveLocation PackagePath="ThinAgent.msix" />
     <PackageIntegrity>
         <CertificatePath></CertificatePath>
     </PackageIntegrity>
