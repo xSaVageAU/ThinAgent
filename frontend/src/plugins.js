@@ -207,7 +207,7 @@ function makeApi(info, entry) {
         /** Register a collapsible/toggleable section in the right-side Inspector panel. */
         inspector: {
             addSection(def) {
-                const off = registerInspectorSection(id, def);
+                const off = registerInspectorSection(id, def, info.manifest.name);
                 entry.disposers.push(off);
                 return off;
             },

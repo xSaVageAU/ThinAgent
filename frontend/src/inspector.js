@@ -6,7 +6,7 @@ const CUSTOMIZE_ICON =
     '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' +
     '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="11" cy="18" r="2" fill="currentColor"/></svg>';
 
-/** @type {{key: string, pluginId: string, id: string, title: string, order: number, render: (el: HTMLElement, ctx: object) => void}[]} */
+/** @type {{key: string, pluginId: string, pluginName: string, id: string, title: string, order: number, render: (el: HTMLElement, ctx: object) => void}[]} */
 let sections = [];
 let getContext = () => ({});
 let isOpen = true;
@@ -28,10 +28,10 @@ function toggleSectionVisible(key, visible) {
     renderInspector();
 }
 
-export function registerInspectorSection(pluginId, {id, title, order = 0, render}) {
+export function registerInspectorSection(pluginId, {id, title, order = 0, render}, pluginName = pluginId) {
     const key = `${pluginId}:${id}`;
     sections = sections.filter((s) => s.key !== key);
-    sections.push({key, pluginId, id, title, order, render});
+    sections.push({key, pluginId, pluginName, id, title, order, render});
     sections.sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
     renderInspector();
     return () => {
@@ -117,17 +117,30 @@ export function renderInspector() {
             none.textContent = "No sections registered.";
             cust.append(none);
         } else {
+            const groups = new Map();
             for (const s of sections) {
-                const row = document.createElement("label");
-                row.className = "inspector-toggle-row";
-                const cb = document.createElement("input");
-                cb.type = "checkbox";
-                cb.checked = !hidden.has(s.key);
-                cb.addEventListener("change", () => toggleSectionVisible(s.key, cb.checked));
-                const name = document.createElement("span");
-                name.textContent = s.title;
-                row.append(cb, name);
-                cust.append(row);
+                if (!groups.has(s.pluginId)) groups.set(s.pluginId, {name: s.pluginName || s.pluginId, items: []});
+                groups.get(s.pluginId).items.push(s);
+            }
+            let first = true;
+            for (const {name, items} of groups.values()) {
+                const groupHead = document.createElement("div");
+                groupHead.className = "inspector-cust-group" + (first ? " first" : "");
+                groupHead.textContent = name;
+                cust.append(groupHead);
+                first = false;
+                for (const s of items) {
+                    const row = document.createElement("label");
+                    row.className = "inspector-toggle-row";
+                    const cb = document.createElement("input");
+                    cb.type = "checkbox";
+                    cb.checked = !hidden.has(s.key);
+                    cb.addEventListener("change", () => toggleSectionVisible(s.key, cb.checked));
+                    const label = document.createElement("span");
+                    label.textContent = s.title;
+                    row.append(cb, label);
+                    cust.append(row);
+                }
             }
         }
         body.append(cust);
