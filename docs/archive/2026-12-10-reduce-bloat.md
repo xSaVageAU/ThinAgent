@@ -1,13 +1,13 @@
 # Reduce bloat: Windows-only, plugin pruning, docs cleanup
 
-**Status:** Complete (Phases 1–4)
+**Status:** Archived (complete)
 **Created:** 2026-12-10
-**Last updated:** 2026-12-10
-**Owner:** agent (executes after review)
+**Archived:** 2026-12-10
+**Owner:** agent
 **Reviewer:** user
 
-This is a living task document. Update the checkboxes and the Progress log as work lands.
-Record new findings instead of rewriting history. Do not silently delete untracked work.
+> This cleanup is complete and archived. Current work is tracked in [ROADMAP.md](../ROADMAP.md).
+> Create a new task document if scope changes.
 
 ## Locked decisions
 
