@@ -17,6 +17,7 @@ in the frontend. Plugins can still override renderers through `api.messages.regi
 ```sh
 wails3 dev                          # dev mode with hot reload (frontend + Go)
 wails3 build                        # builds frontend + bin/ThinAgent.exe
+go build -o build.exe ./cmd/build   # compile the all-in-one builder: plugins + app
 go run ./scripts/build-plugins      # compile Go plugin backends (plugins/*/bin is gitignored)
 go test ./internal/... ./pkg/...    # focused tests; plugin integration tests need built backends
 wails3 generate bindings            # REQUIRED after changing exported methods on a Wails service
@@ -32,7 +33,8 @@ A bare `go build` has no frontend assets and gives a blank "no index.html" error
 |---|---|
 | `main.go` | wiring: services, plugin host, asset middleware, frameless Windows window |
 | `internal/chat` | projects/sessions, JSON-per-session store, typed parts, async run lifecycle, slash routing |
-|`internal/plugins`|manifest, host (spawn, JSON-RPC, 0.7s poll hot reload), roles/hooks, asset middleware|
+| `internal/plugins` | manifest, host (spawn, JSON-RPC, 0.7s poll hot reload), roles/hooks, asset middleware |
+| `internal/pluginbuild` | manifest discovery + per-language backend builders (`build.exe`, `scripts/build-plugins`) |
 |`internal/procreg`|child-process registry: records backend and plugin child PIDs, reaps orphans on launch, clears on shutdown|
 | `internal/settings` | flat dotted-key JSON store (`appearance.*`, `plugin.<id>.*`, `plugins.disabled`) |
 | `internal/secrets` | per-plugin secrets store, DPAPI-encrypted on Windows |
@@ -50,6 +52,7 @@ A bare `go build` has no frontend assets and gives a blank "no index.html" error
 | `frontend/public/style.css` | all styling, built-in themes, core renderer styles |
 | `plugins/` | 8 bundled plugins (see `docs/ARCHITECTURE.md`) |
 | `cmd/a2a-mcp` | MCP→A2A bridge for external agents |
+| `cmd/build` | `build.exe`: compiles plugin backends (per-language builders; Go today), then runs `wails3 build` |
 | `build/windows` | Windows icon, manifest, NSIS/MSIX assets |
 | `docs/tasks/` | `proposed/` ideas and `active/` work, with an index in `README.md` |
 | `docs/archive/` | archive of completed tasks |

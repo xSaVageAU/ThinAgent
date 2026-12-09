@@ -6,42 +6,27 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
+
+	"github.com/thinagent-project/thinagent/internal/pluginbuild"
 )
 
 func main() {
-	dirs, _ := filepath.Glob(filepath.Join("plugins", "*", "plugin.json"))
-	failed := false
-	for _, mf := range dirs {
-		var m struct {
-			ID      string
-			Backend *struct{ Command string }
-		}
-		b, _ := os.ReadFile(mf)
-		if json.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), &m) != nil || m.Backend == nil {
-			continue
-		}
-		dir := filepath.Dir(mf)
-		if _, err := os.Stat(filepath.Join(dir, "main.go")); err != nil {
-			continue // not a Go plugin (e.g. Rust)
-		}
-		out := filepath.Join(dir, filepath.FromSlash(m.Backend.Command))
-		if filepath.Ext(out) == "" {
-			out += ".exe"
-		}
-		cmd := exec.Command("go", "build", "-o", out, "./"+filepath.ToSlash(dir))
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		fmt.Println("building", m.ID, "->", out)
-		if err := cmd.Run(); err != nil {
-			failed = true
-		}
+	root, err := pluginbuild.FindRoot(".")
+	if err != nil {
+		fatal(err)
 	}
-	if failed {
-		os.Exit(1)
+	plugins, err := pluginbuild.Discover(root)
+	if err != nil {
+		fatal(err)
 	}
+	if err := pluginbuild.Build(root, plugins, os.Stdout); err != nil {
+		fatal(err)
+	}
+}
+
+func fatal(err error) {
+	fmt.Fprintln(os.Stderr, "build-plugins:", err)
+	os.Exit(1)
 }

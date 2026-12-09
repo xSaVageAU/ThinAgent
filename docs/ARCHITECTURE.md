@@ -88,7 +88,7 @@ A plugin is a directory containing `plugin.json`. Directories are searched in or
   "name": "Example",
   "version": "0.1.0",
   "apiVersion": "0",
-  "backend": { "command": "bin/example" },
+  "backend": { "command": "bin/example", "language": "go" },
   "ui": { "entry": "ui/index.js" },
   "contributes": {
     "roles": [{ "role": "tools.provider" }],
@@ -102,7 +102,11 @@ A plugin is a directory containing `plugin.json`. Directories are searched in or
 
 Every part is optional: a theme pack is only a manifest; a UI-only plugin has no backend. Backend
 commands are relative to the plugin directory and get `.exe` appended on Windows. `backend.args` is
-supported. Setting types are `bool`, `string`, `number` (with `min`/`max`/`step`), `enum`, and `secret`.
+supported. `backend.language` (`go` today) picks the build toolchain used by `build.exe`; when it is
+omitted, a `main.go` in the plugin directory means a Go backend, and a backend with neither a
+language nor recognizable sources is treated as prebuilt and left alone. A declared language with no
+registered builder fails the build by name. Setting types are `bool`, `string`, `number` (with
+`min`/`max`/`step`), `enum`, and `secret`.
 
 ### Backend protocol
 

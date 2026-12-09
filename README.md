@@ -28,7 +28,10 @@ Windows 10/11, Go 1.26+, Node, and the [wails3 CLI](https://v3alpha.wails.io/get
 ```sh
 wails3 dev                          # hot-reloading dev mode
 wails3 build                        # production build into bin/ThinAgent.exe
-go run ./scripts/build-plugins      # compile Go plugin backends
+go build -o build.exe ./cmd/build   # compile the all-in-one builder
+go run ./cmd/build                  # same thing without a binary: plugins + app
+./build.exe -clean                  # wipe built binaries, rebuild everything
+go run ./scripts/build-plugins      # compile Go plugin backends only
 go test ./internal/... ./pkg/...    # focused tests
 ```
 
