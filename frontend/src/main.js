@@ -15,6 +15,12 @@ import {backToChat, currentView, onViewChange, registerView, showView} from "./v
 // Enables data-wml-openURL links so they open in the system browser.
 WML.Enable();
 
+// Wails' frameless resize hit zone is `system.resizeHandleWidth` CSS px from the
+// window edge. Keep the content gutter (style.css) wider than that so a
+// scrollbar can never sit in the hit zone and swallow resize mouse events.
+const resizeHandleWidth = Number(window._wails?.flags?.system?.resizeHandleWidth) || 4;
+document.documentElement.style.setProperty("--resize-gutter", `${Math.max(6, Math.ceil(resizeHandleWidth) + 2)}px`);
+
 const TRASH_ICON =
     '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' +
     '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
