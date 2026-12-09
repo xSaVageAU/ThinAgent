@@ -15,7 +15,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -76,12 +75,10 @@ var modelCategoryOrder = []string{
 	"embeddings", "rerank", "transcription", "audio",
 }
 
-// Sort keys accepted by models.list. OpenRouter supports most-popular, newest,
-// and top-weekly server-side; "oldest" is derived locally from created.
+// Sort keys accepted by models.list, all served by OpenRouter.
 const (
 	sortMostPopular = "most-popular"
 	sortNewest      = "newest"
-	sortOldest      = "oldest"
 	sortTopWeekly   = "top-weekly"
 )
 
@@ -166,7 +163,7 @@ func readAPIKey(host *sdk.Host) (string, error) {
 
 // listModels serves the catalogue for the model picker. It answers from memory,
 // then from the on-disk warm cache, and only hits the network on a cold cache.
-// params: {"sort": "most-popular"|"newest"|"oldest"|"top-weekly", "refresh": true}.
+// params: {"sort": "most-popular"|"newest"|"top-weekly", "refresh": true}.
 func listModels(ctx context.Context, host *sdk.Host, params json.RawMessage) ([]modelInfo, error) {
 	var req struct {
 		Sort    string `json:"sort"`
@@ -217,31 +214,10 @@ func listModels(ctx context.Context, host *sdk.Host, params json.RawMessage) ([]
 	return items, nil
 }
 
-// loadModelsFromAPI fetches one ordering. Oldest has no server-side sort, so it
-// is derived locally from the full catalogue.
+// loadModelsFromAPI fetches one ordering from OpenRouter.
 func loadModelsFromAPI(ctx context.Context, host *sdk.Host, baseURL, sortKey string) ([]modelInfo, error) {
 	apiKey, _ := readAPIKey(host) // /models is public; send the key when present.
-	apiSort := sortKey
-	if sortKey == sortOldest {
-		apiSort = ""
-	}
-	items, err := fetchModels(ctx, baseURL, apiKey, apiSort)
-	if err != nil {
-		return nil, err
-	}
-	if sortKey == sortOldest {
-		sort.SliceStable(items, func(i, j int) bool {
-			a, b := items[i].Created, items[j].Created
-			if a == 0 || b == 0 {
-				return a != 0 && b == 0
-			}
-			if a != b {
-				return a < b
-			}
-			return items[i].Name < items[j].Name
-		})
-	}
-	return items, nil
+	return fetchModels(ctx, baseURL, apiKey, sortKey)
 }
 
 // onInit warms the on-disk catalogue when the plugin starts, so the picker can
@@ -250,7 +226,7 @@ func loadModelsFromAPI(ctx context.Context, host *sdk.Host, baseURL, sortKey str
 func onInit(host *sdk.Host) {
 	baseURL := strings.TrimRight(getSettingStr(host, "baseUrl", defaultBaseURL), "/")
 	var wg sync.WaitGroup
-	for _, sortKey := range []string{sortMostPopular, sortNewest, sortOldest, sortTopWeekly} {
+	for _, sortKey := range []string{sortMostPopular, sortNewest, sortTopWeekly} {
 		path := modelsCachePath(host, baseURL, sortKey)
 		if sortKey != sortMostPopular {
 			if entry, ok := readDiskModels(path); ok && time.Since(entry.at) < modelsDiskTTL {
@@ -370,8 +346,6 @@ func normalizeModelSort(s string) string {
 	switch strings.TrimSpace(s) {
 	case sortNewest:
 		return sortNewest
-	case sortOldest:
-		return sortOldest
 	case sortTopWeekly:
 		return sortTopWeekly
 	default:

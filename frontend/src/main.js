@@ -9,6 +9,7 @@ import {createToolCardPart} from "./toolcard.js";
 import {initInspector, renderInspector, toggleInspector} from "./inspector.js";
 import {getSetting, init as initSettings, onSettingChange, openSettings, setSetting, toggleSettings} from "./settings.js";
 import {initModes, isPluginMode} from "./modes.js";
+import {initModelPicker} from "./modelpicker.js";
 import {backToChat, currentView, onViewChange, registerView, showView} from "./views.js";
 
 // Enables data-wml-openURL links so they open in the system browser.
@@ -1195,7 +1196,7 @@ initSettings().then(() => {
             };
         },
     });
-    return initPlugins({onChange: render});
+    return initPlugins({onChange: render}).then(() => initModelPicker());
 });
 initMenu(
     {"new-chat": newChatInMode, settings: () => openSettings(), plugins: () => openHub(), about: openAbout},

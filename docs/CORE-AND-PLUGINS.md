@@ -212,7 +212,7 @@ This matches the deferred-sandboxing stance in the decision log.
 | Plugin | Backend | Roles | Hooks | UI | Notes / current assumptions |
 |---|---|---|---|---|---|
 | `core.agent` | Go | `agent.runner` (default) | calls `agent.beforeTurn`, `tool.beforeCall` | — | Merges every `tools.provider`; calls active `llm.provider` via `service.stream`; emits text/reasoning/tool_call parts and `model`/`usage`/`steps` meta |
-| `core.provider.openrouter` | Go | `llm.provider` (default) | — | model switcher | SSE streaming, tool calls, usage/cost; secret `apiKey` |
+| `core.provider.openrouter` | Go | `llm.provider` (default) | — | — | SSE streaming, tool calls, usage/cost; `models.list` catalogue consumed by the core model picker; secret `apiKey` |
 | `core.tools.dev` | Go | `tools.provider` | — | — | `read_file`, `write_file`, `edit_file`, `list_dir`, `run_shell`; project-root scoped unless `allowOutsideProject` |
 | `core.git` | Go | — | — | Inspector | Branch/ahead-behind, line stats, diff viewer; backend methods take `project.rootPath` from the Inspector context |
 | `core.memory` | Go | `tools.provider` | `agent.beforeTurn` (50) | Inspector | Global/project Markdown memories; injects `AGENTS.md`/`CLAUDE.md` |
@@ -226,7 +226,7 @@ Not a plugin: `cmd/a2a-mcp`, a separate stdio MCP→A2A bridge binary (`bin/a2a-
 
 | Path | Writer |
 |---|---|
-| `settings.json` | core (`appearance.*`, `role.*`, `plugins.disabled`) and plugins (`plugin.<id>.*`) |
+| `settings.json` | core (`appearance.*`, `models.*`, `role.*`, `plugins.disabled`, and the picker's `plugin.<id>.model`) and plugins (`plugin.<id>.*`) |
 | `secrets.json` | core, keyed per plugin id |
 | `sessions/` (`_projects.json`, `<id>.json`) | core only; plugins mutate through host methods |
 | `plugin-data/<id>/state.json`, `cache/`, data | that plugin |

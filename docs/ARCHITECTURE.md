@@ -34,7 +34,7 @@ flowchart LR
 | Plugin | Contribution |
 |---|---|
 | `core.agent` | `agent.runner` streaming loop; discovers tools and calls the active provider |
-| `core.provider.openrouter` | `llm.provider`; OpenRouter streaming, tool calls, model switcher, usage/cost |
+| `core.provider.openrouter` | `llm.provider`; OpenRouter streaming, tool calls, model catalogue, usage/cost |
 | `core.tools.dev` | `tools.provider`; project-scoped file, grep, and shell tools |
 | `core.git` | Inspector Git status, branch/ahead-behind, line stats, diff viewer |
 | `core.memory` | `tools.provider` + `agent.beforeTurn`; global/project Markdown memories and instructions |
@@ -143,6 +143,22 @@ same protocol.
 - `api.events.on(name, cb)` — subscribes to this plugin backend's `ui.emit` events; returns an unsubscribe
 - `api.requestRender()`
 - `api.call(method, params)` (calls this plugin's own backend)
+
+### Model picker and provider contract
+
+The composer model picker is core UI (`frontend/src/modelpicker.js`). It lists every running plugin
+contributing the `llm.provider` role, calls each provider's `models.list` method, and writes
+`plugin.<id>.model` plus `role.llm.provider` when a row is chosen. Favorites are app settings
+(`models.favorites`) keyed by provider id, so the Favorites tab aggregates every running provider.
+
+A provider plugin appears in the picker by contributing `llm.provider`, declaring a `model` setting
+that its completion handler reads, and implementing:
+
+- `models.list` — `{sort, refresh}` → `[{id, name, contextLength?, promptPrice?, completionPrice?,
+  categories?}]`. `categories` uses the shared type ids: `text`, `image`, `video`, `speech`,
+  `decisions`, `embeddings`, `rerank`, `transcription`, `audio`. `sort` is one of
+  `most-popular`, `newest`, `top-weekly`; a provider may ignore it.
+- `llm.complete` (or the provider's streaming equivalent) — reads `plugin.<id>.model`.
 
 ### Modes
 

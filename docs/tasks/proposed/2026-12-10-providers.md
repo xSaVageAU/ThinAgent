@@ -42,6 +42,12 @@ and each has different streaming, tool-call, cache, and auth behavior.
 - Composer/model-selection UX that does not hardcode a provider.
 - Docs for adding another provider.
 
+## Progress
+
+- 2026-12-10: provider-agnostic core model picker (`frontend/src/modelpicker.js`) landed. Providers
+  expose `models.list`, declare a `model` setting, and are selected via `role.llm.provider`;
+  favorites live in `models.favorites`. OpenRouter is still the only provider.
+
 ## References
 
 - `plugins/core.provider.openrouter/`
