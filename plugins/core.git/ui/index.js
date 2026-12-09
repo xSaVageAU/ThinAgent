@@ -13,6 +13,74 @@ function baseName(p) {
     return parts[parts.length - 1] || p;
 }
 
+const DIFF_TOKEN = /[\p{L}\p{N}_$]+|\s+|[^\s]/gu;
+
+function tokenizeLine(text) {
+    return text.match(DIFF_TOKEN) ?? [];
+}
+
+// LCS over tokens of a removed/added line pair. Returns per-token "changed" flags.
+function diffTokens(a, b) {
+    const n = a.length;
+    const m = b.length;
+    const del = new Array(n).fill(true);
+    const add = new Array(m).fill(true);
+    if (n * m > 250000) return [del, add]; // pathological line, keep it plain
+    const cols = m + 1;
+    const dp = new Uint32Array((n + 1) * cols);
+    for (let i = n - 1; i >= 0; i--) {
+        const row = i * cols;
+        const next = row + cols;
+        for (let j = m - 1; j >= 0; j--) {
+            dp[row + j] = a[i] === b[j]
+                ? dp[next + j + 1] + 1
+                : Math.max(dp[next + j], dp[row + j + 1]);
+        }
+    }
+    for (let i = 0, j = 0; i < n && j < m;) {
+        if (a[i] === b[j]) {
+            del[i] = false;
+            add[j] = false;
+            i++;
+            j++;
+        } else if (dp[(i + 1) * cols + j] >= dp[i * cols + j + 1]) i++;
+        else j++;
+    }
+    // Whitespace stays plain: only differing visible tokens flare.
+    for (let i = 0; i < n; i++) if (!a[i].trim()) del[i] = false;
+    for (let j = 0; j < m; j++) if (!b[j].trim()) add[j] = false;
+    // Bridge gaps: whitespace between two changed tokens is part of the same run.
+    for (let i = 1; i < n - 1; i++) if (!a[i].trim() && del[i - 1] && del[i + 1]) del[i] = true;
+    for (let j = 1; j < m - 1; j++) if (!b[j].trim() && add[j - 1] && add[j + 1]) add[j] = true;
+    return [del, add];
+}
+
+// Pair each run of removed lines with the run of added lines right after it, so the
+// exact changed words can be marked on both sides. Unpaired lines stay unmarked.
+function annotateLineChanges(lines) {
+    const marks = new Array(lines.length).fill(null);
+    let i = 0;
+    while (i < lines.length) {
+        if (!lines[i].startsWith("-")) {
+            i++;
+            continue;
+        }
+        const dStart = i;
+        while (i < lines.length && lines[i].startsWith("-")) i++;
+        const aStart = i;
+        while (i < lines.length && lines[i].startsWith("+")) i++;
+        const pairs = Math.min(i - aStart, aStart - dStart);
+        for (let k = 0; k < pairs; k++) {
+            const dTokens = tokenizeLine(lines[dStart + k].slice(1));
+            const aTokens = tokenizeLine(lines[aStart + k].slice(1));
+            const [delMarks, addMarks] = diffTokens(dTokens, aTokens);
+            marks[dStart + k] = {prefix: "-", tokens: dTokens, changed: delMarks};
+            marks[aStart + k] = {prefix: "+", tokens: aTokens, changed: addMarks};
+        }
+    }
+    return marks;
+}
+
 export function activate(api) {
     const style = document.createElement("style");
     style.textContent = `
@@ -171,6 +239,15 @@ dialog.git-diff-modal::backdrop {
 .git-diff-line.hunk { background: rgba(var(--accent-rgb), 0.1); color: var(--accent); margin-top: 6px; padding-top: 2px; padding-bottom: 2px; }
 .git-diff-line.hunk:first-child { margin-top: 0; }
 .git-diff-line.meta { color: var(--faint); }
+.git-diff-word { border-radius: 2px; }
+.git-diff-line.add .git-diff-word {
+    background: rgba(76, 195, 138, 0.45);
+    color: #e2fff1;
+}
+.git-diff-line.del .git-diff-word {
+    background: rgba(229, 115, 107, 0.45);
+    color: #ffe6e3;
+}
 `;
     document.head.append(style);
 
@@ -264,16 +341,34 @@ dialog.git-diff-modal::backdrop {
 
                 const linesEl = document.createElement("div");
                 linesEl.className = "git-diff-lines";
-                for (const line of sec.lines) {
+                const marks = annotateLineChanges(sec.lines);
+                sec.lines.forEach((line, idx) => {
                     const row = document.createElement("div");
                     let cls = "git-diff-line";
                     if (line.startsWith("@@")) cls += " hunk";
                     else if (line.startsWith("+")) cls += " add";
                     else if (line.startsWith("-")) cls += " del";
                     row.className = cls;
-                    row.textContent = line || " ";
+                    const mark = marks[idx];
+                    if (mark) {
+                        row.append(mark.prefix);
+                        for (let t = 0; t < mark.tokens.length; t++) {
+                            if (!mark.changed[t]) {
+                                row.append(mark.tokens[t]);
+                                continue;
+                            }
+                            let text = mark.tokens[t];
+                            while (t + 1 < mark.tokens.length && mark.changed[t + 1]) text += mark.tokens[++t];
+                            const spot = document.createElement("span");
+                            spot.className = "git-diff-word";
+                            spot.textContent = text;
+                            row.append(spot);
+                        }
+                    } else {
+                        row.textContent = line || " ";
+                    }
                     linesEl.append(row);
-                }
+                });
                 det.append(linesEl);
                 body.append(det);
             }
