@@ -8,7 +8,7 @@ import {createMarkdownPart} from "./markdown.js";
 import {createToolCardPart} from "./toolcard.js";
 import {initInspector, renderInspector, toggleInspector} from "./inspector.js";
 import {getSetting, init as initSettings, onSettingChange, openSettings, setSetting, toggleSettings} from "./settings.js";
-import {initModes, isPluginMode} from "./modes.js";
+import {initModes, isPluginMode, syncModesTopbar} from "./modes.js";
 import {initModelPicker} from "./modelpicker.js";
 import {backToChat, currentView, onViewChange, registerView, showView} from "./views.js";
 
@@ -1074,11 +1074,13 @@ function syncTopbarButtons() {
         vis[id] = show;
         button.hidden = !show;
     }
+    vis.modes = getSetting("topbar.show.modes") !== false;
     syncTopbarMenu(vis);
+    syncModesTopbar();
 }
 
 function toggleTopbarButton(id) {
-    if (!(id in TOPBAR_BUTTONS)) return;
+    if (id !== "modes" && !(id in TOPBAR_BUTTONS)) return;
     const currentlyShown = getSetting(`topbar.show.${id}`) !== false;
     setSetting(`topbar.show.${id}`, !currentlyShown);
     syncTopbarButtons();

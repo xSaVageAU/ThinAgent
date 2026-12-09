@@ -46,7 +46,10 @@ export const MODE_UI = Object.freeze({
 
 const appEl = () => document.getElementById("app");
 const rootEl = () => document.getElementById("mode-root");
-const modeMenu = () => document.getElementById("mode-submenu");
+/** Every menu that lists the available modes: the app-menu submenu and the top bar dropdown. */
+const modeMenus = () => ["mode-submenu", "modes-menu"]
+    .map((id) => document.getElementById(id))
+    .filter(Boolean);
 const modeMenuWrap = () => document.getElementById("mode-submenu-wrap");
 
 export const currentModeId = () => activeId;
@@ -143,8 +146,7 @@ export function activateMode(key = "") {
 }
 
 export function initModes() {
-    const menu = modeMenu();
-    if (menu) {
+    for (const menu of modeMenus()) {
         menu.addEventListener("click", (e) => {
             const item = e.target.closest("[data-mode-key]");
             if (item) activateMode(item.dataset.modeKey);
@@ -191,41 +193,57 @@ function leaveMode(clearPersisted) {
     notify();
 }
 
+/** Show/hide the top bar "Modes" button (needs modes, and `topbar.show.modes`). */
+export function syncModesTopbar() {
+    const button = document.getElementById("modes-menu-btn");
+    const topWrap = document.getElementById("modes-menu-wrap");
+    if (!button || !topWrap) return;
+    topWrap.hidden = modes.size === 0 || getSetting("topbar.show.modes") === false;
+    const active = modes.get(activeId);
+    button.classList.toggle("active", Boolean(active));
+    button.title = active ? `Current mode: ${active.label}` : "Workspace mode";
+}
+
 function syncSwitcher() {
     const wrap = modeMenuWrap();
-    const menu = modeMenu();
-    if (!wrap || !menu) return;
+    const menus = modeMenus();
+    if (!wrap || menus.length === 0) return;
 
     const items = listModes();
     wrap.hidden = items.length === 0;
     if (items.length === 0) {
-        menu.hidden = true;
+        for (const menu of menus) menu.hidden = true;
         document.getElementById("mode-submenu-btn")?.setAttribute("aria-expanded", "false");
+        document.getElementById("modes-menu-btn")?.setAttribute("aria-expanded", "false");
     }
+    syncModesTopbar();
 
     const labels = new Map();
     for (const m of items) labels.set(m.label, (labels.get(m.label) || 0) + 1);
 
-    menu.replaceChildren();
-    for (const row of [{key: "", label: "Default"}, ...items.map((m) => ({
+    const rows = [{key: "", label: "Default"}, ...items.map((m) => ({
         key: m.key,
         label: labels.get(m.label) > 1 ? `${m.label} (${m.pluginId})` : m.label,
-    }))]) {
-        const item = document.createElement("button");
-        item.type = "button";
-        item.setAttribute("role", "menuitemradio");
-        item.setAttribute("aria-checked", String(row.key === activeId));
-        item.dataset.modeKey = row.key;
+    }))];
+    for (const menu of menus) {
+        menu.replaceChildren();
+        for (const row of rows) {
+            const item = document.createElement("button");
+            item.type = "button";
+            item.setAttribute("role", "menuitemradio");
+            item.setAttribute("aria-checked", String(row.key === activeId));
+            item.dataset.modeKey = row.key;
 
-        const check = document.createElement("span");
-        check.className = "check";
-        check.setAttribute("aria-hidden", "true");
-        check.textContent = "✓";
+            const check = document.createElement("span");
+            check.className = "check";
+            check.setAttribute("aria-hidden", "true");
+            check.textContent = "✓";
 
-        const label = document.createElement("span");
-        label.textContent = row.label;
-        item.append(check, label);
-        menu.append(item);
+            const label = document.createElement("span");
+            label.textContent = row.label;
+            item.append(check, label);
+            menu.append(item);
+        }
     }
 
     const active = modes.get(activeId);

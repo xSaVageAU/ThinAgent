@@ -5,6 +5,8 @@ import * as Info from "../bindings/github.com/thinagent-project/thinagent/intern
 
 const btn = document.getElementById("app-menu-btn");
 const menu = document.getElementById("app-menu");
+const modesBtn = document.getElementById("modes-menu-btn");
+const modesMenu = document.getElementById("modes-menu");
 const about = document.getElementById("about");
 
 /** Submenus inside the app menu ("Modes", "Top bar buttons"). */
@@ -31,6 +33,13 @@ function setMenu(open) {
     if (!open) closeSubmenus();
 }
 
+/** Top bar "Modes" dropdown, independent of the app menu. */
+function setModesMenu(open) {
+    if (!modesBtn || !modesMenu) return;
+    modesMenu.hidden = !open;
+    modesBtn.setAttribute("aria-expanded", String(open));
+}
+
 /** Update checkbox states in the "Top bar buttons" submenu. */
 export function syncTopbarMenu(visibility) {
     if (!topbarSubmenu) return;
@@ -47,7 +56,13 @@ export function syncTopbarMenu(visibility) {
 export function initMenu(actions, opts = {}) {
     btn.addEventListener("click", (e) => {
         e.stopPropagation();
+        setModesMenu(false);
         setMenu(menu.hidden);
+    });
+    modesBtn?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setMenu(false);
+        setModesMenu(modesMenu.hidden);
     });
     menu.addEventListener("click", (e) => {
         const toggle = e.target.closest("[data-topbar-toggle]");
@@ -79,11 +94,20 @@ export function initMenu(actions, opts = {}) {
         });
         entry.wrap.addEventListener("mouseleave", () => setSubmenu(entry, false));
     }
-    document.addEventListener("click", () => setMenu(false));
-    document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") setMenu(false);
+    document.addEventListener("click", () => {
+        setMenu(false);
+        setModesMenu(false);
     });
-    window.addEventListener("blur", () => setMenu(false));
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+            setMenu(false);
+            setModesMenu(false);
+        }
+    });
+    window.addEventListener("blur", () => {
+        setMenu(false);
+        setModesMenu(false);
+    });
 
     about.addEventListener("click", (e) => {
         if (e.target === about) about.close();

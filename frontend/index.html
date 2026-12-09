@@ -40,6 +40,9 @@
                         <svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
                     </button>
                     <div class="menu submenu" id="topbar-submenu" role="menu" hidden>
+                        <button type="button" role="menuitemcheckbox" aria-checked="true" data-topbar-toggle="modes">
+                            <span class="check" aria-hidden="true">✓</span><span>Modes</span>
+                        </button>
                         <button type="button" role="menuitemcheckbox" aria-checked="true" data-topbar-toggle="plugins">
                             <span class="check" aria-hidden="true">✓</span><span>Plugins</span>
                         </button>
@@ -51,6 +54,13 @@
                 <hr>
                 <button type="button" role="menuitem" data-action="about">About</button>
             </div>
+        </div>
+        <div class="menu-wrap" id="modes-menu-wrap" hidden>
+            <button class="topbar-label" id="modes-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" title="Workspace mode">
+                <span>Modes</span>
+                <svg class="icon caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+            <div class="menu" id="modes-menu" role="menu" hidden></div>
         </div>
         <button class="topbar-label" id="open-hub" type="button" title="Manage plugins" aria-pressed="false">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
