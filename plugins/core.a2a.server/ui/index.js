@@ -28,7 +28,7 @@ const CSS = `
     padding: 2px 7px; border: 1px solid var(--border); border-radius: 6px;
     background: var(--surface);
 }
-.a2a-head-actions { margin-left: auto; display: flex; gap: 8px; }
+.a2a-head-actions { display: flex; gap: 8px; flex: 0 0 auto; }
 .a2a-btn {
     padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px;
     background: var(--surface); color: var(--text); font-size: 12.5px;
@@ -181,10 +181,10 @@ export function activate(api) {
 
             body.append(
                 ui.el("header", {className: "a2a-head"},
+                    ui.el("div", {className: "a2a-head-actions"}, backBtn, refreshBtn),
                     ui.el("h1", {className: "a2a-title", textContent: "A2A"}),
                     statusPill,
                     addrEl,
-                    ui.el("div", {className: "a2a-head-actions"}, refreshBtn, backBtn),
                 ),
                 ui.el("p", {
                     className: "a2a-lead",

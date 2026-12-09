@@ -18,7 +18,6 @@ const CSS = `
 }
 .tm-plugin { font: 11px ui-monospace, Consolas, monospace; color: var(--faint); }
 .tm-exit {
-    margin-left: auto;
     padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px;
     background: var(--surface); color: var(--text); font-size: 12.5px;
 }
@@ -72,15 +71,15 @@ export function activate(api) {
 
             // ----- Header ----------------------------------------------------
             const head = ui.el("header", {className: "tm-head"},
-                ui.el("h1", {className: "tm-title", textContent: "Test mode"}),
-                ui.el("span", {className: "tm-badge", textContent: "plugin-owned UI"}),
-                ui.el("span", {className: "tm-plugin", textContent: api.id}),
                 ui.el("button", {
                     type: "button",
                     className: "tm-exit",
                     textContent: "Back to default mode",
                     onclick: exit,
                 }),
+                ui.el("h1", {className: "tm-title", textContent: "Test mode"}),
+                ui.el("span", {className: "tm-badge", textContent: "plugin-owned UI"}),
+                ui.el("span", {className: "tm-plugin", textContent: api.id}),
             );
             body.append(head, ui.el("p", {
                 className: "tm-lead",
