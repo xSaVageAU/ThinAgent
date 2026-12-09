@@ -29,6 +29,7 @@ No active tasks. Move a file here from `proposed/` when work starts and set `**S
 | [UI reskinning](proposed/2026-12-10-ui-reskinning.md) | needs thinking | Token/slot boundaries, layout slots, theme picker verification |
 | [Storage upgrade](proposed/2026-12-10-storage-upgrade.md) | conditional | Need evidence that JSON-per-session is the bottleneck |
 | [Maintainability splits](proposed/2026-12-10-maintainability-splits.md) | refactor | Split `main.js`/`host.go` without behavior changes |
+| [Local token counting](proposed/2026-12-10-token-counting.md) | needs thinking | Tokenizer choice (e.g. Rust `tiktoken-rs`), per-provider accuracy, where estimates surface |
 
 ## Not tracked yet
 
