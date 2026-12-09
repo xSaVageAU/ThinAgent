@@ -17,7 +17,7 @@ memory, stats, A2A server, and self-extension are bundled plugins.
 Working prototype daily driver. Chat, projects/sessions, streaming agent runs, OpenRouter,
 dev tools, Git, memory, session stats, A2A, and self-extension all work. The cleanup and
 hardening pass is complete and archived at
-[docs/archive/2026-12-10-reduce-bloat.md](docs/archive/2026-12-10-reduce-bloat.md);
+[docs/archive/tasks/2026-12-10-reduce-bloat.md](docs/archive/tasks/2026-12-10-reduce-bloat.md);
 next work is tracked in [docs/tasks/](docs/tasks/) and [docs/ROADMAP.md](docs/ROADMAP.md).
 **New contributor or agent? Start with [AGENTS.md](AGENTS.md).**
 
@@ -47,4 +47,4 @@ go test ./internal/... ./pkg/...    # focused tests
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Done / next / later / not doing |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Decision log (ADR-lite) |
 | [docs/tasks/](docs/tasks/) | Proposed follow-up tasks |
-| [docs/archive/2026-12-10-reduce-bloat.md](docs/archive/2026-12-10-reduce-bloat.md) | Archived cleanup and hardening task |
+| [docs/archive/](docs/archive/) | Archive of completed tasks |

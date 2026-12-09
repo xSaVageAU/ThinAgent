@@ -3,7 +3,7 @@
 **Status:** Needs thinking
 **Created:** 2026-12-10
 **Area:** Settings / configuration
-**Origin:** `docs/archive/2026-12-10-reduce-bloat.md` decision #18
+**Origin:** `docs/archive/tasks/2026-12-10-reduce-bloat.md` decision #18
 **Depends on:** none
 
 ## Why this exists
@@ -47,7 +47,7 @@ only after deciding what it is meant to solve.
 
 ## References
 
-- `docs/archive/2026-12-10-reduce-bloat.md`
+- `docs/archive/tasks/2026-12-10-reduce-bloat.md`
 - `internal/settings`
 - `frontend/src/settings.js`
 - `internal/plugins/host.go` (`settings.export`, `settings.apply`)

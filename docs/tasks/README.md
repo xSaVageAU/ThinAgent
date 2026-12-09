@@ -4,7 +4,7 @@
 **Created:** 2026-12-10
 
 These are starting points, not approved work. Refine a task before executing it, record settled
-decisions in `docs/DECISIONS.md`, and move the file to `docs/archive/` when done.
+decisions in `docs/DECISIONS.md`, and move the file to `docs/archive/tasks/` when done.
 
 | Task | Status | Why it needs thinking |
 |---|---|---|
@@ -36,4 +36,4 @@ These are explicitly outside the current private daily-driver scope:
 - A task is a thinking aid, not a spec. Rewrite it freely when work starts.
 - Settle architecture choices in `docs/DECISIONS.md`.
 - Keep the task’s status line current: `needs thinking`, `proposed`, `active`, `blocked`, `done`.
-- Move completed tasks to `docs/archive/` and update this index.
+- Move completed tasks to `docs/archive/tasks/` and update this index.

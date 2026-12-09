@@ -3,7 +3,7 @@
 **Status:** Proposed, refactor
 **Created:** 2026-12-10
 **Area:** Frontend / plugin host
-**Origin:** `docs/archive/2026-12-10-reduce-bloat.md` Phase 4 (deferred)
+**Origin:** `docs/archive/tasks/2026-12-10-reduce-bloat.md` Phase 4 (deferred)
 **Depends on:** none
 
 ## Why this exists
@@ -56,4 +56,4 @@ removal.
 
 - `frontend/src/main.js`
 - `internal/plugins/host.go`
-- `docs/archive/2026-12-10-reduce-bloat.md`
+- `docs/archive/tasks/2026-12-10-reduce-bloat.md`

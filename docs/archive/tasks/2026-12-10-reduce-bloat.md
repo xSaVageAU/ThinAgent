@@ -6,7 +6,7 @@
 **Owner:** agent
 **Reviewer:** user
 
-> This cleanup is complete and archived. Current work is tracked in [ROADMAP.md](../ROADMAP.md).
+> This cleanup is complete and archived. Current work is tracked in [ROADMAP.md](../../ROADMAP.md).
 > Create a new task document if scope changes.
 
 ## Locked decisions

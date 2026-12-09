@@ -1,0 +1,10 @@
+# Archive
+
+Completed task documents live under `tasks/`. These are historical records: do not rewrite them to
+match new work; create a new task in `docs/tasks/` instead.
+
+## Tasks
+
+| Task | Completed | Summary |
+|---|---|---|
+| [2026-12-10 reduce bloat](tasks/2026-12-10-reduce-bloat.md) | 2026-12-10 | Windows-only prune, plugin consolidation, docs consolidation, hygiene |

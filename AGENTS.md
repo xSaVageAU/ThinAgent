@@ -51,7 +51,7 @@ A bare `go build` has no frontend assets and gives a blank "no index.html" error
 | `cmd/a2a-mcp` | MCP→A2A bridge for external agents |
 | `build/windows` | Windows icon, manifest, NSIS/MSIX assets |
 | `docs/tasks/` | proposed follow-up tasks |
-| `docs/archive/` | archived cleanup/hardening task |
+| `docs/archive/` | archive of completed tasks |
 | `scripts/build-plugins` | compile Go plugin backends |
 | `scripts/rename` | replace the placeholder name |
 
@@ -73,7 +73,7 @@ A bare `go build` has no frontend assets and gives a blank "no index.html" error
 
 ## Current focus
 
-The cleanup task is archived at `docs/archive/2026-12-10-reduce-bloat.md` (complete).
+The cleanup task is archived at `docs/archive/tasks/2026-12-10-reduce-bloat.md` (complete).
 Open work is tracked as individual tasks in `docs/tasks/`; `docs/ROADMAP.md` lists priorities.
 
 A2A and self-extension are active development areas. Their interfaces and docs should stay in

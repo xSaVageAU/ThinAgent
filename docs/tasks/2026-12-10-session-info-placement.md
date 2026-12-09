@@ -3,7 +3,7 @@
 **Status:** Needs thinking
 **Created:** 2026-12-10
 **Area:** Frontend / plugin boundary
-**Origin:** `docs/archive/2026-12-10-reduce-bloat.md` decision #17
+**Origin:** `docs/archive/tasks/2026-12-10-reduce-bloat.md` decision #17
 **Depends on:** none
 
 ## Why this exists
