@@ -70,12 +70,15 @@
     <aside class="sidebar" id="sidebar">
         <div class="sidebar-body">
             <div class="bar sidebar-head">
-                <span class="sidebar-label">Chats</span>
+                <div class="mode-switcher" role="group" aria-label="Workspace mode">
+                    <button class="mode-btn active" id="mode-chats" type="button" data-mode="chats" aria-pressed="true">Chats</button>
+                    <button class="mode-btn" id="mode-projects" type="button" data-mode="projects" aria-pressed="false">Projects</button>
+                </div>
                 <div class="sidebar-actions">
-                    <button class="icon-btn" id="new-project" type="button" title="Add project folder" aria-label="Add project folder">
+                    <button class="icon-btn" id="new-project" type="button" title="Add project folder" aria-label="Add project folder" hidden>
                         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg>
                     </button>
-                    <button class="icon-btn" id="new-chat" type="button" title="New general chat (Ctrl+N)" aria-label="New general chat">
+                    <button class="icon-btn" id="new-chat" type="button" title="New chat (Ctrl+N)" aria-label="New chat">
                         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
                     </button>
                 </div>

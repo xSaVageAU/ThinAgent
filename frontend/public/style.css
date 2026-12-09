@@ -150,6 +150,49 @@ button { cursor: pointer; }
     color: var(--muted);
 }
 
+.mode-switcher {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 9px;
+    background: var(--surface);
+}
+
+.mode-btn {
+    --wails-draggable: no-drag;
+    flex: 1;
+    min-width: 0;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: background 0.15s, color 0.15s;
+}
+
+.mode-btn:hover { color: var(--text); }
+.mode-btn.active { background: var(--surface-active); color: var(--text); }
+
+.sidebar-empty {
+    margin: 14px 10px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    border: 1px dashed var(--border);
+    border-radius: 10px;
+}
+
+.sidebar-empty p { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--faint); }
+
 .session-list {
     flex: 1;
     min-height: 0;
@@ -822,14 +865,7 @@ dialog.about { width: min(340px, calc(100vw - 32px)); }
 /* ----- Projects & Streaming ------------------------------------------------ */
 
 .sidebar-actions { display: flex; align-items: center; gap: 2px; }
-.sidebar-section-label {
-    padding: 10px 10px 4px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--faint);
-}
+.sidebar-actions .icon-btn[hidden] { display: none; }
 
 .project-group { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
 .project-head {

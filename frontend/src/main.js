@@ -30,6 +30,7 @@ const app = document.getElementById("app");
 const sidebarToggle = document.getElementById("toggle-sidebar");
 const newProjectBtn = document.getElementById("new-project");
 const newChatBtn = document.getElementById("new-chat");
+const modeButtons = Array.from(document.querySelectorAll(".mode-btn"));
 const sessionList = document.getElementById("session-list");
 const chatTitle = document.getElementById("chat-title");
 const chatProject = document.getElementById("chat-project");
@@ -52,8 +53,10 @@ let projects = [];
 let summaries = [];
 /** @type {{id: string, projectId?: string, title: string, messages: any[]} | null} null = draft chat. */
 let active = null;
-/** Project selected for a new draft chat (null = General / no project). */
+/** Project selected for a new draft chat ("" = no project). */
 let draftProjectId = "";
+/** Workspace mode: "chats" for general sessions, "projects" for project work. */
+let mode = "chats";
 /** @type {Map<string, {runId: string, sessionId: string, messageId: string}>} keyed by sessionId */
 const activeRuns = new Map();
 /** @type {Set<string>} collapsed project group ids */
@@ -76,6 +79,7 @@ const timeFmt = new Intl.DateTimeFormat(undefined, {hour: "numeric", minute: "2-
 const activeId = () => active?.id ?? null;
 const activeRun = () => (activeId() ? activeRuns.get(activeId()) ?? null : null);
 const projectById = (id) => projects.find((p) => p.id === id) ?? null;
+const isProjectSession = (s) => Boolean(s?.projectId && projectById(s.projectId));
 
 function isNearBottom() {
     return messages.scrollHeight - messages.scrollTop - messages.clientHeight < 90;
@@ -150,11 +154,46 @@ function makeSessionRow(s) {
     return row;
 }
 
+function renderSidebarEmpty(text, actionLabel, action) {
+    const wrap = document.createElement("div");
+    wrap.className = "sidebar-empty";
+    const msg = document.createElement("p");
+    msg.textContent = text;
+    wrap.append(msg);
+    if (actionLabel) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn-subtle";
+        btn.textContent = actionLabel;
+        btn.addEventListener("click", action);
+        wrap.append(btn);
+    }
+    sessionList.append(wrap);
+}
+
 function renderSidebar() {
     sessionList.replaceChildren();
 
+    if (mode === "chats") {
+        const chats = summaries.filter((s) => !isProjectSession(s));
+        if (chats.length === 0) {
+            renderSidebarEmpty(
+                "No chats yet. Ask a question, research something, or get help with setup and settings.",
+                "New chat",
+                () => startNewChat(""),
+            );
+            return;
+        }
+        for (const s of chats) sessionList.append(makeSessionRow(s));
+        return;
+    }
+
     if (projects.length === 0) {
-        for (const s of summaries) sessionList.append(makeSessionRow(s));
+        renderSidebarEmpty(
+            "No project folders yet. Add a folder to start coding with its files.",
+            "Add project folder",
+            addProject,
+        );
         return;
     }
 
@@ -211,15 +250,6 @@ function renderSidebar() {
             group.append(list);
         }
         sessionList.append(group);
-    }
-
-    const general = summaries.filter((s) => !s.projectId || !projectById(s.projectId));
-    if (general.length > 0) {
-        const label = document.createElement("div");
-        label.className = "sidebar-section-label";
-        label.textContent = "General";
-        sessionList.append(label);
-        for (const s of general) sessionList.append(makeSessionRow(s));
     }
 }
 
@@ -627,7 +657,13 @@ function renderChatFull() {
     if (list.length === 0) {
         const empty = document.createElement("p");
         empty.className = "empty";
-        empty.textContent = "Start a conversation below.";
+        if (mode === "projects") {
+            empty.textContent = projects.length === 0
+                ? "Add a project folder to start working on code."
+                : "Start a chat in a project and ask for changes.";
+        } else {
+            empty.textContent = "Start a conversation below.";
+        }
         const cmds = getCommands();
         if (cmds.length) {
             const hint = document.createElement("div");
@@ -796,6 +832,46 @@ async function syncActiveRuns() {
     for (const r of list) activeRuns.set(r.sessionId, r);
 }
 
+// ----- Workspace Mode ------------------------------------------------------
+
+const composerLocked = () => mode === "projects" && !activeId() && !draftProjectId;
+
+function applyMode(next, persist = true) {
+    mode = next === "projects" ? "projects" : "chats";
+    if (persist) setSetting("workspace.mode", mode);
+    app.dataset.mode = mode;
+    for (const btn of modeButtons) {
+        const on = btn.dataset.mode === mode;
+        btn.classList.toggle("active", on);
+        btn.setAttribute("aria-pressed", String(on));
+    }
+    newProjectBtn.hidden = mode !== "projects";
+    newChatBtn.hidden = mode === "projects";
+    sessionList.setAttribute("aria-label", mode === "projects" ? "Project sessions" : "Chat sessions");
+    renderSidebar();
+    updateSendState();
+}
+
+function setMode(next) {
+    if (next !== "chats" && next !== "projects") return;
+    if (next === mode) return;
+    applyMode(next);
+    const inMode = (s) => (mode === "projects" ? isProjectSession(s) : !isProjectSession(s));
+    const recent = summaries.find(inMode);
+    if (recent) selectSession(recent.id);
+    else startNewChat(mode === "projects" ? projects[0]?.id ?? "" : "");
+}
+
+function initMode() {
+    applyMode(getSetting("workspace.mode") === "projects" ? "projects" : "chats", false);
+}
+
+function newChatInMode() {
+    if (mode !== "projects") return startNewChat("");
+    const current = active?.projectId && projectById(active.projectId) ? active.projectId : "";
+    startNewChat(current || projects[0]?.id || "");
+}
+
 async function selectSession(id) {
     showView("chat");
     freshId = null;
@@ -815,7 +891,7 @@ function startNewChat(projectId = "") {
     freshId = null;
     error = "";
     active = null;
-    draftProjectId = projectId;
+    draftProjectId = mode === "projects" ? projectId || projects[0]?.id || "" : "";
     render();
     input.value = "";
     autosize();
@@ -828,6 +904,7 @@ async function addProject() {
         if (!folder) return;
         const proj = await Chat.CreateProject("", folder);
         await refreshProjects();
+        if (mode !== "projects") applyMode("projects");
         startNewChat(proj.id);
     } catch (e) {
         error = String(e?.message ?? e);
@@ -836,17 +913,31 @@ async function addProject() {
 }
 
 async function deleteProject(id) {
+    const activeDetached = active?.projectId === id;
     await Chat.DeleteProject(id);
     if (draftProjectId === id) draftProjectId = "";
-    if (active?.projectId === id) active.projectId = "";
+    if (activeDetached) active = null;
     await Promise.all([refreshProjects(), refreshSessions()]);
+    if (mode === "projects" && !active) {
+        if (!activeDetached && draftProjectId && projectById(draftProjectId)) return render();
+        const recent = summaries.find(isProjectSession);
+        if (recent) return selectSession(recent.id);
+        return startNewChat(projects[0]?.id ?? "");
+    }
     render();
 }
 
 async function deleteSession(id) {
+    const removed = activeId() === id ? active : null;
     await Chat.DeleteSession(id);
     activeRuns.delete(id);
-    if (activeId() === id) active = null;
+    if (activeId() === id) {
+        active = null;
+        if (mode === "projects") {
+            const pid = removed?.projectId;
+            draftProjectId = pid && projectById(pid) ? pid : projects[0]?.id ?? "";
+        }
+    }
     await refreshSessions();
     render();
 }
@@ -858,6 +949,7 @@ async function sendOrStop() {
         return;
     }
 
+    if (composerLocked()) return;
     const text = input.value.trim();
     if (!text) return;
 
@@ -912,6 +1004,13 @@ function autosize() {
 }
 
 function updateSendState() {
+    const locked = composerLocked();
+    input.disabled = locked;
+    input.placeholder = locked
+        ? "Add a project folder to start"
+        : mode === "projects"
+            ? "Message the project…"
+            : "Message";
     const run = activeRun();
     if (run) {
         sendBtn.disabled = false;
@@ -924,7 +1023,7 @@ function updateSendState() {
         sendBtn.setAttribute("aria-label", "Send message");
         sendBtn.title = "Send message";
         sendBtn.innerHTML = SEND_ICON;
-        sendBtn.disabled = input.value.trim().length === 0;
+        sendBtn.disabled = locked || input.value.trim().length === 0;
     }
 }
 
@@ -990,7 +1089,8 @@ onViewChange((view) => {
 });
 
 newProjectBtn.addEventListener("click", addProject);
-newChatBtn.addEventListener("click", () => startNewChat());
+newChatBtn.addEventListener("click", newChatInMode);
+for (const btn of modeButtons) btn.addEventListener("click", () => setMode(btn.dataset.mode));
 settingsBtn.addEventListener("click", () => toggleSettings());
 hubBtn.addEventListener("click", () => toggleHub());
 sidebarToggle.addEventListener("click", toggleSidebar);
@@ -1039,7 +1139,7 @@ document.addEventListener("keydown", (e) => {
     const key = e.key.toLowerCase();
     if (key === "n") {
         e.preventDefault();
-        startNewChat();
+        newChatInMode();
     } else if (key === "b" && currentView() === "chat") {
         e.preventDefault();
         toggleSidebar();
@@ -1077,6 +1177,7 @@ onSettingChange((k) => {
     }
 });
 initSettings().then(() => {
+    initMode();
     syncTopbarButtons();
     initInspector({
         contextProvider: () => {
@@ -1093,7 +1194,7 @@ initSettings().then(() => {
     return initPlugins({onChange: render});
 });
 initMenu(
-    {"new-chat": () => startNewChat(), settings: () => openSettings(), plugins: () => openHub(), about: openAbout},
+    {"new-chat": newChatInMode, settings: () => openSettings(), plugins: () => openHub(), about: openAbout},
     {onToggleTopbar: toggleTopbarButton},
 );
 syncTopbarButtons();
