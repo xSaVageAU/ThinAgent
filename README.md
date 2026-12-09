@@ -31,6 +31,8 @@ wails3 build                        # production build into bin/ThinAgent.exe
 go build -o build.exe ./cmd/build   # compile the all-in-one builder
 go run ./cmd/build                  # same thing without a binary: plugins + app
 ./build.exe -clean                  # wipe built binaries, rebuild everything
+go build -o test.exe ./cmd/test     # compile the test runner
+./test.exe                          # plugin backends + full go test suite
 go run ./scripts/build-plugins      # compile Go plugin backends only
 go test ./internal/... ./pkg/...    # focused tests
 ```

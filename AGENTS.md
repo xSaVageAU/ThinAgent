@@ -18,6 +18,7 @@ in the frontend. Plugins can still override renderers through `api.messages.regi
 wails3 dev                          # dev mode with hot reload (frontend + Go)
 wails3 build                        # builds frontend + bin/ThinAgent.exe
 go build -o build.exe ./cmd/build   # compile the all-in-one builder: plugins + app
+go build -o test.exe ./cmd/test     # compile the test runner: plugin backends + go test
 go run ./scripts/build-plugins      # compile Go plugin backends (plugins/*/bin is gitignored)
 go test ./internal/... ./pkg/...    # focused tests; plugin integration tests need built backends
 wails3 generate bindings            # REQUIRED after changing exported methods on a Wails service
@@ -53,6 +54,7 @@ A bare `go build` has no frontend assets and gives a blank "no index.html" error
 | `plugins/` | 8 bundled plugins (see `docs/ARCHITECTURE.md`) |
 | `cmd/a2a-mcp` | MCP→A2A bridge for external agents |
 | `cmd/build` | `build.exe`: compiles plugin backends (per-language builders; Go today), then runs `wails3 build` |
+| `cmd/test` | `test.exe`: rebuilds plugin backends, then runs `go test` (`./...` by default) |
 | `build/windows` | Windows icon, manifest, NSIS/MSIX assets |
 | `docs/tasks/` | `proposed/` ideas and `active/` work, with an index in `README.md` |
 | `docs/archive/` | archive of completed tasks |
