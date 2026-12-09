@@ -5,6 +5,7 @@
   "description": "Exposes ThinAgent as a local A2A (Agent2Agent) HTTP/JSON-RPC/SSE server so Claude Code, Antigravity, or other agents can delegate tasks and monitor runs.",
   "apiVersion": "0",
   "backend": { "command": "bin/a2a-server" },
+  "ui": { "entry": "ui/index.js" },
   "contributes": {
     "events": [
       "run.started",

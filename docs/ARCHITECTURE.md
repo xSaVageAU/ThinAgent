@@ -41,7 +41,7 @@ flowchart LR
 | `core.self-extend` | `tools.provider` + `agent.beforeTurn`; plugin guide, status, user-plugin files |
 | `core.session-info` | UI-only usage/context pill and Inspector sections (display name "Session Stats") |
 | `core.test-mode` | UI-only reference mode: its own full-window interface built from core renderers, theme tokens, storage, and settings |
-| `core.a2a.server` | local A2A HTTP/JSON-RPC/SSE server so external agents can delegate tasks |
+| `core.a2a.server` | local A2A HTTP/JSON-RPC/SSE server so external agents can delegate tasks, plus an **A2A** mode for server status and delegated sessions |
 
 `cmd/a2a-mcp` is a companion stdio MCP server that bridges MCP clients to the A2A plugin. It is not
 a plugin and is not part of the app binary.
@@ -222,3 +222,8 @@ instances):
 send messages, stream runs, inspect tasks, and list projects. It auto-creates projects from a path
 when enabled and optionally requires a bearer token. `cmd/a2a-mcp` exposes the same surface to MCP
 clients such as Claude Code or Antigravity.
+
+The plugin also owns the **A2A** mode (`plugins/core.a2a.server/ui/index.js`): server status,
+endpoint, and a list of sessions delegated through A2A. Sessions carrying `meta["a2a.source"]` are
+hidden from the default mode's Chats and Projects sidebars, so A2A is reached only through its mode
+switch. The mode is a monitor; the server runs independently of it.

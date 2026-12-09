@@ -6,10 +6,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
+	"sort"
 	"sync"
 	"time"
 
@@ -72,10 +74,58 @@ func (b *hostBackend) SetSessionMeta(sessionID, key string, val any) error {
 	}, nil)
 }
 
+// thinagentSummary mirrors the chat session summary returned by sessions.list.
+type thinagentSummary struct {
+	ID        string         `json:"id"`
+	ProjectID string         `json:"projectId,omitempty"`
+	Title     string         `json:"title"`
+	UpdatedAt int64          `json:"updatedAt"`
+	Count     int            `json:"count"`
+	Meta      map[string]any `json:"meta,omitempty"`
+}
+
+// a2aSessionInfo is the mode-facing view of a delegated session.
+type a2aSessionInfo struct {
+	ID        string `json:"id"`
+	ProjectID string `json:"projectId,omitempty"`
+	Title     string `json:"title"`
+	Source    string `json:"source"`
+	UpdatedAt int64  `json:"updatedAt"`
+	Count     int    `json:"count"`
+	Live      bool   `json:"live"`
+}
+
+// a2aSessions keeps sessions delegated through A2A and drops everything else.
+func a2aSessions(list []thinagentSummary, active []thinagentActiveRun) []a2aSessionInfo {
+	live := make(map[string]bool, len(active))
+	for _, r := range active {
+		live[r.SessionID] = true
+	}
+	out := make([]a2aSessionInfo, 0, len(list))
+	for _, s := range list {
+		source, _ := s.Meta["a2a.source"].(string)
+		if source == "" {
+			continue
+		}
+		out = append(out, a2aSessionInfo{
+			ID:        s.ID,
+			ProjectID: s.ProjectID,
+			Title:     s.Title,
+			Source:    source,
+			UpdatedAt: s.UpdatedAt,
+			Count:     s.Count,
+			Live:      live[s.ID],
+		})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].UpdatedAt > out[j].UpdatedAt })
+	return out
+}
+
 var (
 	srvMu   sync.Mutex
 	a2aSrv  *Server
 	httpSrv *http.Server
+	a2aAddr string
 )
 
 func startHTTPServer(host *sdk.Host) {
@@ -106,6 +156,7 @@ func startHTTPServer(host *sdk.Host) {
 	srvMu.Lock()
 	a2aSrv = s
 	httpSrv = hs
+	a2aAddr = addr
 	srvMu.Unlock()
 
 	log.Printf("a2a.server: listening on http://%s (auth=%v)", addr, token != "")
@@ -118,6 +169,8 @@ func stopHTTPServer() {
 	srvMu.Lock()
 	hs := httpSrv
 	httpSrv = nil
+	a2aSrv = nil
+	a2aAddr = ""
 	srvMu.Unlock()
 	if hs != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -126,8 +179,9 @@ func stopHTTPServer() {
 	}
 }
 
-func handle(_ context.Context, _ *sdk.Host, method string, params json.RawMessage) (any, error) {
-	if method == "event" {
+func handle(_ context.Context, host *sdk.Host, method string, params json.RawMessage) (any, error) {
+	switch method {
+	case "event":
 		var env struct {
 			Topic   string            `json:"topic"`
 			Payload thinagentRunEvent `json:"payload"`
@@ -141,6 +195,50 @@ func handle(_ context.Context, _ *sdk.Host, method string, params json.RawMessag
 			}
 		}
 		return nil, nil
+
+	case "ui.status":
+		srvMu.Lock()
+		listening, addr := httpSrv != nil, a2aAddr
+		srvMu.Unlock()
+		return map[string]any{"listening": listening, "addr": addr}, nil
+
+	case "ui.sessions":
+		var list []thinagentSummary
+		if err := host.Call("sessions.list", nil, &list); err != nil {
+			return nil, err
+		}
+		active, _ := (&hostBackend{host: host}).ActiveRuns()
+		return map[string]any{"sessions": a2aSessions(list, active)}, nil
+
+	case "ui.session":
+		var args struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(params, &args); err != nil {
+			return nil, err
+		}
+		if args.ID == "" {
+			return nil, errors.New("session id is required")
+		}
+		backend := &hostBackend{host: host}
+		sess, err := backend.GetSession(args.ID)
+		if err != nil {
+			return nil, err
+		}
+		source, _ := sess.Meta["a2a.source"].(string)
+		if source == "" {
+			return nil, errors.New("not an A2A session")
+		}
+		live := false
+		if active, err := backend.ActiveRuns(); err == nil {
+			for _, r := range active {
+				if r.SessionID == args.ID {
+					live = true
+					break
+				}
+			}
+		}
+		return map[string]any{"session": sess, "live": live}, nil
 	}
 	return nil, nil
 }

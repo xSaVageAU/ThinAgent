@@ -82,6 +82,9 @@ const activeId = () => active?.id ?? null;
 const activeRun = () => (activeId() ? activeRuns.get(activeId()) ?? null : null);
 const projectById = (id) => projects.find((p) => p.id === id) ?? null;
 const isProjectSession = (s) => Boolean(s?.projectId && projectById(s.projectId));
+// Delegated A2A sessions are owned by the A2A mode, not Chats/Projects.
+const isA2ASession = (s) => Boolean(s?.meta?.["a2a.source"]);
+const isChatSession = (s) => !isProjectSession(s) && !isA2ASession(s);
 
 function isNearBottom() {
     return messages.scrollHeight - messages.scrollTop - messages.clientHeight < 90;
@@ -177,7 +180,7 @@ function renderSidebar() {
     sessionList.replaceChildren();
 
     if (mode === "chats") {
-        const chats = summaries.filter((s) => !isProjectSession(s));
+        const chats = summaries.filter(isChatSession);
         if (chats.length === 0) {
             renderSidebarEmpty(
                 "No chats yet. Ask a question, research something, or get help with setup and settings.",
@@ -240,7 +243,7 @@ function renderSidebar() {
         if (!collapsed) {
             const list = document.createElement("div");
             list.className = "project-sessions";
-            const items = summaries.filter((s) => s.projectId === p.id);
+            const items = summaries.filter((s) => s.projectId === p.id && !isA2ASession(s));
             if (items.length === 0) {
                 const none = document.createElement("div");
                 none.className = "project-empty";
@@ -858,7 +861,7 @@ function setMode(next) {
     if (next !== "chats" && next !== "projects") return;
     if (next === mode) return;
     applyMode(next);
-    const inMode = (s) => (mode === "projects" ? isProjectSession(s) : !isProjectSession(s));
+    const inMode = (s) => (mode === "projects" ? isProjectSession(s) && !isA2ASession(s) : isChatSession(s));
     const recent = summaries.find(inMode);
     if (recent) selectSession(recent.id);
     else startNewChat(mode === "projects" ? projects[0]?.id ?? "" : "");
@@ -922,7 +925,7 @@ async function deleteProject(id) {
     await Promise.all([refreshProjects(), refreshSessions()]);
     if (mode === "projects" && !active) {
         if (!activeDetached && draftProjectId && projectById(draftProjectId)) return render();
-        const recent = summaries.find(isProjectSession);
+        const recent = summaries.find((s) => isProjectSession(s) && !isA2ASession(s));
         if (recent) return selectSession(recent.id);
         return startNewChat(projects[0]?.id ?? "");
     }

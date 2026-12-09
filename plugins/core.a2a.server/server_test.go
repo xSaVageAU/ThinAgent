@@ -329,3 +329,26 @@ func TestMessageStreamSSE(t *testing.T) {
 		t.Fatalf("expected final status-update, got %+v", finalMap)
 	}
 }
+
+func TestA2ASessions(t *testing.T) {
+	list := []thinagentSummary{
+		{ID: "chat", Title: "Regular chat", UpdatedAt: 30},
+		{ID: "old", Title: "Older delegation", UpdatedAt: 10, Count: 2, Meta: map[string]any{"a2a.source": "claude-code"}},
+		{ID: "new", Title: "Newer delegation", ProjectID: "p1", UpdatedAt: 20, Count: 4, Meta: map[string]any{"a2a.source": "antigravity"}},
+	}
+	active := []thinagentActiveRun{{RunID: "run-1", SessionID: "new"}}
+
+	got := a2aSessions(list, active)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 A2A sessions, got %d: %+v", len(got), got)
+	}
+	if got[0].ID != "new" || got[1].ID != "old" {
+		t.Fatalf("expected newest first [new old], got [%s %s]", got[0].ID, got[1].ID)
+	}
+	if got[0].Source != "antigravity" || !got[0].Live || got[0].ProjectID != "p1" || got[0].Count != 4 {
+		t.Fatalf("unexpected newer session: %+v", got[0])
+	}
+	if got[1].Source != "claude-code" || got[1].Live {
+		t.Fatalf("unexpected older session: %+v", got[1])
+	}
+}
