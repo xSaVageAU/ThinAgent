@@ -7,22 +7,41 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/thinagent-project/thinagent/internal/procreg"
 	"github.com/thinagent-project/thinagent/pkg/sdk"
 )
 
 // TestMain doubles as a plugin backend when the host spawns the test binary:
 // the child inherits THINAGENT_PLUGIN_TEST and serves JSON-RPC instead of tests.
 func TestMain(m *testing.M) {
+	if os.Getenv("THINAGENT_PLUGIN_TEST_SLEEP") == "1" {
+		time.Sleep(60 * time.Second)
+		os.Exit(0)
+	}
 	if os.Getenv("THINAGENT_PLUGIN_TEST") != "1" {
 		os.Exit(m.Run())
 	}
 	err := sdk.Serve(func(host *sdk.Host, method string, params json.RawMessage) (any, error) {
+		if method == "test.spawn" {
+			cmd := exec.Command(os.Args[0], "-test.run=TestHelperProcess")
+			cmd.Env = append(os.Environ(), "THINAGENT_PLUGIN_TEST_SLEEP=1")
+			if err := cmd.Start(); err != nil {
+				return nil, err
+			}
+			if err := host.TrackProcess(cmd.Process.Pid, sdk.ProcessInfo{Label: "run_shell", Exe: cmd.Path}); err != nil {
+				_ = cmd.Process.Kill()
+				return nil, err
+			}
+			go func() { _ = cmd.Wait() }()
+			return map[string]any{"pid": cmd.Process.Pid}, nil
+		}
 		if method != "command.run" {
 			return nil, fmt.Errorf("unknown method %q", method)
 		}
@@ -549,5 +568,119 @@ func TestMemoryPluginHookAndTools(t *testing.T) {
 	tn, _ := res3["tailNote"].(string)
 	if !strings.Contains(tn, "<context-update>") || !strings.Contains(tn, "User is Alex") {
 		t.Fatalf("expected <context-update> tailNote for new memory, got: %q", tn)
+	}
+}
+
+// The host must record backend PIDs while they run and forget them on exit, so
+// the next launch can reap anything a crash left behind.
+func TestHostTracksBackendProcess(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	dir := filepath.Join(root, "test.tracked")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(dir, exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, _ := json.Marshal(map[string]any{
+		"id": "test.tracked", "name": "Test Tracked", "version": "0.1.0", "apiVersion": "0",
+		"backend": map[string]any{"command": filepath.ToSlash(rel)},
+	})
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), manifest, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("THINAGENT_PLUGIN_TEST", "1")
+
+	regPath := filepath.Join(t.TempDir(), "processes.json")
+	reg, err := procreg.Open(regPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewHost([]string{root}, t.TempDir(), Deps{})
+	h.SetProcessRegistry(reg)
+	h.Start()
+	stopped := false
+	defer func() {
+		if !stopped {
+			h.Stop()
+		}
+	}()
+
+	read := func() []procreg.Entry {
+		t.Helper()
+		b, err := os.ReadFile(regPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var f struct {
+			Processes []procreg.Entry `json:"processes"`
+		}
+		if err := json.Unmarshal(b, &f); err != nil {
+			t.Fatal(err)
+		}
+		return f.Processes
+	}
+
+	entries := read()
+	if len(entries) != 1 || entries[0].PluginID != "test.tracked" || entries[0].PID <= 0 {
+		t.Fatalf("unexpected registry after start: %+v", entries)
+	}
+
+	// A plugin may only register its own children, never an arbitrary PID.
+	if _, err := h.handleHostCall(context.Background(), "test.tracked", "process.track", json.RawMessage(fmt.Sprintf(`{"pid":%d}`, os.Getpid()))); err == nil {
+		t.Fatal("tracked a process that is not a child of the plugin backend")
+	}
+
+	// A plugin backend can register a child it started (run_shell does this).
+	raw, err := h.Call("test.tracked", "test.spawn", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spawned struct {
+		PID int `json:"pid"`
+	}
+	if err := json.Unmarshal(raw, &spawned); err != nil {
+		t.Fatal(err)
+	}
+	if spawned.PID <= 0 {
+		t.Fatalf("test.spawn returned no pid: %s", raw)
+	}
+	t.Cleanup(func() {
+		if p, err := os.FindProcess(spawned.PID); err == nil {
+			_ = p.Kill()
+		}
+	})
+
+	entries = read()
+	found := false
+	for _, e := range entries {
+		if e.PID == spawned.PID && e.Label == "run_shell" && e.PluginID == "test.tracked" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("run_shell child not tracked: %+v", entries)
+	}
+
+	h.Stop()
+	stopped = true
+	entries = read()
+	if len(entries) != 1 || entries[0].PID != spawned.PID {
+		t.Fatalf("run_shell child should survive host stop: %+v", entries)
+	}
+	killed, err := reg.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(killed) != 1 || killed[0] != spawned.PID {
+		t.Fatalf("close killed %v, want [%d]", killed, spawned.PID)
+	}
+	if _, err := os.Stat(regPath); !os.IsNotExist(err) {
+		t.Fatalf("registry file still exists after close: %v", err)
 	}
 }

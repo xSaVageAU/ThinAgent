@@ -435,7 +435,20 @@ func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawM
 		var buf bytes.Buffer
 		cmd.Stdout = &buf
 		cmd.Stderr = &buf
-		err := cmd.Run()
+		if err := cmd.Start(); err != nil {
+			if runCtx.Err() == context.DeadlineExceeded {
+				return truncate(fmt.Sprintf("[timed out after %.0fs]", timeoutSec)), true
+			}
+			return err.Error(), true
+		}
+		pid := cmd.Process.Pid
+		if err := host.TrackProcess(pid, sdk.ProcessInfo{Label: "run_shell", Exe: cmd.Path, Dir: dir}); err != nil {
+			log.Printf("track run_shell: %v", err)
+		}
+		err := cmd.Wait()
+		if err := host.UntrackProcess(pid); err != nil {
+			log.Printf("untrack run_shell: %v", err)
+		}
 		out := strings.TrimRight(buf.String(), "\r\n")
 		if err != nil {
 			if runCtx.Err() == context.DeadlineExceeded {

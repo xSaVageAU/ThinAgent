@@ -45,6 +45,31 @@ func (h *Host) EmitStream(streamID string, payload any) error {
 	})
 }
 
+// ProcessInfo describes a child process the host should track for crash cleanup.
+type ProcessInfo struct {
+	Label string   `json:"label,omitempty"`
+	Exe   string   `json:"exe,omitempty"`
+	Args  []string `json:"args,omitempty"`
+	Dir   string   `json:"dir,omitempty"`
+}
+
+// TrackProcess asks the host to record pid so a later launch can stop it if the
+// app crashes. The host only accepts processes whose parent is this backend.
+func (h *Host) TrackProcess(pid int, info ProcessInfo) error {
+	return h.Call("process.track", map[string]any{
+		"pid":   pid,
+		"label": info.Label,
+		"exe":   info.Exe,
+		"args":  info.Args,
+		"dir":   info.Dir,
+	}, nil)
+}
+
+// UntrackProcess forgets pid after it exits.
+func (h *Host) UntrackProcess(pid int) error {
+	return h.Call("process.untrack", map[string]any{"pid": pid}, nil)
+}
+
 // Handler serves plugin methods such as "command.run" or "agent.run".
 // Return rpc errors or plain errors; they are relayed to the host.
 type Handler func(host *Host, method string, params json.RawMessage) (any, error)

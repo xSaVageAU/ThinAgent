@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/thinagent-project/thinagent/internal/procreg"
 	"github.com/thinagent-project/thinagent/pkg/rpc"
 )
 
@@ -89,6 +90,7 @@ type Host struct {
 	plugins map[string]*Plugin
 	streams map[string]func(json.RawMessage)
 	stop    chan struct{}
+	procs   *procreg.Registry
 
 	// scanMu serialises scan with SetEnabled's read-modify-write of the disabled
 	// list, so a poll tick can never apply a stale snapshot over a fresh toggle.
@@ -105,6 +107,10 @@ func NewHost(dirs []string, dataRoot string, deps Deps) *Host {
 		stop:     make(chan struct{}),
 	}
 }
+
+// SetProcessRegistry records backend PIDs so a later launch can stop orphans
+// left by a crash. Call it before Start.
+func (h *Host) SetProcessRegistry(reg *procreg.Registry) { h.procs = reg }
 
 // Start performs the first scan and begins watching for changes.
 func (h *Host) Start() {
@@ -320,6 +326,16 @@ func (h *Host) spawn(p *Plugin) error {
 		return err
 	}
 	id := p.Manifest.ID
+	if h.procs != nil {
+		if err := h.procs.Track(cmd.Process.Pid, procreg.Entry{
+			PluginID: id,
+			Exe:      cmd.Path,
+			Args:     p.Manifest.Backend.Args,
+			Dir:      p.Dir,
+		}); err != nil {
+			log.Printf("[plugin %s] track process: %v", id, err)
+		}
+	}
 	pr := &process{cmd: cmd, done: make(chan struct{})}
 	pr.peer = rpc.NewPeer(stdin, func(ctx context.Context, method string, params json.RawMessage) (any, error) {
 		return h.handleHostCall(ctx, id, method, params)
@@ -339,6 +355,11 @@ func (h *Host) spawn(p *Plugin) error {
 	go func() {
 		_ = pr.peer.Serve(stdout)
 		_ = cmd.Wait()
+		if h.procs != nil {
+			if err := h.procs.Untrack(cmd.Process.Pid); err != nil {
+				log.Printf("[plugin %s] untrack process: %v", id, err)
+			}
+		}
 		close(pr.done)
 		h.onExit(id, pr)
 	}()
@@ -513,6 +534,51 @@ func (h *Host) handleHostCall(ctx context.Context, pluginID, method string, para
 			}
 		}
 		return nil, nil
+	case "process.track":
+		if h.procs == nil {
+			return map[string]any{"ok": true}, nil
+		}
+		var a struct {
+			PID   int      `json:"pid"`
+			Label string   `json:"label"`
+			Exe   string   `json:"exe"`
+			Args  []string `json:"args"`
+			Dir   string   `json:"dir"`
+		}
+		if err := json.Unmarshal(params, &a); err != nil {
+			return nil, err
+		}
+		h.mu.Lock()
+		p := h.plugins[pluginID]
+		parent := 0
+		if p != nil && p.proc != nil {
+			parent = p.proc.cmd.Process.Pid
+		}
+		h.mu.Unlock()
+		if parent == 0 {
+			return nil, errors.New("plugin backend is not running")
+		}
+		if err := h.procs.TrackChild(parent, a.PID, procreg.Entry{
+			PluginID: pluginID,
+			Label:    a.Label,
+			Exe:      a.Exe,
+			Args:     a.Args,
+			Dir:      a.Dir,
+		}); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true}, nil
+	case "process.untrack":
+		if h.procs == nil {
+			return map[string]any{"ok": true}, nil
+		}
+		var a struct {
+			PID int `json:"pid"`
+		}
+		if err := json.Unmarshal(params, &a); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true}, h.procs.Untrack(a.PID)
 	case "service.list":
 		var a struct{ Role string }
 		_ = json.Unmarshal(params, &a)

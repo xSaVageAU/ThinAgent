@@ -76,6 +76,9 @@ func (d Dirs) SessionsDir() string    { return filepath.Join(d.Root, "sessions")
 func (d Dirs) UserPluginsDir() string { return filepath.Join(d.Root, "plugins") }
 func (d Dirs) PluginDataRoot() string { return filepath.Join(d.Root, "plugin-data") }
 
+// ProcessesFile is the child-process registry used to stop orphans left by a crash.
+func (d Dirs) ProcessesFile() string { return filepath.Join(d.Root, "processes.json") }
+
 // PluginDataDir is a plugin's durable data directory (passed as initialize.dataDir).
 func (d Dirs) PluginDataDir(pluginID string) string {
 	return filepath.Join(d.PluginDataRoot(), filepath.Base(pluginID))

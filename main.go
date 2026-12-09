@@ -13,6 +13,7 @@ import (
 	"github.com/thinagent-project/thinagent/internal/chat"
 	"github.com/thinagent-project/thinagent/internal/paths"
 	"github.com/thinagent-project/thinagent/internal/plugins"
+	"github.com/thinagent-project/thinagent/internal/procreg"
 	"github.com/thinagent-project/thinagent/internal/secrets"
 	"github.com/thinagent-project/thinagent/internal/settings"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -44,6 +45,24 @@ func main() {
 		log.Fatal(err)
 	}
 
+	procs, err := procreg.Open(dirs.ProcessesFile())
+	if err != nil {
+		log.Printf("process registry: %v", err)
+	} else {
+		if killed, err := procs.Reap(); err != nil {
+			log.Printf("process registry: %v", err)
+		} else if len(killed) > 0 {
+			log.Printf("process registry: stopped %d orphaned process(es)", len(killed))
+		}
+		defer func() {
+			if killed, err := procs.Close(); err != nil {
+				log.Printf("process registry: %v", err)
+			} else if len(killed) > 0 {
+				log.Printf("process registry: stopped %d leftover process(es)", len(killed))
+			}
+		}()
+	}
+
 	chatSvc := chat.NewService(store, nil)
 	var onSettingsApplied func()
 	host := plugins.NewHost(pluginDirs(dirs), dirs.PluginDataRoot(), plugins.Deps{
@@ -70,6 +89,7 @@ func main() {
 		},
 		Secrets: secretStore,
 	})
+	host.SetProcessRegistry(procs)
 	chatSvc.Commands = host
 	chatSvc.Hooks = host
 	chatSvc.Responder = pluginAgentResponder{

@@ -45,6 +45,12 @@ a plugin and is not part of the app binary.
 - **Plugin processes** are separate OS processes speaking newline-delimited JSON-RPC 2.0 over stdio
   (`pkg/rpc`). Reload = stop + respawn that one process. The transport stays behind an interface so
   in-process pipes or sockets remain possible.
+- **Process safeguard:** backend PIDs and plugin-started children (e.g. `run_shell`) are recorded in
+  `processes.json` with their Windows creation times (so recycled PIDs are ignored). Plugins register
+  children through `process.track`; the host only accepts processes whose parent is the calling
+  backend. On launch the app stops entries whose owning app process is gone, then starts enabled
+  plugins fresh; on shutdown it stops tracked processes and clears its entries. Another live
+  instance's entries are left alone.
 - **Plugin UI** is web code (ES modules) served under `/plugins/<id>/...` and dynamically imported
   into slots: top bar, composer bar, message decoration, part renderers, Inspector sections, and
   custom Settings pages.
