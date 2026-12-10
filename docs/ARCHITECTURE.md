@@ -61,7 +61,7 @@ Frontend (`frontend/src`):
 | File | Owns |
 |---|---|
 | `main.js` | Top bar, sidebar (projects, sessions), thread rendering, composer, run-event handling, Copy action |
-| `markdown.js`, `toolcard.js` | Renderers for `text` and `tool_call` parts |
+| `markdown.js`, `toolcard.js`, `notice.js` | Renderers for `text`, `tool_call`, and `notice` parts |
 | `plugins.js` | Plugin UI loader and the `api` object |
 | `modes.js` | Full-window mode registry and lifecycle |
 | `runnersettings.js` | Settings > Agents: the `agent.runner` the Chats and Projects tabs bind their sessions to |
@@ -78,9 +78,9 @@ alone is an echo chat shell.
 | Plugin | Backend | Provides | UI |
 |---|---|---|---|
 | `core.agent-contracts` | — | Defines `llm.provider`, `tools.provider`, `agent.beforeTurn`, `tool.beforeCall`. Manifest only | — |
-| `core.agent` | Go | `agent.runner`, the coding agent. Offers the tools of every `tools.provider`, runs the `agent.beforeTurn` and `tool.beforeCall` hooks, and freezes the system prompt per session. Loop from `pkg/agentkit` | — |
-| `core.agent-chat` | Go | `agent.runner` for general chats. Its own prompt with today's date, only the tool plugins in its `toolPlugins` setting (`core.tools.web` by default), no hooks. Loop from `pkg/agentkit` | — |
-| `core.provider.openrouter` | Go | `llm.provider`. OpenRouter streaming, tool calls, model catalogue, usage and cost | — |
+| `core.agent` | Go | `agent.runner`, the coding agent. Offers the tools of every `tools.provider`, runs the `agent.beforeTurn` and `tool.beforeCall` hooks, freezes the system prompt per session, and stores hook tail notes. Compacts on `/compact` or near the context limit. Loop from `pkg/agentkit` | — |
+| `core.agent-chat` | Go | `agent.runner` for general chats. Its own prompt with today's date, only the tool plugins in its `toolPlugins` setting (`core.tools.web` by default), no hooks. Compacts like `core.agent`. Loop from `pkg/agentkit` | — |
+| `core.provider.openrouter` | Go | `llm.provider`. OpenRouter streaming, tool calls, model catalogue, usage and cost. Keeps each chat on one upstream provider (`session_id`), skips providers without cached-input pricing or below an uptime floor, and reports which upstream answered | — |
 | `core.tools.dev` | Go | `tools.provider`. `read_file`, `write_file`, `edit_file`, `list_dir`, `grep_search`, `run_shell`, scoped to the project root unless `allowOutsideProject` | — |
 | `core.tools.web` | Go | `tools.provider`. `web_search` (Tavily or Brave Search, API key in its settings) and `web_fetch` (a page's readable text; local and private-network addresses refused unless allowed) | — |
 | `core.memory` | Go | `tools.provider` and `agent.beforeTurn`. Global and project Markdown memories; injects `AGENTS.md` / `CLAUDE.md` | Inspector |
@@ -302,7 +302,10 @@ The session's last message is the user's new turn. The runner sends `stream.even
 | `part.updated` | `part` | Replaces the part with the same id |
 | `meta` | `key`, `value` | Sets a key on the assistant message's `meta` |
 
-A part is `{id, type, text, data}`. Core renders `text` (Markdown), `reasoning`, and `tool_call`.
+A part is `{id, type, text, data}`. Core renders `text` (Markdown), `reasoning`, `tool_call`, and
+`notice`. A notice (`NoticeData {title, status: running|done|error, detailLabel?}`) is a system
+notice about the conversation rather than part of it: a slim row with a status icon, its `text`
+(Markdown) hidden behind a toggle. A reply made only of notices renders without message chrome.
 Other types go to a plugin renderer, or are shown as raw text/JSON. The convention for plugin part
 types is `plugin:<id>/<kind>`.
 
@@ -313,12 +316,23 @@ Data shapes written by a runner and read elsewhere:
   Rendered by core.
 - Assistant message `meta`: `model` (string), `usage` (`Usage`: `prompt_tokens`,
   `completion_tokens`, `total_tokens`, `cost`, `cached_tokens`, `cache_write_tokens`,
-  `cache_read_input_tokens`, summed over the run, zero fields omitted), `steps` (LLM calls).
-  Read by `core.session-info`. Core itself writes `durationMs`.
+  `cache_read_input_tokens`, summed over the run, zero fields omitted), `steps` (LLM calls),
+  `contextTokens` (prompt tokens of the run's last LLM call: how full the context was).
+  Read by `core.session-info` and by runners deciding when to compact. Core itself writes
+  `durationMs`.
 - Assistant message `meta.runner`: the plugin id of the runner that produced the reply. Written by
   core.
 - Session `meta.systemPromptSnapshot`: the first turn's system prompt, reused byte for byte so
   provider prompt caches keep working.
+- Session `meta.tailNotes`: user message id → the context note a runner appended to it (a hook's
+  `tailNote`). History rebuilds replay each note, so earlier turns stay byte-identical and the
+  update stays in context.
+- Checkpoint part (`CheckpointData`): a part (a `notice` from the bundled runners; any type is
+  recognised) whose data includes `{checkpoint: true, summary,
+  keepFrom?, command?}`. History rebuilds start at the last checkpoint: the summary is appended to
+  the system prompt, then come the messages from `keepFrom` (or the request) on, without a
+  `/compact` request, then the rest of that reply and everything after. Earlier messages stay
+  stored and rendered.
 
 **Runs and sessions** (`pkg/contracts/run.go`). Core's `StartRun` (frontend) and the host method
 `chat.startRun` take optional `StartRunOptions`, stored in the session's meta and kept for later
@@ -341,15 +355,19 @@ runs of the session:
 
 **`llm.provider`** (`pkg/contracts/llm.go`), version 2.
 
-- `llm.complete` `CompleteRequest {streamId, messages, tools?, model?}` → `CompleteResult
-  {model, content, reasoning?, toolCalls, usage}`, streaming `LLMChunk` `{type: "text.delta" |
+- `llm.complete` `CompleteRequest {streamId, messages, tools?, model?, sessionId?}` →
+  `CompleteResult {model, content, reasoning?, toolCalls, usage, upstream?}`, streaming `LLMChunk` `{type: "text.delta" |
   "reasoning.delta", delta}`. Messages and tools are in OpenAI chat format; `usage` is the
   provider's OpenAI-style usage object. Without `model` the provider uses its current model.
+  `sessionId` lets a provider that routes between upstream servers keep a conversation on one
+  (and its prompt cache); `upstream` names the server that answered, stored as the reply's
+  `meta.upstream`.
 - `models.list` `{sort, refresh}` → `[ModelInfo {id, name, contextLength?, created?,
   promptPrice?, completionPrice?, inputModalities?, outputModalities?, categories?}]`. `sort` is
   `most-popular`, `newest`, or `top-weekly` and may be ignored.
-- `models.current {}` → `CurrentModel {id, name?}` and `models.select SelectModelRequest {id}` →
-  `{}`: the provider owns its model choice and stores it itself. New in version 2.
+- `models.current {}` → `CurrentModel {id, name?, contextLength?}` and `models.select
+  SelectModelRequest {id}` → `{}`: the provider owns its model choice and stores it itself. New in
+  version 2. `contextLength` (tokens) lets runners compact before the window is full.
 
 `core.model-picker` lists every running provider, calls `models.list`, and on selection calls
 `models.select` and `api.services.select`. A provider may `ui.emit` `models.updated {sort?}` when a
@@ -375,6 +393,30 @@ messageId, partId?, part?, delta?, status?, error?, source?, meta?}`.
 
 After `chat.beforeSend`, text starting with `/` is matched against `contributes.commands` and sent
 to the owning backend as `command.run`. No bundled plugin contributes one today.
+
+`/compact [focus]` is not a command in this sense: no plugin declares it, so it reaches the
+agent runner as a normal message, and the bundled runners compact the conversation (see
+"Compaction" below). It does not appear in the slash-command list.
+
+### Compaction
+
+The bundled runners share it through `pkg/agentkit`. On `/compact`, or at the start of a turn when
+the previous reply's `contextTokens` reached `autoCompactPercent` of the model's context window
+(`models.current`, else the `contextWindow` setting), the runner:
+
+1. summarises the conversation before the last `keepTurns` exchanges with one tool-less
+   `llm.complete` call (the `summaryModel` setting, else the current model) over a plain-text
+   transcript, streaming it into a notice ("Compacting conversation…", the summary hidden behind
+   "Show summary");
+2. marks the notice as the checkpoint only once the summary is complete, so a failed or
+   cancelled compaction changes nothing (the notice ends as "Compaction failed");
+3. clears `systemPromptSnapshot` and `tailNotes`, so the system prompt is rebuilt by the
+   first-turn hooks from current state, and context that changed during the session moves up
+   into it.
+
+The next request is: the base system prompt, the rebuilt context, the summary, the kept
+exchanges, the new message. The base prompt comes first and is unchanged, so its cached prefix
+can still be reused; everything after it is new once, then cached until the next compaction.
 
 
 ### Modes

@@ -14,8 +14,6 @@ Scope: a private-first, Windows-only desktop daily driver. Task details are in
 
 Each of these also exercises the interface model.
 
-- **[Context compaction](tasks/proposed/2026-12-10-context-compaction.md):** `/compact` and
-  automatic compaction.
 - **[A second LLM provider](tasks/proposed/2026-12-10-providers.md):** OpenAI-compatible first,
   then Anthropic direct.
 - **[Self-extension](tasks/proposed/2026-12-10-self-extension.md):** the agent can see why its
@@ -51,6 +49,8 @@ Direction, not yet tasks.
   tools, Git, memory, session stats, A2A server with the `cmd/a2a-mcp` bridge, self-extension.
 - Cleanup: Windows-only, demo plugins removed, Markdown/tool cards/Copy in core, rename to
   ThinAgent, one folder per session.
+- [Context compaction](archive/tasks/2026-12-10-context-compaction.md): `/compact` and automatic
+  compaction; the system prompt is rebuilt from current context at each checkpoint.
 
 ## Not doing for now
 

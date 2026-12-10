@@ -84,7 +84,34 @@ func run(ctx context.Context, host *sdk.Host, req contracts.RunRequest) (any, er
 		MaxSteps: agentkit.SettingInt(host, "maxSteps", defaultMaxSteps, 1),
 		Tools:    tools,
 	}
-	if err := loop.Run(ctx, agentkit.History(req.Session, prompt)); err != nil {
+
+	// Compaction: "/compact [focus]", or automatically when the last reply used
+	// most of the model's context window.
+	sess := req.Session
+	cs := agentkit.LoadCompactSettings(host)
+	var lastText string
+	if u := agentkit.LastUser(sess); u != nil {
+		lastText = u.Text
+	}
+	focus, isCommand := agentkit.ParseCompactCommand(lastText)
+	if isCommand || agentkit.ShouldCompact(sess, agentkit.ContextLength(ctx, host, cs.ContextWindow), cs.AutoPercent) {
+		cp, did, err := loop.Compact(ctx, sess, agentkit.CompactOptions{
+			KeepTurns: cs.KeepTurns, Focus: focus, Model: cs.SummaryModel, Command: isCommand,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if did {
+			sess = agentkit.ApplyCheckpoint(sess, cp)
+		} else if isCommand {
+			loop.Notice("Nothing to compact yet: the conversation is still short", contracts.NoticeDone)
+		}
+		if isCommand {
+			return loop.Finish(), nil
+		}
+	}
+
+	if err := loop.Run(ctx, agentkit.History(sess, prompt)); err != nil {
 		return nil, err
 	}
 	return loop.Finish(), nil

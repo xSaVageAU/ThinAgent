@@ -65,6 +65,11 @@ type BeforeCallPayload struct {
 	ProjectRoot string `json:"projectRoot,omitempty"`
 }
 
+// SessionMetaTailNotes maps a user message id to the context note a runner
+// appended to it (map[string]string), so history rebuilds replay the note and
+// the prompt stays byte-identical from turn to turn.
+const SessionMetaTailNotes = "tailNotes"
+
 // SessionMetaSystemPromptSnapshot is the session meta key a runner uses to keep
 // the first turn's system prompt byte-identical across turns.
 const SessionMetaSystemPromptSnapshot = "systemPromptSnapshot"

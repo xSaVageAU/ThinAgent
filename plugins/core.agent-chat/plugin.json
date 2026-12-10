@@ -4,13 +4,26 @@
   "version": "0.1.0",
   "description": "Agent loop for general chats: answers, research, and writing, with read-only tools (web search and fetch by default) instead of coding tools.",
   "apiVersion": "0",
-  "backend": { "command": "bin/chatagent" },
+  "backend": {
+    "command": "bin/chatagent"
+  },
   "provides": [
-    { "interface": "agent.runner", "version": 1, "description": "General chat with read-only tools" }
+    {
+      "interface": "agent.runner",
+      "version": 1,
+      "description": "General chat with read-only tools"
+    }
   ],
   "consumes": [
-    { "interface": "llm.provider", "version": 2 },
-    { "interface": "tools.provider", "version": 1, "optional": true }
+    {
+      "interface": "llm.provider",
+      "version": 2
+    },
+    {
+      "interface": "tools.provider",
+      "version": 1,
+      "optional": true
+    }
   ],
   "contributes": {
     "settings": [
@@ -37,6 +50,43 @@
         "min": 1,
         "max": 30,
         "step": 1
+      },
+      {
+        "key": "autoCompactPercent",
+        "type": "number",
+        "label": "Auto-compact at (% of context)",
+        "description": "Compact the conversation into a summary when the last reply used this share of the model's context window. 0 turns automatic compaction off; /compact always works.",
+        "default": 80,
+        "min": 0,
+        "max": 95,
+        "step": 5
+      },
+      {
+        "key": "keepTurns",
+        "type": "number",
+        "label": "Exchanges kept after compaction",
+        "description": "Most recent user/assistant exchanges kept word for word; everything before them is summarised.",
+        "default": 2,
+        "min": 0,
+        "max": 10,
+        "step": 1
+      },
+      {
+        "key": "summaryModel",
+        "type": "string",
+        "label": "Summary model",
+        "description": "Model id used to write compaction summaries. Empty uses the current model.",
+        "default": ""
+      },
+      {
+        "key": "contextWindow",
+        "type": "number",
+        "label": "Context window fallback (tokens)",
+        "description": "Used for auto-compaction when the LLM provider does not report the model's context length.",
+        "default": 128000,
+        "min": 8000,
+        "max": 2000000,
+        "step": 1000
       }
     ]
   }

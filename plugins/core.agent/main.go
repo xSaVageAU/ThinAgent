@@ -56,10 +56,51 @@ func getSystemPrompt(host *sdk.Host, proj *contracts.Project) string {
 }
 
 func runAgent(ctx context.Context, host *sdk.Host, req contracts.RunRequest) (any, error) {
+	sess := req.Session
+	loop := &agentkit.Loop{
+		Host:     host,
+		Streams:  &streams,
+		Req:      req,
+		MaxSteps: agentkit.SettingInt(host, "maxSteps", defaultMaxSteps, 1),
+	}
+
+	// Compaction: "/compact [focus]", or automatically when the last reply used
+	// most of the model's context window. A checkpoint replaces the earlier
+	// conversation with a summary; the frozen system prompt and the tail notes are
+	// then rebuilt from current state, so context that changed during the session
+	// (memories, project instructions) moves up into the system prompt.
+	cs := agentkit.LoadCompactSettings(host)
+	var lastText string
+	if u := agentkit.LastUser(sess); u != nil {
+		lastText = u.Text
+	}
+	focus, isCommand := agentkit.ParseCompactCommand(lastText)
+	if isCommand || agentkit.ShouldCompact(sess, agentkit.ContextLength(ctx, host, cs.ContextWindow), cs.AutoPercent) {
+		cp, did, err := loop.Compact(ctx, sess, agentkit.CompactOptions{
+			KeepTurns: cs.KeepTurns,
+			Focus:     focus,
+			Model:     cs.SummaryModel,
+			Command:   isCommand,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if did {
+			agentkit.ResetSessionMeta(ctx, host, &sess, contracts.SessionMetaSystemPromptSnapshot, contracts.SessionMetaTailNotes)
+			sess = agentkit.ApplyCheckpoint(sess, cp)
+		} else if isCommand {
+			loop.Notice("Nothing to compact yet: the conversation is still short", contracts.NoticeDone)
+		}
+		if isCommand {
+			return loop.Finish(), nil
+		}
+	}
+
 	// Preserve KV prompt caching: freeze the system prompt on the first turn, and
 	// on later turns keep it byte-for-byte identical while appending any context
-	// deltas to the latest user message via "tailNote".
-	snapshot, hasSnapshot := req.Session.Meta[contracts.SessionMetaSystemPromptSnapshot].(string)
+	// deltas to the latest user message via "tailNote" (stored, so later turns
+	// replay it identically).
+	snapshot, hasSnapshot := sess.Meta[contracts.SessionMetaSystemPromptSnapshot].(string)
 	isFirstTurn := !hasSnapshot || snapshot == ""
 	sysPrompt := snapshot
 	if isFirstTurn {
@@ -70,11 +111,11 @@ func runAgent(ctx context.Context, host *sdk.Host, req contracts.RunRequest) (an
 	_ = host.CallContext(ctx, "hook.run", contracts.HookRunRequest{
 		Hook: contracts.AgentBeforeTurn,
 		Payload: contracts.BeforeTurnPayload{
-			SessionID:    req.Session.ID,
+			SessionID:    sess.ID,
 			Project:      req.Project,
 			SystemPrompt: sysPrompt,
 			IsFirstTurn:  isFirstTurn,
-			SessionMeta:  req.Session.Meta,
+			SessionMeta:  sess.Meta,
 		},
 	}, &hookRes)
 
@@ -90,24 +131,19 @@ func runAgent(ctx context.Context, host *sdk.Host, req contracts.RunRequest) (an
 		}
 	}
 
-	if isFirstTurn && req.Session.ID != "" {
+	if isFirstTurn && sess.ID != "" {
 		_ = host.CallContext(ctx, "session.setMeta", map[string]any{
-			"id":    req.Session.ID,
+			"id":    sess.ID,
 			"key":   contracts.SessionMetaSystemPromptSnapshot,
 			"value": sysPrompt,
 		}, nil)
 	}
-
-	msgs := agentkit.History(req.Session, sysPrompt)
-	agentkit.AppendToLastUser(msgs, tailNote)
-
-	loop := &agentkit.Loop{
-		Host:     host,
-		Streams:  &streams,
-		Req:      req,
-		MaxSteps: agentkit.SettingInt(host, "maxSteps", defaultMaxSteps, 1),
-		Tools:    agentkit.DiscoverTools(ctx, host, nil),
+	if u := agentkit.LastUser(sess); u != nil {
+		agentkit.SetTailNote(ctx, host, &sess, u.ID, tailNote)
 	}
+
+	msgs := agentkit.History(sess, sysPrompt)
+	loop.Tools = agentkit.DiscoverTools(ctx, host, nil)
 	// Plugins on "tool.beforeCall" may intercept or block a tool call.
 	loop.BeforeToolCall = func(ctx context.Context, tc contracts.ToolCall) (contracts.ToolCallResult, bool) {
 		var res contracts.HookRunResult

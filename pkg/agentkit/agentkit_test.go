@@ -39,11 +39,6 @@ func TestHistoryReplaysToolCalls(t *testing.T) {
 	if msgs[5].Content != "Done." || msgs[6].Content != "thanks" {
 		t.Fatalf("tail = %+v", msgs[5:])
 	}
-
-	AppendToLastUser(msgs, "NOTE")
-	if msgs[6].Content != "thanks\n\nNOTE" || msgs[1].Content != "list files" {
-		t.Fatalf("note went to the wrong message: %+v", msgs)
-	}
 }
 
 func TestStreamsRouteByID(t *testing.T) {

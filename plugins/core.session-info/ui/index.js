@@ -8,7 +8,7 @@ function shortModel(m) {
 
 function formatUsage(meta) {
     const bits = [];
-    if (meta.model) bits.push(shortModel(meta.model));
+    if (meta.model) bits.push(shortModel(meta.model) + (meta.upstream ? ` via ${meta.upstream}` : ""));
     const u = meta.usage;
     if (u && typeof u === "object") {
         const tok = u.total_tokens ?? ((u.prompt_tokens ?? 0) + (u.completion_tokens ?? 0));

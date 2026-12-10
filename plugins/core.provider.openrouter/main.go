@@ -80,7 +80,7 @@ func handle(ctx context.Context, host *sdk.Host, method string, params json.RawM
 	case "models.list":
 		return listModels(ctx, host, params)
 	case "models.current":
-		return contracts.CurrentModel{ID: getSettingStr(host, "model", defaultModel)}, nil
+		return currentModel(host), nil
 	case "models.select":
 		var req contracts.SelectModelRequest
 		if err := json.Unmarshal(params, &req); err != nil {
@@ -97,6 +97,31 @@ func handle(ctx context.Context, host *sdk.Host, method string, params json.RawM
 	default:
 		return nil, &rpc.Error{Code: -32601, Message: "unknown method: " + method}
 	}
+}
+
+// currentModel reports the selected model, with its name and context length
+// from the cached catalogue (memory, then disk; onInit warms it). It never
+// waits on the network: without a cached catalogue only the id is known.
+func currentModel(host *sdk.Host) contracts.CurrentModel {
+	cur := contracts.CurrentModel{ID: getSettingStr(host, "model", defaultModel)}
+	baseURL := strings.TrimRight(getSettingStr(host, "baseUrl", defaultBaseURL), "/")
+	sortKey := normalizeModelSort("")
+	modelsCache.Lock()
+	entry, ok := modelsCache.bySort[baseURL+"|"+sortKey]
+	modelsCache.Unlock()
+	if !ok || len(entry.items) == 0 {
+		entry, ok = readDiskModels(modelsCachePath(host, baseURL, sortKey))
+	}
+	if !ok {
+		return cur
+	}
+	for _, m := range entry.items {
+		if m.ID == cur.ID {
+			cur.Name, cur.ContextLength = m.Name, m.ContextLength
+			break
+		}
+	}
+	return cur
 }
 
 func getSettingStr(host *sdk.Host, key, def string) string {
@@ -509,6 +534,12 @@ func complete(ctx context.Context, host *sdk.Host, req contracts.CompleteRequest
 	if len(req.Tools) > 0 {
 		body["tools"] = req.Tools
 	}
+	r := routingSettings(host)
+	var eps []endpoint
+	if r.cachingOnly || r.minUptime > 0 {
+		eps = endpointsFor(ctx, baseURL, apiKey, model)
+	}
+	applyRouting(body, r, req.SessionID, eps)
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return contracts.CompleteResult{}, err
@@ -522,6 +553,7 @@ func complete(ctx context.Context, host *sdk.Host, req contracts.CompleteRequest
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("HTTP-Referer", "https://github.com/thinagent-project/thinagent")
 	httpReq.Header.Set("X-Title", "ThinAgent")
+	httpReq.Header.Set("X-OpenRouter-Metadata", "enabled") // reports the upstream provider
 
 	resp, err := http.DefaultClient.Do(httpReq)
 	if err != nil {
@@ -570,9 +602,11 @@ func complete(ctx context.Context, host *sdk.Host, req contracts.CompleteRequest
 		}
 
 		var chunk struct {
-			Model string         `json:"model"`
-			Usage map[string]any `json:"usage"`
-			Error *struct {
+			Model    string          `json:"model"`
+			Provider string          `json:"provider"`
+			Metadata json.RawMessage `json:"openrouter_metadata"`
+			Usage    map[string]any  `json:"usage"`
+			Error    *struct {
 				Message string `json:"message"`
 			} `json:"error"`
 			Choices []struct {
@@ -600,6 +634,9 @@ func complete(ctx context.Context, host *sdk.Host, req contracts.CompleteRequest
 		}
 		if chunk.Model != "" {
 			out.Model = chunk.Model
+		}
+		if up := upstreamOf(chunk.Provider, chunk.Metadata); up != "" {
+			out.Upstream = up
 		}
 		if chunk.Usage != nil {
 			out.Usage = chunk.Usage

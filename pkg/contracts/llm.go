@@ -50,6 +50,9 @@ type CompleteRequest struct {
 	Model    string        `json:"model,omitempty"`
 	Messages []ChatMessage `json:"messages"`
 	Tools    []ToolDef     `json:"tools,omitempty"`
+	// SessionID identifies the conversation, so a provider can keep it on the
+	// same upstream server and reuse its prompt cache. Optional.
+	SessionID string `json:"sessionId,omitempty"`
 }
 
 // CompleteResult is the result of llm.complete.
@@ -59,6 +62,9 @@ type CompleteResult struct {
 	Reasoning string         `json:"reasoning,omitempty"`
 	ToolCalls []ToolCall     `json:"toolCalls,omitempty"`
 	Usage     map[string]any `json:"usage,omitempty"` // OpenAI-style usage object; see Usage.Add
+	// Upstream is the server that answered, for providers that route between
+	// several (OpenRouter: "Wafer", "Alibaba", ...). Optional.
+	Upstream string `json:"upstream,omitempty"`
 }
 
 // LLMChunk types.
@@ -126,10 +132,12 @@ type ToolCallResult struct {
 	IsError bool   `json:"isError,omitempty"`
 }
 
-// CurrentModel is the result of models.current. Name may be empty.
+// CurrentModel is the result of models.current. Name and ContextLength may be
+// empty when the provider does not know them.
 type CurrentModel struct {
-	ID   string `json:"id"`
-	Name string `json:"name,omitempty"`
+	ID            string `json:"id"`
+	Name          string `json:"name,omitempty"`
+	ContextLength int    `json:"contextLength,omitempty"` // tokens
 }
 
 // SelectModelRequest is the params of models.select.

@@ -4,15 +4,35 @@
   "version": "0.1.0",
   "description": "Agent loop for coding in a project: every tools.provider (file, shell, memory, web tools), the agent hooks, and the selected llm.provider.",
   "apiVersion": "0",
-  "backend": { "command": "bin/agent" },
+  "backend": {
+    "command": "bin/agent"
+  },
   "provides": [
-    { "interface": "agent.runner", "version": 1, "default": true, "description": "Coding agent with every tool" }
+    {
+      "interface": "agent.runner",
+      "version": 1,
+      "default": true,
+      "description": "Coding agent with every tool"
+    }
   ],
   "consumes": [
-    { "interface": "llm.provider", "version": 2 },
-    { "interface": "tools.provider", "version": 1, "optional": true },
-    { "interface": "agent.beforeTurn", "version": 1 },
-    { "interface": "tool.beforeCall", "version": 1 }
+    {
+      "interface": "llm.provider",
+      "version": 2
+    },
+    {
+      "interface": "tools.provider",
+      "version": 1,
+      "optional": true
+    },
+    {
+      "interface": "agent.beforeTurn",
+      "version": 1
+    },
+    {
+      "interface": "tool.beforeCall",
+      "version": 1
+    }
   ],
   "contributes": {
     "settings": [
@@ -32,6 +52,43 @@
         "min": 1,
         "max": 50,
         "step": 1
+      },
+      {
+        "key": "autoCompactPercent",
+        "type": "number",
+        "label": "Auto-compact at (% of context)",
+        "description": "Compact the conversation into a summary when the last reply used this share of the model's context window. 0 turns automatic compaction off; /compact always works.",
+        "default": 80,
+        "min": 0,
+        "max": 95,
+        "step": 5
+      },
+      {
+        "key": "keepTurns",
+        "type": "number",
+        "label": "Exchanges kept after compaction",
+        "description": "Most recent user/assistant exchanges kept word for word; everything before them is summarised.",
+        "default": 2,
+        "min": 0,
+        "max": 10,
+        "step": 1
+      },
+      {
+        "key": "summaryModel",
+        "type": "string",
+        "label": "Summary model",
+        "description": "Model id used to write compaction summaries. Empty uses the current model.",
+        "default": ""
+      },
+      {
+        "key": "contextWindow",
+        "type": "number",
+        "label": "Context window fallback (tokens)",
+        "description": "Used for auto-compaction when the LLM provider does not report the model's context length.",
+        "default": 128000,
+        "min": 8000,
+        "max": 2000000,
+        "step": 1000
       }
     ]
   }

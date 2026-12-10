@@ -15,9 +15,21 @@ type recSink struct {
 }
 
 func (s *recSink) AddPart(p chat.Part) string { s.parts = append(s.parts, p); return p.ID }
-func (s *recSink) AppendText(string, string)  {}
-func (s *recSink) UpdatePart(chat.Part)       {}
-func (s *recSink) SetMeta(k string, v any)    { s.meta[k] = v }
+func (s *recSink) AppendText(id, delta string) {
+	for i := range s.parts {
+		if s.parts[i].ID == id {
+			s.parts[i].Text += delta
+		}
+	}
+}
+func (s *recSink) UpdatePart(p chat.Part) {
+	for i := range s.parts {
+		if s.parts[i].ID == p.ID {
+			s.parts[i] = p
+		}
+	}
+}
+func (s *recSink) SetMeta(k string, v any) { s.meta[k] = v }
 func (s *recSink) text() string {
 	var b strings.Builder
 	for _, p := range s.parts {

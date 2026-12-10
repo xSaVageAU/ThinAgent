@@ -10,7 +10,26 @@ const (
 	PartText      = "text"
 	PartReasoning = "reasoning"
 	PartToolCall  = "tool_call"
+	// PartNotice is a system notice about the conversation rather than part of
+	// it (for example "Conversation compacted"): a slim row with a title and an
+	// optional detail (the part's text, Markdown) hidden until expanded.
+	PartNotice = "notice"
 )
+
+// Notice statuses.
+const (
+	NoticeRunning = "running"
+	NoticeDone    = "done"
+	NoticeError   = "error"
+)
+
+// NoticeData is the Data of a "notice" part. A notice may carry more data
+// (a checkpoint, for example); core reads only these fields.
+type NoticeData struct {
+	Title       string `json:"title"`
+	Status      string `json:"status,omitempty"`      // NoticeRunning | NoticeDone | NoticeError
+	DetailLabel string `json:"detailLabel,omitempty"` // toggle text for the detail, e.g. "Show summary"
+}
 
 // Part is one typed piece of a message.
 type Part struct {
@@ -124,7 +143,45 @@ const (
 	MetaUsage      = "usage"      // Usage
 	MetaSteps      = "steps"      // number: LLM calls in this run
 	MetaDurationMs = "durationMs" // number, written by core
+	// MetaContextTokens is the prompt size of the run's last LLM call: how full
+	// the context window was. Usage sums every call, so it overstates this.
+	MetaContextTokens = "contextTokens"
+	// MetaUpstream is the upstream server that answered the run's last LLM
+	// call, when the provider reports it (CompleteResult.Upstream).
+	MetaUpstream = "upstream"
 )
+
+// ---- Context checkpoints (written and read by runners) ----
+
+// CheckpointData is the Data of a "text" part that compacts a conversation:
+// the part's text shows the summary, and runners rebuilding history start from
+// the last checkpoint. Messages before it stay stored and rendered.
+//
+// History after a checkpoint in assistant message C (reply to user message U):
+// the summary, then the messages from KeepFrom (or U when empty) up to C,
+// without U when Command is true (a "/compact" request), then the parts of C
+// after the checkpoint part, then everything after C.
+type CheckpointData struct {
+	Checkpoint bool   `json:"checkpoint"`
+	Summary    string `json:"summary"`
+	KeepFrom   string `json:"keepFrom,omitempty"` // id of the first message kept verbatim
+	Command    bool   `json:"command,omitempty"`  // U was a /compact request, not a turn
+}
+
+// Map converts d to the generic form stored in Part.Data.
+func (d CheckpointData) Map() map[string]any { return toMap(d) }
+
+// ParseCheckpointData reads a part's Data; ok is false when it is not a checkpoint.
+func ParseCheckpointData(data map[string]any) (d CheckpointData, ok bool) {
+	if data == nil {
+		return d, false
+	}
+	if v, _ := data["checkpoint"].(bool); !v {
+		return d, false
+	}
+	fromMap(data, &d)
+	return d, true
+}
 
 // Usage is the token and cost total of one run, summed over its LLM calls.
 // Fields that are zero were not reported by the provider.
@@ -218,3 +275,6 @@ const (
 // MetaRunner is the assistant message meta key core sets to the plugin id of
 // the agent.runner that produced the reply.
 const MetaRunner = "runner"
+
+// Map converts d to the generic form stored in Part.Data.
+func (d NoticeData) Map() map[string]any { return toMap(d) }

@@ -59,13 +59,23 @@ const MaxHistoryToolOutput = 12 * 1024
 // then each user message and each assistant message with its interleaved text,
 // tool calls, and tool results. Tool calls made by any runner are replayed, so a
 // session can move between runners.
+//
+// History starts at the session's last checkpoint (see WindowOf): its summary is
+// appended to the system prompt, and only the messages after it follow. Tail
+// notes stored in the session meta are appended to their user messages again,
+// so the prompt stays byte-identical from turn to turn.
 func History(sess contracts.Session, systemPrompt string) []contracts.ChatMessage {
-	out := []contracts.ChatMessage{{Role: "system", Content: systemPrompt}}
-	for _, m := range sess.Messages {
+	w := WindowOf(sess)
+	notes := TailNotes(sess)
+	out := []contracts.ChatMessage{{Role: "system", Content: WithSummary(systemPrompt, w.Summary)}}
+	for _, m := range w.Messages {
 		if m.Role == "user" {
 			text := m.Text
 			if text == "" {
 				text = joinTextParts(m.Parts)
+			}
+			if note := notes[m.ID]; note != "" && strings.TrimSpace(text) != "" {
+				text += "\n\n" + note
 			}
 			if strings.TrimSpace(text) != "" {
 				out = append(out, contracts.ChatMessage{Role: "user", Content: text})
@@ -138,22 +148,6 @@ func History(sess contracts.Session, systemPrompt string) []contracts.ChatMessag
 		flush()
 	}
 	return out
-}
-
-// AppendToLastUser appends note to the latest user message, leaving the rest of
-// the prompt byte-identical so provider prompt caches keep working.
-func AppendToLastUser(msgs []contracts.ChatMessage, note string) {
-	if strings.TrimSpace(note) == "" {
-		return
-	}
-	for i := len(msgs) - 1; i >= 1; i-- {
-		if msgs[i].Role == "user" {
-			if cur, ok := msgs[i].Content.(string); ok {
-				msgs[i].Content = cur + "\n\n" + note
-			}
-			return
-		}
-	}
 }
 
 func joinTextParts(parts []contracts.Part) string {
@@ -251,10 +245,12 @@ type Loop struct {
 	// tool.beforeCall hook). Return handled=true to skip calling the tool.
 	BeforeToolCall func(ctx context.Context, call contracts.ToolCall) (contracts.ToolCallResult, bool)
 
-	parts int
-	usage contracts.Usage
-	model string
-	steps int
+	parts       int
+	usage       contracts.Usage
+	model       string
+	steps       int
+	contextUsed int    // prompt tokens of the last main-loop LLM call
+	upstream    string // upstream server of the last LLM call, if reported
 }
 
 // ProjectRoot returns the run's project folder, or "".
@@ -292,8 +288,14 @@ func (l *Loop) Run(ctx context.Context, msgs []contracts.ChatMessage) error {
 		if resp.Model != "" {
 			l.model = resp.Model
 		}
+		if resp.Upstream != "" {
+			l.upstream = resp.Upstream
+		}
 		if resp.Usage != nil {
 			l.usage.Add(resp.Usage)
+			if pt, ok := resp.Usage["prompt_tokens"].(float64); ok && pt > 0 {
+				l.contextUsed = int(pt)
+			}
 		}
 		if len(resp.ToolCalls) == 0 {
 			return nil
@@ -347,7 +349,7 @@ func (l *Loop) complete(ctx context.Context, msgs []contracts.ChatMessage) (cont
 		"interface": contracts.LLMProvider,
 		"method":    "llm.complete",
 		"streamId":  subID,
-		"params":    contracts.CompleteRequest{StreamID: subID, Messages: msgs, Tools: l.Tools.Defs},
+		"params":    contracts.CompleteRequest{StreamID: subID, Messages: msgs, Tools: l.Tools.Defs, SessionID: l.Req.Session.ID},
 	}, &resp)
 	return resp, err
 }
@@ -390,6 +392,17 @@ func (l *Loop) callTool(ctx context.Context, tc contracts.ToolCall) contracts.To
 	return res
 }
 
+// Say adds a plain text part to the reply.
+func (l *Loop) Say(text string) {
+	l.emit(contracts.RunChunk{Type: contracts.ChunkPartAdded, Part: &contracts.Part{ID: l.nextPartID(), Type: contracts.PartText, Text: text}})
+}
+
+// Notice adds a system notice to the reply (see contracts.PartNotice).
+func (l *Loop) Notice(title, status string) {
+	data := contracts.NoticeData{Title: title, Status: status}
+	l.emit(contracts.RunChunk{Type: contracts.ChunkPartAdded, Part: &contracts.Part{ID: l.nextPartID(), Type: contracts.PartNotice, Data: data.Map()}})
+}
+
 // Finish emits the run's model, usage, and step count as message meta and
 // returns the agent.run result.
 func (l *Loop) Finish() contracts.RunResult {
@@ -398,6 +411,12 @@ func (l *Loop) Finish() contracts.RunResult {
 	}
 	if !l.usage.IsZero() {
 		l.emit(contracts.RunChunk{Type: contracts.ChunkMeta, Key: contracts.MetaUsage, Value: l.usage})
+	}
+	if l.contextUsed > 0 {
+		l.emit(contracts.RunChunk{Type: contracts.ChunkMeta, Key: contracts.MetaContextTokens, Value: l.contextUsed})
+	}
+	if l.upstream != "" {
+		l.emit(contracts.RunChunk{Type: contracts.ChunkMeta, Key: contracts.MetaUpstream, Value: l.upstream})
 	}
 	l.emit(contracts.RunChunk{Type: contracts.ChunkMeta, Key: contracts.MetaSteps, Value: l.steps})
 	return contracts.RunResult{OK: true, Model: l.model, Steps: l.steps}

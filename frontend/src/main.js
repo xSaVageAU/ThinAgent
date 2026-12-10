@@ -6,6 +6,7 @@ import {initHub, openHub, toggleHub} from "./hub.js";
 import {decorateMessage, getCommands, getPlugins, initPlugins, notifySessionChange, renderPluginPart} from "./plugins.js";
 import {createMarkdownPart} from "./markdown.js";
 import {createToolCardPart} from "./toolcard.js";
+import {createNoticePart, isNoticeOnly} from "./notice.js";
 import {initInspector, renderInspector, toggleInspector} from "./inspector.js";
 import {getSetting, init as initSettings, onSettingChange, openSettings, setSetting, toggleSettings} from "./settings.js";
 import {initModes, isPluginMode, syncModesTopbar} from "./modes.js";
@@ -257,6 +258,7 @@ function createPartNode(part, message) {
         card.dataset.partId = part.id;
         return card;
     }
+    if (part.type === "notice") return createNoticePart(part);
     const el = document.createElement("div");
     el.className = `part part-${part.type || "text"}`;
     el.dataset.partId = part.id;
@@ -530,7 +532,7 @@ function messageText(m) {
 }
 
 function ensureMessageActions(wrap, message) {
-    if (wrap.querySelector(".msg-actions")) return;
+    if (wrap.querySelector(".msg-actions") || isNoticeOnly(message)) return;
     const bar = document.createElement("div");
     bar.className = "msg-actions";
 
@@ -550,7 +552,7 @@ function ensureMessageActions(wrap, message) {
 
 function mountMessage(m) {
     const wrap = document.createElement("div");
-    wrap.className = `message ${m.role}` + (m.id === freshId ? " fresh" : "");
+    wrap.className = `message ${m.role}` + (m.id === freshId ? " fresh" : "") + (isNoticeOnly(m) ? " notice-only" : "");
     wrap.dataset.msgId = m.id;
 
     const bubble = document.createElement("div");
@@ -697,6 +699,7 @@ function handleChatEvent(rawEv) {
             msg.parts.push(added);
             if (entry) {
                 appendPartInterleaved(entry, msg, added);
+                entry.wrap.classList.toggle("notice-only", isNoticeOnly(msg));
                 updateLiveStatus(entry, msg);
             }
         } else if (ev.type === "part.delta") {
