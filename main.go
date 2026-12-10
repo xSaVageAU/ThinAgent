@@ -125,6 +125,7 @@ func main() {
 	}
 
 	host.OnChange = func() { app.Event.Emit("plugins:changed") }
+	host.OnSettingChange = func(key string) { app.Event.Emit("settings:changed", key) }
 	host.OnEvent = func(pluginID, name string, data any) {
 		app.Event.Emit("plugin:event", map[string]any{"pluginId": pluginID, "name": name, "data": data})
 	}

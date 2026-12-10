@@ -1,6 +1,6 @@
 import {Events} from "@wailsio/runtime";
 import * as PluginSvc from "../bindings/github.com/thinagent-project/thinagent/internal/plugins/service.js";
-import {onSettingChange, pluginSettings, registerSettingsSection, setPluginInfos, setSetting} from "./settings.js";
+import {getSetting, onSettingChange, pluginSettings, registerSettingsSection, setPluginInfos, setSetting} from "./settings.js";
 import {refreshHub} from "./hub.js";
 import {registerInspectorSection, renderInspector} from "./inspector.js";
 import {MODE_UI, registerMode} from "./modes.js";
@@ -16,7 +16,6 @@ import {MODE_UI, registerMode} from "./modes.js";
 const loaded = new Map();
 let infos = [];
 let commands = [];
-let toolGroups = [];
 let rerender = () => {};
 let chain = Promise.resolve();
 
@@ -26,11 +25,12 @@ let decorators = [];
 let partRenderers = [];
 /** @type {Set<(session: object | null) => void>} */
 const sessionListeners = new Set();
+/** @type {Set<() => void>} called after every plugin sync (start, stop, reload) */
+const serviceListeners = new Set();
 let currentSessionSnapshot = null;
 
 export const getCommands = () => commands;
 export const getPlugins = () => infos;
-export const getToolGroups = () => toolGroups;
 
 /** Called by main.js whenever the active session changes or a run finishes. */
 export function notifySessionChange(session) {
@@ -85,7 +85,6 @@ export function sync() {
 async function doSync() {
     infos = (await PluginSvc.List()) ?? [];
     commands = (await PluginSvc.Commands()) ?? [];
-    toolGroups = (await PluginSvc.Tools()) ?? [];
 
     const active = new Map(infos.filter((i) => i.state === "running" && i.manifest.ui).map((i) => [i.manifest.id, i]));
     for (const id of [...loaded.keys()]) {
@@ -98,6 +97,13 @@ async function doSync() {
     refreshHub(infos);
     rerender();
     renderInspector();
+    for (const cb of serviceListeners) {
+        try {
+            cb();
+        } catch (e) {
+            console.error("[plugins] services listener failed", e);
+        }
+    }
 }
 
 function unload(id) {
@@ -173,7 +179,11 @@ function makeApi(info, entry) {
         /** Settings declared in plugin.json (`contributes.settings`). */
         settings: {
             all,
-            get: (k) => all()[k],
+            /** A declared setting (stored value or default), or any other key this plugin stored. */
+            get: (k) => {
+                const declared = all();
+                return k in declared ? declared[k] : getSetting(key(k));
+            },
             set: (k, v) => setSetting(key(k), v),
             /** cb(allSettings) fires after any of this plugin's settings change. */
             onChange(cb) {
@@ -232,10 +242,11 @@ function makeApi(info, entry) {
          * cb(data) fires for `name` only; removed automatically on reload/unload.
          */
         events: {
-            on(name, cb) {
+            /** {plugin} listens to another plugin's backend events instead of this plugin's. */
+            on(name, cb, {plugin = id} = {}) {
                 const off = Events.On("plugin:event", (ev) => {
                     const msg = ev?.data ?? ev;
-                    if (msg?.pluginId !== id || msg?.name !== name) return;
+                    if (msg?.pluginId !== plugin || msg?.name !== name) return;
                     try {
                         cb(msg.data);
                     } catch (e) {
@@ -254,5 +265,36 @@ function makeApi(info, entry) {
         },
         /** Call a method on this plugin's own backend process. */
         call: (method, params) => PluginSvc.Call(id, method, params),
+        /**
+         * Reach other plugins' services, resolved like a backend's service.call.
+         * call(target, method, params): target is an interface name (its selected provider)
+         * or {pluginId} / {interface, pluginId}. A cardinality-many service needs a pluginId.
+         */
+        services: {
+            /** Running providers of an interface: [{pluginId, name, default, description, version}]. */
+            list: async (iface) => (await PluginSvc.ProvidersFor(iface)) ?? [],
+            /** The selected provider of a cardinality-one service, or "". */
+            active: async (iface) => (await PluginSvc.ActiveProvider(iface)) || "",
+            call(target, method, params = {}) {
+                const t = typeof target === "string" ? {interface: target} : (target ?? {});
+                return PluginSvc.CallService(t.interface ?? "", t.pluginId ?? "", method, params);
+            },
+            /** Make pluginId the selected provider of a cardinality-one service. */
+            select: (iface, pluginId) => PluginSvc.SelectProvider(iface, pluginId),
+            /** cb() when providers may have changed: plugins started, stopped, reloaded, a provider
+             *  was selected, or a plugin's settings changed. */
+            onChange(cb) {
+                serviceListeners.add(cb);
+                const offSettings = onSettingChange((changed) => {
+                    if (changed === "*" || changed.startsWith("role.") || changed.startsWith("plugin.")) cb();
+                });
+                const off = () => {
+                    serviceListeners.delete(cb);
+                    offSettings();
+                };
+                entry.disposers.push(off);
+                return off;
+            },
+        },
     };
 }

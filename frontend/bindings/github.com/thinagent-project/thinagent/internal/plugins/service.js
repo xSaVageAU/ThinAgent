@@ -35,6 +35,19 @@ export function Call(id, method, params) {
 }
 
 /**
+ * CallService lets a plugin UI call another plugin's service: pluginID when
+ * given, else the selected provider of iface (api.services.call).
+ * @param {string} iface
+ * @param {string} pluginID
+ * @param {string} method
+ * @param {any} params
+ * @returns {$CancellablePromise<any>}
+ */
+export function CallService(iface, pluginID, method, params) {
+    return $Call.ByID(1545692828, iface, pluginID, method, params);
+}
+
+/**
  * @returns {$CancellablePromise<$models.CommandInfo[]>}
  */
 export function Commands() {
@@ -99,6 +112,16 @@ export function Reload(id) {
 }
 
 /**
+ * SelectProvider sets the selected provider of a cardinality-one service.
+ * @param {string} iface
+ * @param {string} pluginID
+ * @returns {$CancellablePromise<void>}
+ */
+export function SelectProvider(iface, pluginID) {
+    return $Call.ByID(2836412264, iface, pluginID);
+}
+
+/**
  * @param {string} id
  * @param {boolean} enabled
  * @returns {$CancellablePromise<void>}
@@ -127,15 +150,6 @@ export function SetState(pluginID, key, value) {
     return $Call.ByID(2652758976, pluginID, key, value);
 }
 
-/**
- * @returns {$CancellablePromise<$models.ToolGroup[]>}
- */
-export function Tools() {
-    return $Call.ByID(4131568936).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType8($result);
-    }));
-}
-
 // Private type creation functions
 const $$createType0 = $models.CommandInfo.createFrom;
 const $$createType1 = $Create.Array($$createType0);
@@ -144,5 +158,3 @@ const $$createType3 = $models.Info.createFrom;
 const $$createType4 = $Create.Array($$createType3);
 const $$createType5 = $models.RoleProvider.createFrom;
 const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = $models.ToolGroup.createFrom;
-const $$createType8 = $Create.Array($$createType7);

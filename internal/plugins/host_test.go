@@ -43,6 +43,19 @@ func TestMain(m *testing.M) {
 			go func() { _ = cmd.Wait() }()
 			return map[string]any{"pid": cmd.Process.Pid}, nil
 		}
+		if method == "test.whoami" {
+			return map[string]any{"plugin": filepath.Base(host.PluginDir())}, nil
+		}
+		if method == "test.setSetting" {
+			var a struct {
+				Key   string `json:"key"`
+				Value any    `json:"value"`
+			}
+			if err := json.Unmarshal(params, &a); err != nil {
+				return nil, err
+			}
+			return nil, host.Call("settings.set", a, nil)
+		}
 		if method == "agent.run" {
 			// Acts as an agent.runner whose reply is its own plugin id.
 			var req contracts.RunRequest

@@ -85,6 +85,9 @@ type Host struct {
 	OnChange func()
 	// OnEvent is called (from any goroutine) when a backend emits a UI event via "ui.emit".
 	OnEvent func(pluginID, name string, data any)
+	// OnSettingChange is called when the host changes a setting (a backend's
+	// settings.set, or SelectProvider), so the frontend can reload settings.
+	OnSettingChange func(key string)
 
 	mu      sync.Mutex
 	plugins map[string]*Plugin
@@ -207,58 +210,6 @@ func (h *Host) Call(id, method string, params any) (json.RawMessage, error) {
 type CommandInfo struct {
 	Command
 	Plugin string `json:"plugin"`
-}
-
-// ToolGroup lists tools exposed by one running tools.provider plugin.
-type ToolGroup struct {
-	PluginID   string     `json:"pluginId"`
-	PluginName string     `json:"pluginName"`
-	Tools      []ToolInfo `json:"tools"`
-}
-
-type ToolInfo struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-}
-
-// Tools queries all running tools.provider plugins for their declared tools.
-func (h *Host) Tools() []ToolGroup {
-	providers := h.ProvidersFor("tools.provider")
-	out := make([]ToolGroup, 0, len(providers))
-	for _, p := range providers {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		raw, err := h.CallContext(ctx, p.PluginID, "tools.list", map[string]any{})
-		cancel()
-		if err != nil {
-			continue
-		}
-		var res struct {
-			Tools []struct {
-				Function struct {
-					Name        string `json:"name"`
-					Description string `json:"description"`
-				} `json:"function"`
-			} `json:"tools"`
-		}
-		if json.Unmarshal(raw, &res) != nil {
-			continue
-		}
-		grp := ToolGroup{
-			PluginID:   p.PluginID,
-			PluginName: p.Name,
-			Tools:      make([]ToolInfo, 0, len(res.Tools)),
-		}
-		for _, t := range res.Tools {
-			if t.Function.Name != "" {
-				grp.Tools = append(grp.Tools, ToolInfo{
-					Name:        t.Function.Name,
-					Description: t.Function.Description,
-				})
-			}
-		}
-		out = append(out, grp)
-	}
-	return out
 }
 
 func (h *Host) Commands() []CommandInfo {

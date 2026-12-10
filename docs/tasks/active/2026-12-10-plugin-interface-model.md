@@ -1,6 +1,6 @@
 # Plugin interface model
 
-**Status:** Active (slices 1–3 done; slice 4 next)
+**Status:** Active (slices 1–4 done; slice 5 next)
 **Created:** 2026-12-10
 **Area:** `internal/plugins`, `pkg/sdk`, `frontend/src/plugins.js`, manifests of every bundled plugin
 **Depends on:** none
@@ -32,7 +32,18 @@
   server sets the owner when it starts a run and claims older sessions on start.
 - Decision 31 in `docs/DECISIONS.md`.
 
-Next: slice 4 (UI service access).
+**Slice 4 is done** (2026-12-10).
+
+- Plugin UIs reach other plugins with `api.services.list/active/call/select/onChange`, resolved
+  like backend calls, and can listen to another plugin's events (`api.events.on(..., {plugin})`).
+  `api.services.stream` is deferred until something needs it.
+- The model picker moved from core into `core.model-picker`. `llm.provider` is version 2
+  (`models.current`, `models.select`): the provider owns its model; backends got `settings.set`
+  for their own keys. Saved picker filters and favorites are carried over once.
+- Session Stats gets the tool list from `tools.provider` itself; `Host.Tools` is gone.
+- Core no longer knows any agent vocabulary. Decision 32 in `docs/DECISIONS.md`.
+
+Next: slice 5 (a second runner and a mode that drives it), which needs a UI API for starting runs.
 
 ## Why this exists
 

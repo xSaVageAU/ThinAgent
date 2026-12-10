@@ -9,8 +9,8 @@
       "interface": "llm.provider",
       "kind": "service",
       "cardinality": "one",
-      "version": 1,
-      "description": "Chat completion with streaming and tool calls (llm.complete), and a model catalogue (models.list)"
+      "version": 2,
+      "description": "Chat completion with streaming and tool calls (llm.complete), a model catalogue (models.list), and the provider's model choice (models.current, models.select)"
     },
     {
       "interface": "tools.provider",

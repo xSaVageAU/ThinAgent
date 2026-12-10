@@ -1,11 +1,13 @@
 package plugins
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Service is registered with Wails; exported methods become frontend bindings.
@@ -16,8 +18,6 @@ func NewService(h *Host) *Service { return &Service{host: h} }
 func (s *Service) List() []Info { return s.host.List() }
 
 func (s *Service) Commands() []CommandInfo { return s.host.Commands() }
-
-func (s *Service) Tools() []ToolGroup { return s.host.Tools() }
 
 func (s *Service) Reload(id string) { s.host.Reload(id) }
 
@@ -47,6 +47,27 @@ func (s *Service) GetState(pluginID, key string) (any, error) {
 
 func (s *Service) SetState(pluginID, key string, value any) error {
 	return s.host.SetState(pluginID, key, value)
+}
+
+// CallService lets a plugin UI call another plugin's service: pluginID when
+// given, else the selected provider of iface (api.services.call).
+func (s *Service) CallService(iface, pluginID, method string, params any) (any, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	raw, err := s.host.CallService(ctx, iface, pluginID, method, params)
+	if err != nil {
+		return nil, err
+	}
+	var out any
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &out)
+	}
+	return out, nil
+}
+
+// SelectProvider sets the selected provider of a cardinality-one service.
+func (s *Service) SelectProvider(iface, pluginID string) error {
+	return s.host.SelectProvider(iface, pluginID)
 }
 
 // Call lets a plugin's UI talk to its own backend.

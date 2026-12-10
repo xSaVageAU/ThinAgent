@@ -24,6 +24,40 @@ function formatUsage(meta) {
 }
 
 export function activate(api) {
+    // Tools of every running tools.provider, grouped by plugin; reloaded when plugins change.
+    /** @type {{pluginId: string, pluginName: string, tools: {name: string, description?: string}[]}[]} */
+    let toolGroups = [];
+    let toolsSeq = 0;
+    async function loadTools() {
+        const seq = ++toolsSeq;
+        let providers = [];
+        try {
+            providers = await api.services.list("tools.provider");
+        } catch {
+            providers = [];
+        }
+        const groups = await Promise.all(providers.map(async (p) => {
+            try {
+                const res = await api.services.call({pluginId: p.pluginId}, "tools.list");
+                const tools = (res?.tools ?? [])
+                    .map((t) => ({name: t?.function?.name, description: t?.function?.description}))
+                    .filter((t) => typeof t.name === "string" && t.name);
+                return {pluginId: p.pluginId, pluginName: p.name || p.pluginId, tools};
+            } catch {
+                return null;
+            }
+        }));
+        if (seq !== toolsSeq) return;
+        toolGroups = groups.filter(Boolean);
+        api.requestRender();
+    }
+    let toolsTimer = 0;
+    api.services.onChange(() => {
+        clearTimeout(toolsTimer);
+        toolsTimer = setTimeout(loadTools, 100);
+    });
+    loadTools();
+
     // Inject minimal scoped styles for tool-call cards (removed automatically on unload).
     const style = document.createElement("style");
     style.textContent = `
@@ -258,8 +292,8 @@ export function activate(api) {
         id: "tools",
         title: "Tools",
         order: 30,
-        render(el, ctx) {
-            const groups = ctx.tools ?? [];
+        render(el) {
+            const groups = toolGroups;
             const total = groups.reduce((acc, g) => acc + (g.tools?.length ?? 0), 0);
             if (total === 0) {
                 const empty = document.createElement("div");
@@ -339,6 +373,7 @@ export function activate(api) {
     });
 
     return () => {
+        clearTimeout(toolsTimer);
         style.remove();
     };
 }

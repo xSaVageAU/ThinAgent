@@ -5,6 +5,9 @@
   "description": "Displays model/token/cost usage and Inspector sections for context, tools, and files.",
   "apiVersion": "0",
   "ui": { "entry": "ui/index.js" },
+  "consumes": [
+    { "interface": "tools.provider", "version": 1, "optional": true }
+  ],
   "contributes": {
     "settings": [
       {

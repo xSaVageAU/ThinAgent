@@ -1,0 +1,11 @@
+{
+  "id": "core.model-picker",
+  "name": "Model Picker",
+  "version": "0.1.0",
+  "description": "Composer button to browse every LLM provider's models, keep favorites, and choose the model and provider the agent uses.",
+  "apiVersion": "0",
+  "ui": { "entry": "ui/index.js" },
+  "consumes": [
+    { "interface": "llm.provider", "version": 2 }
+  ]
+}

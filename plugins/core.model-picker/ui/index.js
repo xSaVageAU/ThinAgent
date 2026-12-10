@@ -1,22 +1,20 @@
-// Core model picker: a composer-bar button that opens a catalogue of every
-// running `llm.provider` plugin. A provider exposes its catalogue through the
-// `models.list` method ({sort, refresh} -> model rows). Choosing a row makes
-// that plugin the active provider (`role.llm.provider`) and sets its model
-// (`plugin.<id>.model`). Favorites live in app settings (`models.favorites`)
-// keyed by provider, so the Favorites tab aggregates every plugged-in provider.
-
-import {Events} from "@wailsio/runtime";
-import * as PluginSvc from "../bindings/github.com/thinagent-project/thinagent/internal/plugins/service.js";
-import {getPlugins} from "./plugins.js";
-import {getSetting, onSettingChange, setSetting} from "./settings.js";
+// Model picker: a composer-bar button that opens a catalogue of every running
+// `llm.provider` (version 2) plugin, using only the public plugin API.
+//   models.list {sort, refresh}  -> model rows
+//   models.current {}            -> {id}: the provider's model
+//   models.select {id}           -> the provider stores its new model
+// Choosing a row selects that model and makes the plugin the selected provider
+// (api.services.select). Favorites are this plugin's own setting, keyed by
+// provider, so the Favorites tab aggregates every plugged-in provider.
 
 const ROLE = "llm.provider";
 const FAVORITES = "favorites";
 
-const KEY_SORT = "models.sort";
-const KEY_CATEGORY = "models.category";
-const KEY_PROVIDER = "models.provider";
-const KEY_FAVORITES = "models.favorites";
+// This plugin's own settings (not declared, so the Hub does not show them).
+const KEY_SORT = "sort";
+const KEY_CATEGORY = "category";
+const KEY_PROVIDER = "provider";
+const KEY_FAVORITES = "favorites";
 
 const SORTS = [
     {id: "most-popular", label: "Most Popular"},
@@ -41,9 +39,17 @@ const CATEGORIES = [
 ];
 const DEFAULT_CATEGORY = CATEGORIES[0].id;
 
-export function initModelPicker() {
+export function activate(api) {
+    const getSetting = (k) => api.settings.get(k);
+    const setSetting = (k, v) => api.settings.set(k, v);
+
     /** @type {{id: string, name: string}[]} */
     let providers = [];
+    let activeId = "";
+    /** @type {Map<string, string>} provider id -> its current model id */
+    const currentModels = new Map();
+    /** @type {Map<string, () => void>} provider id -> models.updated subscription */
+    const updateSubs = new Map();
     let provider = "";
     let sort = DEFAULT_SORT;
     let category = DEFAULT_CATEGORY;
@@ -55,7 +61,6 @@ export function initModelPicker() {
 
     const wrap = document.createElement("div");
     wrap.className = "mp-wrap";
-    wrap.dataset.order = "0";
     wrap.hidden = true;
 
     const btn = document.createElement("button");
@@ -134,17 +139,47 @@ export function initModelPicker() {
     }
 
     function activeProviderId() {
-        const sel = getSetting(`role.${ROLE}`);
-        if (typeof sel === "string" && providers.some((p) => p.id === sel)) return sel;
+        if (activeId && providers.some((p) => p.id === activeId)) return activeId;
         return providers[0]?.id ?? "";
     }
 
     function providerModel(pid) {
-        const raw = getSetting(`plugin.${pid}.model`);
-        if (typeof raw === "string" && raw.trim()) return raw.trim();
-        const info = getPlugins().find((i) => i.manifest?.id === pid);
-        const def = info?.manifest?.contributes?.settings?.find((s) => s.key === "model")?.default;
-        return typeof def === "string" ? def.trim() : "";
+        return currentModels.get(pid) ?? "";
+    }
+
+    async function loadCurrentModel(pid) {
+        try {
+            const res = await api.services.call({pluginId: pid}, "models.current");
+            const id = typeof res?.id === "string" ? res.id.trim() : "";
+            currentModels.set(pid, id);
+        } catch {
+            currentModels.delete(pid);
+        }
+    }
+
+    // Providers emit "models.updated" when a background catalogue refresh lands.
+    function syncUpdateSubs() {
+        const ids = new Set(providers.map((p) => p.id));
+        for (const [pid, off] of updateSubs) {
+            if (!ids.has(pid)) {
+                off();
+                updateSubs.delete(pid);
+            }
+        }
+        for (const pid of ids) {
+            if (updateSubs.has(pid)) continue;
+            updateSubs.set(pid, api.events.on("models.updated", (data) => onModelsUpdated(pid, data), {plugin: pid}));
+        }
+    }
+
+    function onModelsUpdated(pid, data) {
+        if (data?.sort && data.sort !== sort) return;
+        if (dialog?.open && (provider === FAVORITES || provider === pid)) {
+            loadProvider(pid, {reload: true}).then(() => {
+                syncLabel();
+                renderAll();
+            });
+        }
     }
 
     function syncLabel() {
@@ -191,25 +226,26 @@ export function initModelPicker() {
     async function refreshProviders() {
         let list = [];
         try {
-            list = (await PluginSvc.ProvidersFor(ROLE)) ?? [];
+            list = await api.services.list(ROLE);
         } catch {
             list = [];
         }
         providers = (Array.isArray(list) ? list : []).map((p) => ({id: p.pluginId, name: p.name || p.pluginId}));
         const ids = new Set(providers.map((p) => p.id));
+        try {
+            activeId = await api.services.active(ROLE);
+        } catch {
+            activeId = "";
+        }
+        await Promise.all(providers.map((p) => loadCurrentModel(p.id)));
+        syncUpdateSubs();
         if (provider && provider !== FAVORITES && !ids.has(provider)) provider = "";
         if (!provider) {
             const saved = getSetting(KEY_PROVIDER);
             if (saved === FAVORITES || ids.has(saved)) {
                 provider = saved;
             } else {
-                let active = "";
-                try {
-                    active = await PluginSvc.ActiveProvider(ROLE);
-                } catch {
-                    active = "";
-                }
-                provider = ids.has(active) ? active : (providers[0]?.id ?? "");
+                provider = ids.has(activeId) ? activeId : (providers[0]?.id ?? "");
             }
         }
         wrap.hidden = providers.length === 0;
@@ -230,7 +266,7 @@ export function initModelPicker() {
         markLoading(pid);
         catalogues.set(pid, {...catalogue(pid), seq});
         try {
-            const res = await PluginSvc.Call(pid, "models.list", {sort, refresh: force});
+            const res = await api.services.call({pluginId: pid}, "models.list", {sort, refresh: force});
             const list = Array.isArray(res) ? res : res?.models;
             if (!Array.isArray(list)) throw new Error("unexpected response from models.list");
             const cur = catalogue(pid);
@@ -466,11 +502,21 @@ export function initModelPicker() {
         rows[idx].scrollIntoView({block: "nearest"});
     }
 
-    function selectModel(pid, id) {
+    async function selectModel(pid, id) {
         const next = String(id || "").trim();
         if (!next || !pid) return;
-        setSetting(`plugin.${pid}.model`, next);
-        setSetting(`role.${ROLE}`, pid);
+        try {
+            await api.services.call({pluginId: pid}, "models.select", {id: next});
+            await api.services.select(ROLE, pid);
+        } catch (e) {
+            if (statusEl) {
+                statusEl.textContent = `Could not select ${next}: ${e?.message || e}`;
+                statusEl.hidden = false;
+            }
+            return;
+        }
+        currentModels.set(pid, next);
+        activeId = pid;
         syncLabel();
         renderList();
         dialog?.close();
@@ -596,7 +642,12 @@ export function initModelPicker() {
 
     btn.addEventListener("click", openDialog);
     wrap.append(btn);
-    document.getElementById("composer-bar")?.prepend(wrap);
+    api.composer.add(wrap, {order: -100});
+
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = new URL("./style.css", import.meta.url).href;
+    document.head.append(css);
 
     const savedSort = getSetting(KEY_SORT);
     if (SORTS.some((s) => s.id === savedSort)) sort = savedSort;
@@ -604,47 +655,31 @@ export function initModelPicker() {
     if (CATEGORIES.some((c) => c.id === savedCategory)) category = savedCategory;
     loadFavorites();
 
-    onSettingChange((key) => {
-        if (key === "*" || key === KEY_FAVORITES) {
-            loadFavorites();
-            syncLabel();
-            if (dialog?.open) renderAll();
-            return;
-        }
-        if (key.startsWith("plugin.") || key.startsWith("role.")) {
-            syncLabel();
-            if (dialog?.open) renderList();
-        }
+    api.settings.onChange(() => {
+        loadFavorites();
+        if (dialog?.open) renderAll();
     });
 
-    Events.On("plugins:changed", () => {
-        refreshProviders().then(() => {
-            if (dialog?.open) loadCurrent();
-        });
-    });
-
-    // A provider refreshes its catalogue in the background and emits this when
-    // it lands, so an already-open picker picks up new models without reopening.
-    Events.On("plugin:event", (ev) => {
-        const msg = ev?.data ?? ev;
-        if (!msg || msg.name !== "models.updated") return;
-        const pid = msg.pluginId;
-        if (!providers.some((p) => p.id === pid)) return;
-        const data = msg.data ?? {};
-        if (data.sort && data.sort !== sort) return;
-        if (dialog?.open && (provider === FAVORITES || provider === pid)) {
-            loadProvider(pid, {reload: true}).then(() => {
-                syncLabel();
-                renderAll();
+    // Providers started, stopped or reloaded, a provider was selected, or a
+    // provider's settings changed (its model may have changed in the Hub).
+    let pending = 0;
+    api.services.onChange(() => {
+        clearTimeout(pending);
+        pending = setTimeout(() => {
+            refreshProviders().then(() => {
+                if (dialog?.open) loadCurrent();
             });
-        }
+        }, 50);
     });
 
     refreshProviders();
     syncLabel();
 
     return () => {
+        clearTimeout(pending);
+        for (const off of updateSubs.values()) off();
         wrap.remove();
         dialog?.remove();
+        css.remove();
     };
 }

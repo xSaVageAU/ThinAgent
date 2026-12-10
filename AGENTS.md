@@ -60,7 +60,6 @@ A bare `go build` has no frontend assets and gives a blank "no index.html" error
 | `pkg/rpc`, `pkg/sdk`, `pkg/contracts` | JSON-RPC peer; Go plugin SDK; wire types of every interface |
 | `frontend/src/main.js` | chat/session rendering, streaming events, Copy action, window controls |
 | `frontend/src/modes.js` | full-window plugin modes, `#mode-root` lifecycle, app-menu Modes submenu |
-| `frontend/src/modelpicker.js` | core model picker: provider/favorites filters, `models.list` per provider |
 | `frontend/src/markdown.js` | core Markdown renderer |
 | `frontend/src/toolcard.js` | core tool-call card renderer |
 | `frontend/src/plugins.js` | plugin UI loader + `api` object given to `activate(api)` |
@@ -69,7 +68,7 @@ A bare `go build` has no frontend assets and gives a blank "no index.html" error
 | `frontend/src/inspector.js` | right-side Inspector section registry |
 | `frontend/src/views.js`, `widgets.js`, `menu.js` | view switcher, DOM helpers, app menu/About |
 | `frontend/public/style.css` | all styling, built-in themes, core renderer styles |
-| `plugins/` | 10 bundled plugins (see `docs/ARCHITECTURE.md`) |
+| `plugins/` | 11 bundled plugins (see `docs/ARCHITECTURE.md`) |
 | `cmd/a2a-mcp` | MCP→A2A bridge for external agents |
 | `cmd/build` | `build.exe`: compiles plugin backends (per-language builders; Go today), then runs `wails3 build` |
 | `cmd/test` | `test.exe`: rebuilds plugin backends, then runs `go test` (`./...` by default) |

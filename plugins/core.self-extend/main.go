@@ -284,7 +284,7 @@ The older contributes.roles / contributes.hooks / contributes.events lists still
     { "interface": "run.finished", "version": 1 }                          // event subscription
   ],
   "consumes": [                                  // interfaces this plugin calls or runs
-    { "interface": "llm.provider", "version": 1 },
+    { "interface": "llm.provider", "version": 2 },
     { "interface": "tools.provider", "version": 1, "optional": true }
   ],
   "defines": [                                   // interfaces this plugin owns, for other plugins
@@ -314,7 +314,7 @@ Available on api:
 - api.topbar.add(el, { side: "left"|"right", order: 0 })
 - api.composer.add(el, { order: 0 })             // bar below chat composer
 - api.inspector.addSection({ id, title, order, render(el, ctx) })
-    // ctx = { session, project, plugins, tools, getSetting }
+    // ctx = { session, project, plugins, getSetting }
 - api.settings.all() / .get(key) / .set(key, val) / .onChange(cb)
 - api.settings.addPage({ id, label, subtitle, group: "General", render(container) })
 - api.messages.decorate(fn(messageEl, message))  // append UI to each message
@@ -323,7 +323,13 @@ Available on api:
 - api.chat.getSession() / .onSessionChange(cb(session))
 - api.storage.get(key) / .set(key, val) / .delete(key) // persistent JSON state in plugin-data/<id>/state.json
 - api.requestRender()                            // re-render chat view
-- api.call(method, params)                       // JSON-RPC call to this plugin's own backend`
+- api.call(method, params)                       // JSON-RPC call to this plugin's own backend
+- api.services.list(iface) / .active(iface)      // providers of an interface; the selected one
+- api.services.call(iface | {pluginId}, method, params) // call another plugin's service
+- api.services.select(iface, pluginId)          // choose the provider of a one-provider service
+- api.services.onChange(cb)                     // providers or their settings changed
+- api.events.on(name, cb, { plugin })           // events from another plugin's backend
+- api.settings.get(key) also reads undeclared keys this plugin stored with api.settings.set`
 
 	case "backend-rpc":
 		return `# ThinAgent Backend Protocol (newline-delimited JSON-RPC 2.0 on stdio)

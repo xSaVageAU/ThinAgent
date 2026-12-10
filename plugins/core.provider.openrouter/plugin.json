@@ -6,7 +6,7 @@
   "apiVersion": "0",
   "backend": { "command": "bin/openrouter" },
   "provides": [
-    { "interface": "llm.provider", "version": 1, "default": true, "description": "OpenRouter OpenAI-compatible API" }
+    { "interface": "llm.provider", "version": 2, "default": true, "description": "OpenRouter OpenAI-compatible API" }
   ],
   "contributes": {
     "settings": [

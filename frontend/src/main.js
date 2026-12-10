@@ -3,13 +3,12 @@ import * as Chat from "../bindings/github.com/thinagent-project/thinagent/intern
 
 import {initMenu, openAbout, syncTopbarMenu} from "./menu.js";
 import {initHub, openHub, toggleHub} from "./hub.js";
-import {decorateMessage, getCommands, getPlugins, getToolGroups, initPlugins, notifySessionChange, renderPluginPart} from "./plugins.js";
+import {decorateMessage, getCommands, getPlugins, initPlugins, notifySessionChange, renderPluginPart} from "./plugins.js";
 import {createMarkdownPart} from "./markdown.js";
 import {createToolCardPart} from "./toolcard.js";
 import {initInspector, renderInspector, toggleInspector} from "./inspector.js";
 import {getSetting, init as initSettings, onSettingChange, openSettings, setSetting, toggleSettings} from "./settings.js";
 import {initModes, isPluginMode, syncModesTopbar} from "./modes.js";
-import {initModelPicker} from "./modelpicker.js";
 import {backToChat, currentView, onViewChange, registerView, showView} from "./views.js";
 
 // Enables data-wml-openURL links so they open in the system browser.
@@ -1147,12 +1146,11 @@ initSettings().then(() => {
                 session: active,
                 project: pid ? projectById(pid) : null,
                 plugins: getPlugins(),
-                tools: getToolGroups(),
                 getSetting,
             };
         },
     });
-    return initPlugins({onChange: render}).then(() => initModelPicker());
+    return initPlugins({onChange: render});
 });
 initMenu(
     {"new-chat": newChatInMode, settings: () => openSettings(), plugins: () => openHub(), about: openAbout},

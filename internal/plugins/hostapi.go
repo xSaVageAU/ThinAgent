@@ -95,6 +95,28 @@ func (h *Host) handleHostCall(ctx context.Context, pluginID, method string, para
 			return nil, nil
 		}
 		return h.deps.Settings()["plugin."+pluginID+"."+a.Key], nil
+	case "settings.set":
+		var a struct {
+			Key   string `json:"key"`
+			Value any    `json:"value"`
+		}
+		if err := json.Unmarshal(params, &a); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(a.Key) == "" {
+			return nil, errors.New("settings.set: key required")
+		}
+		if h.deps.SetSetting == nil {
+			return nil, errors.New("unavailable")
+		}
+		key := "plugin." + pluginID + "." + a.Key
+		if err := h.deps.SetSetting(key, a.Value); err != nil {
+			return nil, err
+		}
+		if h.OnSettingChange != nil {
+			h.OnSettingChange(key)
+		}
+		return map[string]any{"ok": true}, nil
 	case "secrets.get":
 		var a struct{ Key string }
 		_ = json.Unmarshal(params, &a)

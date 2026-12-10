@@ -9,7 +9,7 @@
     { "interface": "agent.runner", "version": 1, "default": true, "description": "Default streaming agent loop" }
   ],
   "consumes": [
-    { "interface": "llm.provider", "version": 1 },
+    { "interface": "llm.provider", "version": 2 },
     { "interface": "tools.provider", "version": 1, "optional": true },
     { "interface": "agent.beforeTurn", "version": 1 },
     { "interface": "tool.beforeCall", "version": 1 }

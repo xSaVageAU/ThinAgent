@@ -33,3 +33,4 @@
 | 29 | 2026-12-10 | A failing hook handler is skipped and logged; the rest of the pipeline still runs | accepted, implemented |
 | 30 | 2026-12-10 | Keep the `core.` prefix on bundled plugin ids for now: renaming needs a data migration and nothing requires it | accepted (deferred) |
 | 31 | 2026-12-10 | Interface bindings are per session, given on `StartRun` and kept for later runs. A session bound to a runner that is not running fails instead of falling back. Sessions can have an owner plugin (`meta.owner`), which replaces core's knowledge of `a2a.source` | accepted, implemented |
+| 32 | 2026-12-10 | Plugin UIs reach other plugins through `api.services`, resolved like backend calls. The model picker is a plugin (`core.model-picker`); an `llm.provider` owns its model choice (`models.current` / `models.select`, interface version 2), so no plugin writes another's settings. UI streaming waits for a consumer | accepted, implemented |

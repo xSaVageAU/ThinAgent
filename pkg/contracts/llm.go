@@ -2,12 +2,15 @@ package contracts
 
 // ---- llm.provider (defined by core.agent-contracts) ----
 //
-// Methods:
-//   llm.complete CompleteRequest -> CompleteResult, streaming LLMChunk on StreamID
-//   models.list  ModelsListRequest -> []ModelInfo
+// Version 2. Methods:
+//   llm.complete   CompleteRequest -> CompleteResult, streaming LLMChunk on StreamID
+//   models.list    ModelsListRequest -> []ModelInfo
+//   models.current {} -> CurrentModel        (the model llm.complete uses by default)
+//   models.select  SelectModelRequest -> {}  (changes it; the provider stores it)
 //
-// Messages and tools use the OpenAI chat-completions format. The provider reads
-// its own model setting unless CompleteRequest.Model is set.
+// Messages and tools use the OpenAI chat-completions format. The provider owns
+// its model choice: llm.complete uses it unless CompleteRequest.Model is set.
+// Version 1 had no models.current / models.select.
 
 // ChatMessage is one OpenAI-format chat message.
 type ChatMessage struct {
@@ -121,4 +124,15 @@ type ToolCallRequest struct {
 type ToolCallResult struct {
 	Output  string `json:"output"`
 	IsError bool   `json:"isError,omitempty"`
+}
+
+// CurrentModel is the result of models.current. Name may be empty.
+type CurrentModel struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+}
+
+// SelectModelRequest is the params of models.select.
+type SelectModelRequest struct {
+	ID string `json:"id"`
 }

@@ -44,7 +44,7 @@ Go (`internal/`):
 |---|---|---|
 | Chat domain | `Project`, `Session`, `Message`, `Part`; one folder per session on disk; the `Run` state machine and run events; slash-command routing | `internal/chat` |
 | Plugin host | Discovery, manifest parsing, spawn/stop, hot reload (`lifecycle.go`); the host API plugins call (`hostapi.go`); the interface registry: definitions, provider resolution, hook pipeline, event fan-out, problems (`registry.go`); per-plugin state; serving `/plugins/<id>/ui/**` | `internal/plugins` |
-| Settings | Flat dotted-key JSON store (`appearance.*`, `plugin.<id>.*`, `role.<interface>`, `models.*`, `plugins.disabled`) | `internal/settings` |
+| Settings | Flat dotted-key JSON store (`appearance.*`, `plugin.<id>.*`, `role.<interface>`, `plugins.disabled`) | `internal/settings` |
 | Secrets | Per-plugin credentials, DPAPI-encrypted | `internal/secrets` |
 | Ops | Data layout, child-process registry and orphan reaping, name/version constants | `internal/paths`, `internal/procreg`, `internal/appinfo` |
 | Wiring | Window, Wails services, folder dialog; runs go to `plugins.AgentResponder` (`internal/plugins/runner.go`) | `main.go` |
@@ -58,7 +58,6 @@ Frontend (`frontend/src`):
 |---|---|
 | `main.js` | Top bar, sidebar (projects, sessions), thread rendering, composer, run-event handling, Copy action |
 | `markdown.js`, `toolcard.js` | Renderers for `text` and `tool_call` parts |
-| `modelpicker.js` | Composer model picker across `llm.provider` plugins |
 | `plugins.js` | Plugin UI loader and the `api` object |
 | `modes.js` | Full-window mode registry and lifecycle |
 | `inspector.js` | Inspector section registry and panel |
@@ -80,7 +79,8 @@ alone is an echo chat shell.
 | `core.memory` | Go | `tools.provider` and `agent.beforeTurn`. Global and project Markdown memories; injects `AGENTS.md` / `CLAUDE.md` | Inspector |
 | `core.self-extend` | Go | `tools.provider` and `agent.beforeTurn`. Plugin guide, plugin status, file access inside the user plugins directory | — |
 | `core.git` | Go | `git.status`, `git.diff` for its own UI | Inspector: branch, ahead/behind, line stats, diff viewer |
-| `core.session-info` | — | — | Usage badges, composer context/cost pill, Inspector sections (display name "Session Stats") |
+| `core.model-picker` | — | — | Composer model picker across every `llm.provider`: catalogues, favorites, choosing the model and provider. Consumes `llm.provider` v2 |
+| `core.session-info` | — | — | Usage badges, composer context/cost pill, Inspector sections including the tool list it gets from every `tools.provider` (display name "Session Stats") |
 | `core.a2a.server` | Go | Local A2A HTTP server; subscribes to run events | A2A mode |
 | `core.test-mode` | — | — | Reference mode showing what a mode can use |
 
@@ -162,7 +162,7 @@ Plugin to host, with the scope the host actually enforces:
 | `session.setMeta` | Any session, any key |
 | `projects.list`, `projects.create` | All projects; can create any path |
 | `chat.startRun` `{sessionId, projectId, text, bindings?, owned?, ownerLabel?}`, `chat.cancelRun`, `chat.activeRuns` | Any session and run. `owned` makes the caller the session's owner; it cannot name another plugin |
-| `settings.get` | Own `plugin.<id>.*` keys only |
+| `settings.get`, `settings.set` `{key, value}` | Own `plugin.<id>.*` keys only. A change made with `settings.set` reaches the frontend |
 | `secrets.get` | Own plugin id only |
 | `service.list` `{interface}`, `service.call`, `service.stream` `{interface?, pluginId?, method, params}` | Any running plugin and any method. With `interface` the selected provider is used (see [Resolution](#resolution)); with `pluginId` the selection is bypassed. `role` is accepted as the old name of `interface` |
 | `hook.run` `{hook, payload}` → `{handled, pluginId, result}` | Any hook pipeline |
@@ -184,13 +184,17 @@ through `api` is removed on reload or disable.
 | `api.messages.decorate(fn)` | Add UI to each rendered message |
 | `api.messages.registerRenderer(type, fn)` | Render a message part type (or `"*"`). Newest registration wins |
 | `api.inspector.addSection(def)` | Section in the right-side Inspector |
-| `api.settings.all/get/set/onChange`, `addPage(section)` | Own settings; custom Settings page |
+| `api.settings.all/get/set/onChange`, `addPage(section)` | Own settings (declared ones with defaults; `get` also reads undeclared keys the plugin stored); custom Settings page |
 | `api.modes.register({id, label, activate(root, ctx)})` | Full-window mode |
 | `api.chat.getSession()`, `onSessionChange(cb)` | Observe the open session |
 | `api.ui` | Core `el` and widget helpers, `markdown()`, `toolCard()` |
 | `api.storage.get/set/delete(key)` | Per-plugin JSON state (`plugin-data/<id>/state.json`) |
-| `api.events.on(name, cb)` | Events from this plugin's backend (`ui.emit`) |
+| `api.events.on(name, cb, {plugin?})` | Events from this plugin's backend (`ui.emit`), or from another plugin's with `plugin` |
 | `api.call(method, params)` | Call this plugin's own backend |
+| `api.services.list(iface)`, `active(iface)` | Running providers of an interface; the selected provider |
+| `api.services.call(iface \| {pluginId}, method, params)` | Call another plugin's service, resolved like `service.call` |
+| `api.services.select(iface, pluginId)` | Choose the provider of a cardinality-one service (`role.<iface>`), checked like a binding |
+| `api.services.onChange(cb)` | Plugins started, stopped or reloaded, a provider was selected, or a plugin's settings changed |
 | `api.requestRender()` | Re-render the thread |
 
 There is no slot for the sidebar, chat header, message action row, or composer input. A mode is
@@ -270,13 +274,13 @@ definer, providers, consumers, and selected provider.
 | `agent.runner` | service, one | core | `core.agent` | core |
 | `chat.beforeSend` | hook | core | none | core |
 | `run.started`, `part.added`, `part.delta`, `part.updated`, `run.finished` | event | core | `core.a2a.server` | — |
-| `llm.provider` | service, one | `core.agent-contracts` | `core.provider.openrouter` | `core.agent`; core model picker |
-| `tools.provider` | service, many | `core.agent-contracts` | `core.tools.dev`, `core.memory`, `core.self-extend` | `core.agent`; core Hub tool list |
+| `llm.provider` | service, one | `core.agent-contracts` | `core.provider.openrouter` | `core.agent`, `core.model-picker` |
+| `tools.provider` | service, many | `core.agent-contracts` | `core.tools.dev`, `core.memory`, `core.self-extend` | `core.agent`, `core.session-info` |
 | `agent.beforeTurn` | hook | `core.agent-contracts` | `core.memory`, `core.self-extend` | `core.agent` |
 | `tool.beforeCall` | hook | `core.agent-contracts` | none | `core.agent` |
 
 `core.agent-contracts` is a manifest-only plugin, so a second agent loop can use these interfaces
-without `core.agent` installed. Version 1 everywhere.
+without `core.agent` installed. `llm.provider` is version 2; the rest are version 1.
 
 ### Contracts
 
@@ -326,19 +330,21 @@ runs of the session:
   and Projects; the owner shows them itself (the A2A mode does). `ownerLabel` is for the owner's own
   display and for any other view that lists sessions.
 
-**`llm.provider`** (`pkg/contracts/llm.go`).
+**`llm.provider`** (`pkg/contracts/llm.go`), version 2.
 
 - `llm.complete` `CompleteRequest {streamId, messages, tools?, model?}` → `CompleteResult
   {model, content, reasoning?, toolCalls, usage}`, streaming `LLMChunk` `{type: "text.delta" |
   "reasoning.delta", delta}`. Messages and tools are in OpenAI chat format; `usage` is the
-  provider's OpenAI-style usage object. Without `model` the provider uses its own `model` setting.
+  provider's OpenAI-style usage object. Without `model` the provider uses its current model.
 - `models.list` `{sort, refresh}` → `[ModelInfo {id, name, contextLength?, created?,
   promptPrice?, completionPrice?, inputModalities?, outputModalities?, categories?}]`. `sort` is
   `most-popular`, `newest`, or `top-weekly` and may be ignored.
+- `models.current {}` → `CurrentModel {id, name?}` and `models.select SelectModelRequest {id}` →
+  `{}`: the provider owns its model choice and stores it itself. New in version 2.
 
-The core model picker lists every running `llm.provider`, calls its `models.list`, and on
-selection writes `plugin.<id>.model` and `role.llm.provider`. Favorites are stored in
-`models.favorites`.
+`core.model-picker` lists every running provider, calls `models.list`, and on selection calls
+`models.select` and `api.services.select`. A provider may `ui.emit` `models.updated {sort?}` when a
+background catalogue refresh lands; the picker listens for it.
 
 **`tools.provider`** (`pkg/contracts/llm.go`). `tools.list {}` → `{tools: [ToolDef]}` (OpenAI
 function tools); `tools.call ToolCallRequest {name, arguments, projectRoot, projectId}` →
@@ -418,19 +424,16 @@ default sidebar lists them apart. On start it claims sessions delegated before o
 
 ## Known gaps
 
-Where the code falls short of [`VISION.md`](VISION.md). Items 1, 2, and 4 are the rest of the
+Where the code falls short of [`VISION.md`](VISION.md). Item 2 is the rest of the
 [plugin interface model](tasks/active/2026-12-10-plugin-interface-model.md) task.
 
-1. **Core knows plugin vocabulary.** The model picker hardcodes the `llm.provider` contract; the
-   Hub's tool list (`Host.Tools`) calls `tools.provider` directly.
-2. **Plugin UI cannot reach other plugins.** `api.call` is own-backend only.
-3. **The host API is wider than intended.** `stream.event` has no ownership check; `hook.run` has
+1. **The host API is wider than intended.** `stream.event` has no ownership check; `hook.run` has
    no re-entrancy guard; any plugin can run any hook, not only the ones it consumes.
-4. **Core's host methods are not interfaces.** `sessions.*`, `chat.*`, `settings.*` and the rest
+2. **Core's host methods are not interfaces.** `sessions.*`, `chat.*`, `settings.*` and the rest
    are a fixed switch in `hostapi.go`, outside the registry.
-5. **Bundled plugins are not packaged.** The binary embeds only the frontend. Without a `plugins/`
+3. **Bundled plugins are not packaged.** The binary embeds only the frontend. Without a `plugins/`
    folder next to it, the app is an echo shell.
-6. **User plugins cannot override bundled ones.** Bundled directories are searched first and
+4. **User plugins cannot override bundled ones.** Bundled directories are searched first and
    duplicates are dropped without a message.
-7. **A crashed backend stays failed** until one of its files changes or it is reloaded by hand.
-8. **Self-extension cannot build compiled backends** and cannot read a plugin's logs.
+5. **A crashed backend stays failed** until one of its files changes or it is reloaded by hand.
+6. **Self-extension cannot build compiled backends** and cannot read a plugin's logs.

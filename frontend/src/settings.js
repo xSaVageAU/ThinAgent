@@ -282,6 +282,16 @@ export async function reloadSettings() {
             raw[PREFIX + "theme"] = values.theme;
             Prefs.Set(PREFIX + "theme", values.theme).catch(console.error);
         }
+        // Legacy (2026-12-10): the model picker moved from core into the core.model-picker
+        // plugin; carry its saved filters and favorites over once.
+        for (const k of ["sort", "category", "provider", "favorites"]) {
+            const from = raw[`models.${k}`];
+            const to = `plugin.core.model-picker.${k}`;
+            if (from !== undefined && from !== null && raw[to] === undefined) {
+                raw[to] = from;
+                Prefs.Set(to, from).catch(console.error);
+            }
+        }
     } catch (e) {
         console.error(e);
     }

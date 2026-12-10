@@ -20,7 +20,7 @@ const (
 	EventRunFinished = "run.finished"    // event
 
 	// Defined by core.agent-contracts.
-	LLMProvider     = "llm.provider"     // service, one: llm.complete, models.list
+	LLMProvider     = "llm.provider"     // service, one: llm.complete, models.list, models.current, models.select
 	ToolsProvider   = "tools.provider"   // service, many: tools.list, tools.call
 	AgentBeforeTurn = "agent.beforeTurn" // hook, run by an agent runner
 	ToolBeforeCall  = "tool.beforeCall"  // hook, run by an agent runner
@@ -31,7 +31,7 @@ const (
 	AgentRunnerVersion     = 1
 	ChatBeforeSendVersion  = 1
 	RunEventsVersion       = 1
-	LLMProviderVersion     = 1
+	LLMProviderVersion     = 2
 	ToolsProviderVersion   = 1
 	AgentBeforeTurnVersion = 1
 	ToolBeforeCallVersion  = 1

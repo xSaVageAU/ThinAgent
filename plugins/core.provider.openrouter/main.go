@@ -79,6 +79,21 @@ func handle(ctx context.Context, host *sdk.Host, method string, params json.RawM
 		return complete(ctx, host, req)
 	case "models.list":
 		return listModels(ctx, host, params)
+	case "models.current":
+		return contracts.CurrentModel{ID: getSettingStr(host, "model", defaultModel)}, nil
+	case "models.select":
+		var req contracts.SelectModelRequest
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, &rpc.Error{Code: -32602, Message: "invalid params: " + err.Error()}
+		}
+		id := strings.TrimSpace(req.ID)
+		if id == "" {
+			return nil, &rpc.Error{Code: -32602, Message: "model id required"}
+		}
+		if err := host.Call("settings.set", map[string]any{"key": "model", "value": id}, nil); err != nil {
+			return nil, err
+		}
+		return map[string]any{}, nil
 	default:
 		return nil, &rpc.Error{Code: -32601, Message: "unknown method: " + method}
 	}

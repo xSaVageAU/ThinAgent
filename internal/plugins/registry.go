@@ -484,3 +484,33 @@ func (h *Host) CheckBinding(iface, pluginID string) error {
 	}
 	return nil
 }
+
+// CallService calls method on a service provider, resolved like service.call:
+// pluginID when given, else the selected provider of iface. It is how plugin
+// UIs reach other plugins (api.services.call).
+func (h *Host) CallService(ctx context.Context, iface, pluginID, method string, params any) (json.RawMessage, error) {
+	target, err := h.serviceTarget(pluginID, iface)
+	if err != nil {
+		return nil, err
+	}
+	return h.CallContext(ctx, target, method, params)
+}
+
+// SelectProvider makes pluginID the selected provider of the cardinality-one
+// service iface (the role.<iface> setting), after the same checks as a binding.
+func (h *Host) SelectProvider(iface, pluginID string) error {
+	if err := h.CheckBinding(iface, pluginID); err != nil {
+		return err
+	}
+	if h.deps.SetSetting == nil {
+		return fmt.Errorf("no settings store")
+	}
+	key := "role." + iface
+	if err := h.deps.SetSetting(key, pluginID); err != nil {
+		return err
+	}
+	if h.OnSettingChange != nil {
+		h.OnSettingChange(key)
+	}
+	return nil
+}

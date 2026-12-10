@@ -26,7 +26,5 @@ export {
     RoleProvider,
     Setting,
     Theme,
-    ToolGroup,
-    ToolInfo,
     UI
 } from "./models.js";
