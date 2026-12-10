@@ -1,6 +1,6 @@
 # Plugin interface model
 
-**Status:** Active (slices 1–4 done; slice 5 next)
+**Status:** Active (slices 1–5 done; slice 6 can wait)
 **Created:** 2026-12-10
 **Area:** `internal/plugins`, `pkg/sdk`, `frontend/src/plugins.js`, manifests of every bundled plugin
 **Depends on:** none
@@ -43,7 +43,21 @@
 - Session Stats gets the tool list from `tools.provider` itself; `Host.Tools` is gone.
 - Core no longer knows any agent vocabulary. Decision 32 in `docs/DECISIONS.md`.
 
-Next: slice 5 (a second runner and a mode that drives it), which needs a UI API for starting runs.
+**Slice 5 is done, revised** (2026-12-10).
+
+- The second runner is `core.agent-chat`, the agent for general chats: its own prompt, only the
+  tool plugins in its `toolPlugins` setting (the new read-only `core.tools.web`: `web_search`
+  via Tavily or Brave, `web_fetch`), no hooks. Shared loop code is `pkg/agentkit`;
+  `core.agent` runs on it with no behaviour change.
+- The default shell's Chats and Projects tabs each bind their sessions to a runner chosen in
+  Settings > Agents, so general chats no longer get the dev tools.
+- **Dropped: "a mode that drives a loop of its own choosing".** The real need was general chats
+  without dev tools, and a second chat UI in a mode would duplicate the shell. Per-session
+  bindings (slice 3) already let any plugin choose a loop through `chat.startRun`. A UI API for
+  starting runs waits for a mode that needs one.
+- Decision 33 in `docs/DECISIONS.md`.
+
+Next: nothing required. Slice 6 (core's host methods as interfaces) can wait for a need.
 
 ## Why this exists
 
@@ -195,10 +209,11 @@ Slices 1 to 4 are the foundation. 5 is the test that the foundation is right. 6 
 ## Done when
 
 - Every interface in the inventory has a written contract and a declared definer.
-- A second runner and a mode-driven run work without touching core or `core.agent`.
+- A second runner works using only public interfaces (done: `core.agent-chat`). The mode-driven run
+  was dropped in slice 5 for lack of a consumer.
 - The Hub shows unmet dependencies and hooks that nothing runs.
-- The interface-model items in `docs/ARCHITECTURE.md` "Known gaps" are closed (core vocabulary, UI
-  access to other plugins, core's host methods as interfaces).
+- The interface-model items in `docs/ARCHITECTURE.md` "Known gaps" are closed (core vocabulary and
+  UI access are; core's host methods as interfaces is slice 6).
 
 ## References
 

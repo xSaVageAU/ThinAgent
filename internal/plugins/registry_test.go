@@ -216,7 +216,7 @@ func TestBundledPluginsHaveNoProblems(t *testing.T) {
 	if ar := byName["agent.runner"]; ar.Definer != CoreDefiner || ar.Active != "core.agent" {
 		t.Fatalf("agent.runner = %+v", ar)
 	}
-	if tp := byName["tools.provider"]; tp.Cardinality != CardinalityMany || len(tp.Providers) != 3 {
+	if tp := byName["tools.provider"]; tp.Cardinality != CardinalityMany || len(tp.Providers) != 4 {
 		t.Fatalf("tools.provider = %+v", tp)
 	}
 }

@@ -1,12 +1,12 @@
 {
   "id": "core.agent",
-  "name": "Default Agent",
+  "name": "Coding Agent",
   "version": "0.1.0",
-  "description": "Default streaming agent loop. Discovers tools.provider plugins, calls the active llm.provider, and loops until done.",
+  "description": "Agent loop for coding in a project: every tools.provider (file, shell, memory, web tools), the agent hooks, and the selected llm.provider.",
   "apiVersion": "0",
   "backend": { "command": "bin/agent" },
   "provides": [
-    { "interface": "agent.runner", "version": 1, "default": true, "description": "Default streaming agent loop" }
+    { "interface": "agent.runner", "version": 1, "default": true, "description": "Coding agent with every tool" }
   ],
   "consumes": [
     { "interface": "llm.provider", "version": 2 },

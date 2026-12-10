@@ -1,0 +1,428 @@
+// Package agentkit is the shared code of agent.runner plugins: rebuilding chat
+// history from a session, discovering and calling tools, and running the
+// stream-LLM / call-tools loop while streaming message parts back to core.
+//
+// It is a library compiled into each runner, not a runtime interface: runners
+// differ in their prompt, which tools they offer, and which hooks they run, and
+// share this code. See core.agent and core.agent-chat.
+package agentkit
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	"github.com/thinagent-project/thinagent/pkg/contracts"
+	"github.com/thinagent-project/thinagent/pkg/sdk"
+)
+
+// ---- Sub-streams ----
+
+// Streams routes the stream.event notifications of streams a runner opened
+// with service.stream (for example llm.complete) to their handlers.
+type Streams struct {
+	m   sync.Map // id -> func(json.RawMessage)
+	seq atomic.Int64
+}
+
+// Open registers fn for a new stream id. Call close when the stream ends.
+func (s *Streams) Open(prefix string, fn func(json.RawMessage)) (id string, close func()) {
+	id = fmt.Sprintf("%s-%d", prefix, s.seq.Add(1))
+	s.m.Store(id, fn)
+	return id, func() { s.m.Delete(id) }
+}
+
+// Handle dispatches a stream.event notification. A runner calls it from its
+// handler for the "stream.event" method.
+func (s *Streams) Handle(params json.RawMessage) {
+	var ev struct {
+		StreamID string          `json:"streamId"`
+		Payload  json.RawMessage `json:"payload"`
+	}
+	if json.Unmarshal(params, &ev) != nil || ev.StreamID == "" {
+		return
+	}
+	if fn, ok := s.m.Load(ev.StreamID); ok {
+		fn.(func(json.RawMessage))(ev.Payload)
+	}
+}
+
+// ---- History ----
+
+// MaxHistoryToolOutput caps a past tool result replayed into the prompt.
+const MaxHistoryToolOutput = 12 * 1024
+
+// History rebuilds OpenAI-format messages from a session: the system prompt,
+// then each user message and each assistant message with its interleaved text,
+// tool calls, and tool results. Tool calls made by any runner are replayed, so a
+// session can move between runners.
+func History(sess contracts.Session, systemPrompt string) []contracts.ChatMessage {
+	out := []contracts.ChatMessage{{Role: "system", Content: systemPrompt}}
+	for _, m := range sess.Messages {
+		if m.Role == "user" {
+			text := m.Text
+			if text == "" {
+				text = joinTextParts(m.Parts)
+			}
+			if strings.TrimSpace(text) != "" {
+				out = append(out, contracts.ChatMessage{Role: "user", Content: text})
+			}
+			continue
+		}
+		if m.Role != "assistant" {
+			continue
+		}
+		if len(m.Parts) == 0 {
+			if strings.TrimSpace(m.Text) != "" {
+				out = append(out, contracts.ChatMessage{Role: "assistant", Content: m.Text})
+			}
+			continue
+		}
+
+		var (
+			curText    strings.Builder
+			curCalls   []contracts.ToolCall
+			curResults []contracts.ChatMessage
+		)
+		flush := func() {
+			if curText.Len() == 0 && len(curCalls) == 0 {
+				return
+			}
+			out = append(out, contracts.ChatMessage{Role: "assistant", Content: curText.String(), ToolCalls: curCalls})
+			out = append(out, curResults...)
+			curText.Reset()
+			curCalls = nil
+			curResults = nil
+		}
+		for _, p := range m.Parts {
+			switch p.Type {
+			case contracts.PartText:
+				if p.Text == "" {
+					continue
+				}
+				if len(curCalls) > 0 {
+					flush()
+				}
+				if curText.Len() > 0 {
+					curText.WriteByte('\n')
+				}
+				curText.WriteString(p.Text)
+			case contracts.PartToolCall:
+				d := contracts.ParseToolCallData(p.Data)
+				if d.Name == "" {
+					continue
+				}
+				callID := d.CallID
+				if callID == "" {
+					callID = p.ID
+				}
+				args := d.Arguments
+				if strings.TrimSpace(args) == "" {
+					args = "{}"
+				}
+				output := d.Output
+				if len(output) > MaxHistoryToolOutput {
+					output = output[:MaxHistoryToolOutput] + "\n... [truncated in history]"
+				}
+				curCalls = append(curCalls, contracts.ToolCall{
+					ID:       callID,
+					Type:     "function",
+					Function: contracts.ToolCallFunction{Name: d.Name, Arguments: args},
+				})
+				curResults = append(curResults, contracts.ChatMessage{Role: "tool", ToolCallID: callID, Content: output})
+			}
+		}
+		flush()
+	}
+	return out
+}
+
+// AppendToLastUser appends note to the latest user message, leaving the rest of
+// the prompt byte-identical so provider prompt caches keep working.
+func AppendToLastUser(msgs []contracts.ChatMessage, note string) {
+	if strings.TrimSpace(note) == "" {
+		return
+	}
+	for i := len(msgs) - 1; i >= 1; i-- {
+		if msgs[i].Role == "user" {
+			if cur, ok := msgs[i].Content.(string); ok {
+				msgs[i].Content = cur + "\n\n" + note
+			}
+			return
+		}
+	}
+}
+
+func joinTextParts(parts []contracts.Part) string {
+	var sb strings.Builder
+	for _, p := range parts {
+		if p.Type == contracts.PartText && p.Text != "" {
+			if sb.Len() > 0 {
+				sb.WriteByte('\n')
+			}
+			sb.WriteString(p.Text)
+		}
+	}
+	return sb.String()
+}
+
+// ---- Tools ----
+
+// Toolset is the tools a runner offers the model, and which plugin owns each.
+type Toolset struct {
+	Defs   []contracts.ToolDef
+	owners map[string]string // tool name -> plugin id
+}
+
+// Owner returns the plugin that provides the named tool.
+func (t Toolset) Owner(name string) string { return t.owners[name] }
+
+// DiscoverTools lists the tools of every running tools.provider that allow
+// accepts (nil accepts all). When two providers offer the same name, the first
+// wins (defaults first, then by id).
+func DiscoverTools(ctx context.Context, host *sdk.Host, allow func(pluginID string) bool) Toolset {
+	ts := Toolset{owners: map[string]string{}}
+	var providers []struct {
+		PluginID string `json:"pluginId"`
+	}
+	if err := host.CallContext(ctx, "service.list", map[string]string{"interface": contracts.ToolsProvider}, &providers); err != nil {
+		return ts
+	}
+	for _, p := range providers {
+		if allow != nil && !allow(p.PluginID) {
+			continue
+		}
+		var res contracts.ToolsListResult
+		if err := host.CallContext(ctx, "service.call", map[string]any{
+			"pluginId": p.PluginID,
+			"method":   "tools.list",
+			"params":   map[string]any{},
+		}, &res); err != nil {
+			continue
+		}
+		for _, t := range res.Tools {
+			name := t.Function.Name
+			if name == "" {
+				continue
+			}
+			if _, exists := ts.owners[name]; !exists {
+				ts.owners[name] = p.PluginID
+				ts.Defs = append(ts.Defs, t)
+			}
+		}
+	}
+	return ts
+}
+
+// Call runs a tool on the plugin that owns it. Failures come back as an error result.
+func (t Toolset) Call(ctx context.Context, host *sdk.Host, req contracts.ToolCallRequest) contracts.ToolCallResult {
+	owner := t.owners[req.Name]
+	if owner == "" {
+		return contracts.ToolCallResult{Output: "Unknown tool: " + req.Name, IsError: true}
+	}
+	var res contracts.ToolCallResult
+	if err := host.CallContext(ctx, "service.call", map[string]any{
+		"pluginId": owner,
+		"method":   "tools.call",
+		"params":   req,
+	}, &res); err != nil {
+		return contracts.ToolCallResult{Output: "Tool error: " + err.Error(), IsError: true}
+	}
+	return res
+}
+
+// ---- The loop ----
+
+// Loop is one agent.run: it streams parts to core on the run's stream and
+// accumulates usage for the final meta.
+type Loop struct {
+	Host    *sdk.Host
+	Streams *Streams
+	Req     contracts.RunRequest
+
+	// MaxSteps bounds the LLM calls of one run (default 15).
+	MaxSteps int
+	// Tools are offered to the model and called on its behalf.
+	Tools Toolset
+	// BeforeToolCall may replace a tool call (for example by running the
+	// tool.beforeCall hook). Return handled=true to skip calling the tool.
+	BeforeToolCall func(ctx context.Context, call contracts.ToolCall) (contracts.ToolCallResult, bool)
+
+	parts int
+	usage contracts.Usage
+	model string
+	steps int
+}
+
+// ProjectRoot returns the run's project folder, or "".
+func (l *Loop) ProjectRoot() string {
+	if l.Req.Project == nil {
+		return ""
+	}
+	return l.Req.Project.RootPath
+}
+
+func (l *Loop) emit(c contracts.RunChunk) { _ = l.Host.EmitStream(l.Req.StreamID, c) }
+
+func (l *Loop) nextPartID() string {
+	l.parts++
+	return fmt.Sprintf("%s-p%d", l.Req.StreamID, l.parts)
+}
+
+// Run calls the selected llm.provider with msgs, executes the tool calls it
+// asks for, and repeats until the model answers without tools or MaxSteps is
+// reached. Text and reasoning stream into parts as they arrive.
+func (l *Loop) Run(ctx context.Context, msgs []contracts.ChatMessage) error {
+	maxSteps := l.MaxSteps
+	if maxSteps <= 0 {
+		maxSteps = 15
+	}
+	for step := 0; step < maxSteps; step++ {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		l.steps = step + 1
+		resp, err := l.complete(ctx, msgs)
+		if err != nil {
+			return err
+		}
+		if resp.Model != "" {
+			l.model = resp.Model
+		}
+		if resp.Usage != nil {
+			l.usage.Add(resp.Usage)
+		}
+		if len(resp.ToolCalls) == 0 {
+			return nil
+		}
+		msgs = append(msgs, contracts.ChatMessage{Role: "assistant", Content: resp.Content, ToolCalls: resp.ToolCalls})
+		for _, tc := range resp.ToolCalls {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			out := l.callTool(ctx, tc)
+			msgs = append(msgs, contracts.ChatMessage{Role: "tool", ToolCallID: tc.ID, Content: out.Output})
+		}
+	}
+	return nil
+}
+
+// complete streams one llm.complete call into text and reasoning parts.
+func (l *Loop) complete(ctx context.Context, msgs []contracts.ChatMessage) (contracts.CompleteResult, error) {
+	var (
+		mu       sync.Mutex
+		reasonID string
+		textID   string
+	)
+	subID, closeStream := l.Streams.Open("llm", func(raw json.RawMessage) {
+		var chunk contracts.LLMChunk
+		if json.Unmarshal(raw, &chunk) != nil || chunk.Delta == "" {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		var id *string
+		var partType string
+		switch chunk.Type {
+		case contracts.ChunkReasoningDelta:
+			id, partType = &reasonID, contracts.PartReasoning
+		case contracts.ChunkTextDelta:
+			id, partType = &textID, contracts.PartText
+		default:
+			return
+		}
+		if *id == "" {
+			*id = l.nextPartID()
+			l.emit(contracts.RunChunk{Type: contracts.ChunkPartAdded, Part: &contracts.Part{ID: *id, Type: partType}})
+		}
+		l.emit(contracts.RunChunk{Type: contracts.ChunkPartDelta, PartID: *id, Delta: chunk.Delta})
+	})
+	defer closeStream()
+
+	var resp contracts.CompleteResult
+	err := l.Host.CallContext(ctx, "service.stream", map[string]any{
+		"interface": contracts.LLMProvider,
+		"method":    "llm.complete",
+		"streamId":  subID,
+		"params":    contracts.CompleteRequest{StreamID: subID, Messages: msgs, Tools: l.Tools.Defs},
+	}, &resp)
+	return resp, err
+}
+
+// callTool shows a running tool card, runs the call, and updates the card.
+func (l *Loop) callTool(ctx context.Context, tc contracts.ToolCall) contracts.ToolCallResult {
+	partID := l.nextPartID()
+	data := contracts.ToolCallData{
+		CallID:    tc.ID,
+		Name:      tc.Function.Name,
+		Arguments: tc.Function.Arguments,
+		Status:    contracts.ToolRunning,
+	}
+	l.emit(contracts.RunChunk{Type: contracts.ChunkPartAdded, Part: &contracts.Part{ID: partID, Type: contracts.PartToolCall, Data: data.Map()}})
+
+	var res contracts.ToolCallResult
+	handled := false
+	if l.BeforeToolCall != nil {
+		res, handled = l.BeforeToolCall(ctx, tc)
+	}
+	if !handled {
+		projectID := ""
+		if l.Req.Project != nil {
+			projectID = l.Req.Project.ID
+		}
+		res = l.Tools.Call(ctx, l.Host, contracts.ToolCallRequest{
+			Name:        tc.Function.Name,
+			Arguments:   tc.Function.Arguments,
+			ProjectRoot: l.ProjectRoot(),
+			ProjectID:   projectID,
+		})
+	}
+
+	data.Status = contracts.ToolDone
+	if res.IsError {
+		data.Status = contracts.ToolError
+	}
+	data.Output = res.Output
+	l.emit(contracts.RunChunk{Type: contracts.ChunkPartUpdated, Part: &contracts.Part{ID: partID, Type: contracts.PartToolCall, Data: data.Map()}})
+	return res
+}
+
+// Finish emits the run's model, usage, and step count as message meta and
+// returns the agent.run result.
+func (l *Loop) Finish() contracts.RunResult {
+	if l.model != "" {
+		l.emit(contracts.RunChunk{Type: contracts.ChunkMeta, Key: contracts.MetaModel, Value: l.model})
+	}
+	if !l.usage.IsZero() {
+		l.emit(contracts.RunChunk{Type: contracts.ChunkMeta, Key: contracts.MetaUsage, Value: l.usage})
+	}
+	l.emit(contracts.RunChunk{Type: contracts.ChunkMeta, Key: contracts.MetaSteps, Value: l.steps})
+	return contracts.RunResult{OK: true, Model: l.model, Steps: l.steps}
+}
+
+// ---- Settings ----
+
+// SettingString reads one of the runner's own settings, or def when unset or blank.
+func SettingString(host *sdk.Host, key, def string) string {
+	var v any
+	if err := host.Call("settings.get", map[string]string{"key": key}, &v); err == nil {
+		if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
+			return strings.TrimSpace(s)
+		}
+	}
+	return def
+}
+
+// SettingInt reads a numeric setting, or def when unset or below min.
+func SettingInt(host *sdk.Host, key string, def, min int) int {
+	var v any
+	if err := host.Call("settings.get", map[string]string{"key": key}, &v); err == nil {
+		if f, ok := v.(float64); ok && int(f) >= min {
+			return int(f)
+		}
+	}
+	return def
+}

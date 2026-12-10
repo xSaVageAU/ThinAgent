@@ -13,9 +13,12 @@ flowchart LR
     Host["plugin host<br/>lifecycle · interface registry<br/>settings · secrets · state"]
     Shell["frontend shell<br/>chat UI · settings · hub<br/>slots · modes"]
   end
-  Chat -->|agent.runner| Agent["core.agent"]
+  Chat -->|"agent.runner (Projects)"| Agent["core.agent"]
+  Chat -->|"agent.runner (Chats)"| ChatAgent["core.agent-chat"]
   Agent -->|llm.provider| LLM["core.provider.openrouter"]
-  Agent -->|tools.provider| Tools["core.tools.dev<br/>core.memory<br/>core.self-extend"]
+  ChatAgent -->|llm.provider| LLM
+  Agent -->|tools.provider| Tools["core.tools.dev<br/>core.memory<br/>core.self-extend<br/>core.tools.web"]
+  ChatAgent -->|"tools.provider (web only)"| Tools
   Agent -->|agent.beforeTurn<br/>tool.beforeCall| Tools
   Host -->|run events| A2A["core.a2a.server"]
   A2A -->|chat.startRun · sessions.*| Host
@@ -44,13 +47,14 @@ Go (`internal/`):
 |---|---|---|
 | Chat domain | `Project`, `Session`, `Message`, `Part`; one folder per session on disk; the `Run` state machine and run events; slash-command routing | `internal/chat` |
 | Plugin host | Discovery, manifest parsing, spawn/stop, hot reload (`lifecycle.go`); the host API plugins call (`hostapi.go`); the interface registry: definitions, provider resolution, hook pipeline, event fan-out, problems (`registry.go`); per-plugin state; serving `/plugins/<id>/ui/**` | `internal/plugins` |
-| Settings | Flat dotted-key JSON store (`appearance.*`, `plugin.<id>.*`, `role.<interface>`, `plugins.disabled`) | `internal/settings` |
+| Settings | Flat dotted-key JSON store (`appearance.*`, `plugin.<id>.*`, `role.<interface>`, `chats.runner` / `projects.runner`, `plugins.disabled`) | `internal/settings` |
 | Secrets | Per-plugin credentials, DPAPI-encrypted | `internal/secrets` |
 | Ops | Data layout, child-process registry and orphan reaping, name/version constants | `internal/paths`, `internal/procreg`, `internal/appinfo` |
 | Wiring | Window, Wails services, folder dialog; runs go to `plugins.AgentResponder` (`internal/plugins/runner.go`) | `main.go` |
 
-`pkg/rpc` is the JSON-RPC peer, `pkg/sdk` is the Go plugin SDK, and `pkg/contracts` holds the wire
-types of every interface. All three are importable by plugins.
+`pkg/rpc` is the JSON-RPC peer, `pkg/sdk` is the Go plugin SDK, `pkg/contracts` holds the wire
+types of every interface, and `pkg/agentkit` is the loop code agent runners share (history
+rebuild, tool discovery and calls, the streaming LLM/tool loop). All are importable by plugins.
 
 Frontend (`frontend/src`):
 
@@ -60,6 +64,7 @@ Frontend (`frontend/src`):
 | `markdown.js`, `toolcard.js` | Renderers for `text` and `tool_call` parts |
 | `plugins.js` | Plugin UI loader and the `api` object |
 | `modes.js` | Full-window mode registry and lifecycle |
+| `runnersettings.js` | Settings > Agents: the `agent.runner` the Chats and Projects tabs bind their sessions to |
 | `inspector.js` | Inspector section registry and panel |
 | `settings.js` | Appearance, themes, settings pages |
 | `hub.js` | Plugin Hub: list, enable/disable, reload, settings, secrets, each plugin's interfaces and problems |
@@ -73,9 +78,11 @@ alone is an echo chat shell.
 | Plugin | Backend | Provides | UI |
 |---|---|---|---|
 | `core.agent-contracts` | — | Defines `llm.provider`, `tools.provider`, `agent.beforeTurn`, `tool.beforeCall`. Manifest only | — |
-| `core.agent` | Go | `agent.runner`. Streaming loop: merges tools from every `tools.provider`, calls the selected `llm.provider`, runs the `agent.beforeTurn` and `tool.beforeCall` hooks | — |
+| `core.agent` | Go | `agent.runner`, the coding agent. Offers the tools of every `tools.provider`, runs the `agent.beforeTurn` and `tool.beforeCall` hooks, and freezes the system prompt per session. Loop from `pkg/agentkit` | — |
+| `core.agent-chat` | Go | `agent.runner` for general chats. Its own prompt with today's date, only the tool plugins in its `toolPlugins` setting (`core.tools.web` by default), no hooks. Loop from `pkg/agentkit` | — |
 | `core.provider.openrouter` | Go | `llm.provider`. OpenRouter streaming, tool calls, model catalogue, usage and cost | — |
 | `core.tools.dev` | Go | `tools.provider`. `read_file`, `write_file`, `edit_file`, `list_dir`, `grep_search`, `run_shell`, scoped to the project root unless `allowOutsideProject` | — |
+| `core.tools.web` | Go | `tools.provider`. `web_search` (Tavily or Brave Search, API key in its settings) and `web_fetch` (a page's readable text; local and private-network addresses refused unless allowed) | — |
 | `core.memory` | Go | `tools.provider` and `agent.beforeTurn`. Global and project Markdown memories; injects `AGENTS.md` / `CLAUDE.md` | Inspector |
 | `core.self-extend` | Go | `tools.provider` and `agent.beforeTurn`. Plugin guide, plugin status, file access inside the user plugins directory | — |
 | `core.git` | Go | `git.status`, `git.diff` for its own UI | Inspector: branch, ahead/behind, line stats, diff viewer |
@@ -271,11 +278,11 @@ definer, providers, consumers, and selected provider.
 
 | Interface | Kind | Definer | Provided by | Consumed by |
 |---|---|---|---|---|
-| `agent.runner` | service, one | core | `core.agent` | core |
+| `agent.runner` | service, one | core | `core.agent`, `core.agent-chat` | core |
 | `chat.beforeSend` | hook | core | none | core |
 | `run.started`, `part.added`, `part.delta`, `part.updated`, `run.finished` | event | core | `core.a2a.server` | — |
-| `llm.provider` | service, one | `core.agent-contracts` | `core.provider.openrouter` | `core.agent`, `core.model-picker` |
-| `tools.provider` | service, many | `core.agent-contracts` | `core.tools.dev`, `core.memory`, `core.self-extend` | `core.agent`, `core.session-info` |
+| `llm.provider` | service, one | `core.agent-contracts` | `core.provider.openrouter` | `core.agent`, `core.agent-chat`, `core.model-picker` |
+| `tools.provider` | service, many | `core.agent-contracts` | `core.tools.dev`, `core.memory`, `core.self-extend`, `core.tools.web` | `core.agent`, `core.agent-chat`, `core.session-info` |
 | `agent.beforeTurn` | hook | `core.agent-contracts` | `core.memory`, `core.self-extend` | `core.agent` |
 | `tool.beforeCall` | hook | `core.agent-contracts` | none | `core.agent` |
 
@@ -324,7 +331,9 @@ runs of the session:
   `agent.runner`: a bound session always runs on that runner, and if it is not running the run
   fails with an error rather than using another loop. An unbound session uses the selected
   runner, and the echo responder when none is running. A runner may honour other bindings itself
-  by reading the session meta and passing `pluginId`; `core.agent` does not yet.
+  by reading the session meta and passing `pluginId`; the bundled runners do not yet.
+  The default shell sends every message with the binding for its tab: the runner chosen in
+  Settings > Agents for Chats (no project) or Projects, or an empty id (the selected runner).
 - `owner` and `ownerLabel` (session meta): the plugin that started the session for itself, and
   a short name for where it came from. The default shell leaves owned sessions out of Chats
   and Projects; the owner shows them itself (the A2A mode does). `ownerLabel` is for the owner's own

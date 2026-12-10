@@ -9,6 +9,7 @@ import {createToolCardPart} from "./toolcard.js";
 import {initInspector, renderInspector, toggleInspector} from "./inspector.js";
 import {getSetting, init as initSettings, onSettingChange, openSettings, setSetting, toggleSettings} from "./settings.js";
 import {initModes, isPluginMode, syncModesTopbar} from "./modes.js";
+import {runOptionsFor} from "./runnersettings.js";
 import {backToChat, currentView, onViewChange, registerView, showView} from "./views.js";
 
 // Enables data-wml-openURL links so they open in the system browser.
@@ -915,7 +916,10 @@ async function sendOrStop() {
     startingRun = true;
     bufferedEvents = [];
     try {
-        const start = await Chat.StartRun(activeId() ?? "", active ? active.projectId ?? "" : draftProjectId, text, null);
+        const projectId = active ? active.projectId ?? "" : draftProjectId ?? "";
+        // Chats and Projects each run on the agent chosen for that tab (Settings > Agents).
+        const opts = runOptionsFor(projectId ? "projects" : "chats");
+        const start = await Chat.StartRun(activeId() ?? "", projectId, text, opts);
         active = start.session;
         activeRuns.set(start.session.id, {runId: start.runId, sessionId: start.session.id, messageId: start.messageId});
         freshId = start.session.messages.at(-2)?.id ?? null;
