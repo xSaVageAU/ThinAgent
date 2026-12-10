@@ -1,54 +1,54 @@
 # Tasks
 
-**Entry point:** open work lives in two folders, split by lifecycle:
+Open work lives in two folders:
 
-- [`proposed/`](proposed/) — ideas not yet being worked on.
-- [`active/`](active/) — tasks currently being implemented.
+- [`proposed/`](proposed/) — not started.
+- [`active/`](active/) — being implemented.
 
-A task starts as an idea, becomes active when work starts, and moves to `docs/archive/tasks/` when
-done. The folder decides the lifecycle; each task's `Status` line mirrors it (`Proposed`, `Active`,
-`Blocked`).
+Finished tasks move to [`docs/archive/tasks/`](../archive/).
 
 ## Active
 
-No active tasks. Move a file here from `proposed/` when work starts and set `**Status:** Active`.
+None.
 
 ## Proposed
 
-| Task | Readiness | Why it needs thinking |
-|---|---|---|
-| [Profiles concept](proposed/2026-12-10-profiles-concept.md) | needs thinking | Define what a “profile” actually is before rebuilding it |
-| [Session info placement](proposed/2026-12-10-session-info-placement.md) | needs thinking | Decide what stats/Inspector UI belongs in core vs a plugin |
-| [A2A improvements](proposed/2026-12-10-a2a-improvements.md) | proposed | Threat model, auth/defaults, task lifecycle, external-agent UX |
-| [Self-extension](proposed/2026-12-10-self-extension.md) | proposed | Safe authoring/validation workflow and docs source of truth |
-| [Context compaction](proposed/2026-12-10-context-compaction.md) | proposed | Preservation of static prefix/cache, summary fidelity, user control |
-| [Chat QoL](proposed/2026-12-10-chat-qol.md) | proposed | Retry/regenerate, inline rename, scroll-to-bottom, search; prioritize |
-| [Decision models](proposed/2026-12-10-decision-models.md) | needs thinking | What to decide, accuracy/latency tradeoffs, evaluation, fallback |
-| [Additional providers](proposed/2026-12-10-providers.md) | proposed | Normalize streaming/tools/caching across provider APIs |
-| [Agent loop swapping](proposed/2026-12-10-agent-loop-swapping.md) | proposed | `agent.runner` contract, selection UX, compatibility tests |
-| [UI reskinning](proposed/2026-12-10-ui-reskinning.md) | needs thinking | Token/slot boundaries, layout slots, theme picker verification |
-| [Storage upgrade](proposed/2026-12-10-storage-upgrade.md) | conditional | Need evidence that JSON-per-session is the bottleneck |
-| [Maintainability splits](proposed/2026-12-10-maintainability-splits.md) | refactor | Split `main.js`/`host.go` without behavior changes |
-| [Local token counting](proposed/2026-12-10-token-counting.md) | needs thinking | Tokenizer choice (e.g. Rust `tiktoken-rs`), per-provider accuracy, where estimates surface |
+In recommended order. The first task sets the direction for the rest.
 
-## Not tracked yet
+| # | Task | What it delivers | Depends on |
+|---|---|---|---|
+| 1 | [Plugin interface model](proposed/2026-12-10-plugin-interface-model.md) | Interfaces with an owner, declaration, and version; plugins building on plugins; per-run binding; UI access to other plugins | — |
+| 2 | [Context compaction](proposed/2026-12-10-context-compaction.md) | `/compact` and automatic compaction in `core.agent` | 1 (contracts only) |
+| 3 | [A second LLM provider](proposed/2026-12-10-providers.md) | OpenAI-compatible provider, then Anthropic direct | 1 (contracts only) |
+| 4 | [Self-extension](proposed/2026-12-10-self-extension.md) | Agent can see why its plugin failed, validate, and iterate | partly 1 |
+| 5 | [Chat quality-of-life](proposed/2026-12-10-chat-qol.md) | Retry, inline rename, scroll-to-bottom, sidebar search | — |
+| 6 | [A2A](proposed/2026-12-10-a2a-improvements.md) | Safer defaults, task lifecycle tests, bridge setup docs | — |
+| 7 | [Local token counting](proposed/2026-12-10-token-counting.md) | Token estimates from a plugin-provided interface | 1 for cross-plugin use |
 
-These are explicitly outside the current private daily-driver scope:
+Tasks 5 and 6 are independent and can be done at any time.
 
-- Mobile/web targets.
-- Hosted services, accounts, sync, or a public marketplace.
-- OS/WASM sandboxing and capability enforcement.
-- Non-Go plugin SDKs.
-- Plugin install/uninstall UI.
+## Rules for this list
 
-## Working agreement
-
+- **A task needs a real need behind it**: something missing in daily use, or something the
+  direction in [`docs/VISION.md`](../VISION.md) requires. Ideas without one are not kept here.
+  If a dropped idea becomes a real need, write a new task then.
 - A task is a thinking aid, not a spec. Rewrite it freely when work starts.
-- Settle architecture choices in `docs/DECISIONS.md`.
-- A proposed task may be `needs thinking`, `conditional`, or `refactor` (see Readiness above).
-  Readiness is not status: everything under `proposed/` is by definition proposed work.
-- Starting work: move the file to `active/`, set `**Status:** Active`, and list it in the Active
-  section above.
-- A blocked task stays in `active/` with `**Status:** Blocked`; note what it waits on.
-- Done: move the file to `docs/archive/tasks/`, update `docs/archive/README.md`, and remove it from
-  the Active or Proposed table.
+- Architecture decisions go in [`docs/DECISIONS.md`](../DECISIONS.md).
+- Starting work: move the file to `active/`, set `**Status:** Active`, list it under Active above.
+- Blocked: stays in `active/` with `**Status:** Blocked` and what it waits on.
+- Done: move the file to `docs/archive/tasks/`, add it to `docs/archive/README.md`, remove it here.
+
+## Dropped on 2026-12-10
+
+Removed during a review of the task list because nothing concrete was driving them. The files are
+in git history.
+
+| Task | Why it was dropped |
+|---|---|
+| Agent loop swapping | Merged into the plugin interface model, which is the same problem stated more generally |
+| Session info placement | Answered by the core test in `VISION.md`: it stays a plugin. The real issue, the undocumented `message.meta` contract, is in the plugin interface model |
+| Maintainability splits | `host.go` is split as part of the plugin interface model; `main.js` is split as part of chat QoL |
+| Profiles concept | No defined problem. The leftover `settings.export` / `settings.apply` host methods are handled in the plugin interface model |
+| Decision models | Speculative: no decision that currently needs a separate model |
+| UI reskinning | Modes already let a plugin own the whole workspace; no concrete reskin is waiting on more |
+| Storage upgrade | No evidence that JSON-per-session is slow |

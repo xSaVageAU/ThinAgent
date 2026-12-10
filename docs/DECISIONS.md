@@ -22,3 +22,9 @@
 | 18 | 2026-12-10 | Delete `core.profiles` for now; revisit what a profile means later | accepted (deferred) |
 | 19 | 2026-12-10 | Consolidate docs into README, AGENTS, VISION, ARCHITECTURE, ROADMAP, and DECISIONS; fold PLUGINS/CUSTOMIZATION/RENAMING into them | accepted |
 | 20 | 2026-12-10 | Rename product to "ThinAgent" (`thinagent-project` org, `THINAGENT_*` env vars, `%AppData%\ThinAgent` data root); one-time migration from `Hearth` roots and deprecated `HEARTH_*` env fallbacks; archive, `DECISIONS.md`, and legacy saved-value matchers are hand-edited | accepted, implemented |
+| 21 | 2026-12-10 | Two kinds of thing: core and plugins. "Bundled" and "user" are a plugin's origin, not tiers; origin grants no extra host access | accepted |
+| 22 | 2026-12-10 | Core admission test: something is core only if plugins cannot coordinate without it, it needs the app process's privileges, or it is a UI primitive every interface would copy (see `VISION.md`) | accepted |
+| 23 | 2026-12-10 | Interfaces (services, hooks, events) have an owner: core or the plugin that calls them. Plugins may define interfaces for other plugins; a "library plugin" is an ordinary plugin. Refines #15. Mechanism is the plugin interface model task | accepted as direction; design open |
+| 24 | 2026-12-10 | Shared code goes in `pkg/` libraries compiled into plugins; runtime interfaces are for swappable behaviour | accepted |
+| 25 | 2026-12-10 | `ARCHITECTURE.md` describes the present only, with a Known gaps list; direction lives in `VISION.md`. `CORE-AND-PLUGINS.md` merged into `ARCHITECTURE.md` | accepted, implemented |
+| 26 | 2026-12-10 | Tasks need a real need behind them. Task list pruned from 13 to 7; dropped ones are listed in `docs/tasks/README.md` | accepted, implemented |

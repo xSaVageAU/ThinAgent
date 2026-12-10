@@ -1,51 +1,47 @@
-# A2A: make the local bridge more useful
+# A2A: task lifecycle and safer defaults
 
 **Status:** Proposed
 **Created:** 2026-12-10
-**Area:** `core.a2a.server`, `cmd/a2a-mcp`
-**Origin:** `docs/ROADMAP.md` Next
-**Depends on:** none
+**Area:** `plugins/core.a2a.server`, `cmd/a2a-mcp`
+**Depends on:** none; per-run binding from the [plugin interface model](2026-12-10-plugin-interface-model.md) would let a client choose a runner
 
 ## Why this exists
 
-`core.a2a.server` exposes a local HTTP/JSON-RPC/SSE endpoint so external agents can delegate tasks
-and monitor runs. `cmd/a2a-mcp` bridges MCP clients to it. Both are retained and expected to evolve.
+`core.a2a.server` lets external agents (Claude Code, Antigravity, anything that speaks MCP through
+`cmd/a2a-mcp`) delegate work to ThinAgent and watch it run. It works, but it was built quickly and
+its defaults and lifecycle have not been thought through.
 
-## Questions to resolve
+## What exists already
 
-- What is the threat model for a localhost server that can create projects and start runs?
-- Should A2A be enabled by default, opt-in, or default-on with a generated bearer token?
-- Which A2A tasks/methods are must-have vs speculative?
-- How should task lifecycle work: idempotency keys, cancellation, status, resumability, history?
-- Should `projectPath` auto-create projects by default?
-- What does the MCP tool surface need (send task, get task, cancel, list projects, stream events)?
-- How are multiple external clients and concurrent runs handled?
-- What belongs in the UI (status, port, token, recent tasks) vs logs?
-- How is the bridge packaged/distributed and documented for Claude Code/Antigravity?
+- HTTP/JSON-RPC/SSE on `127.0.0.1` (default port 19420), optional bearer token stored as a secret.
+- Can create a project from a path (`autoCreateProject`), start runs, stream run events.
+- An A2A mode showing server status and delegated sessions. Delegated sessions are hidden from the
+  default sidebar by a hardcoded check on `meta["a2a.source"]` in core `main.js`.
 
-## Candidate next slices
+## Scope
 
-1. Threat model + opt-in/token defaults.
-2. Task lifecycle contract and tests.
-3. MCP bridge UX and distribution note.
-4. A2A docs section and settings descriptions.
+1. **Defaults.** The server is on by default with no token, and any local process can start runs
+   that execute shell commands. Decide between off by default, or on with a generated token that
+   the MCP bridge reads automatically.
+2. **Task lifecycle.** Cancellation, status after the client disconnects, re-attaching to a
+   running task, and what a client sees when a run fails. Cover these with tests.
+3. **Bridge setup.** A documented, copy-paste way to register `a2a-mcp` with an MCP client, and a
+   decision on whether `a2a-mcp.exe` ships next to the app.
 
-## Constraints
+## Open questions
 
-- Bind localhost only; no implicit LAN exposure.
-- Do not break the existing MCP bridge without a migration path.
-- Keep A2A protocol details in `docs/ARCHITECTURE.md`, not a separate plugin doc.
-- Runs must still honor cancellation and session persistence.
+- Should `autoCreateProject` accept any path, or only paths under configured roots?
+- Concurrent clients and concurrent runs on the same session: reject, queue, or allow?
+- Which MCP tools does the bridge really need? Start from what has actually been used.
 
-## Tentative done
+## Done when
 
-- Auth/enablement decision and implementation.
-- Tests for task lifecycle and cancellation.
-- A documented external-client workflow.
-- UI settings that match the security model.
+- Enablement and auth defaults are decided, implemented, and described in the plugin's settings.
+- Lifecycle tests cover cancel, disconnect, and failure.
+- A new MCP client can be connected by following the docs.
 
 ## References
 
-- `plugins/core.a2a.server/`
+- `plugins/core.a2a.server/` (`main.go`, `server.go`, `server_test.go`, `ui/index.js`)
 - `cmd/a2a-mcp/`
-- `docs/ARCHITECTURE.md` (`A2A`)
+- `docs/ARCHITECTURE.md` (A2A)

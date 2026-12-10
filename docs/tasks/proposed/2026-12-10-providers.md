@@ -1,55 +1,52 @@
-# Additional LLM providers
+# A second LLM provider
 
 **Status:** Proposed
 **Created:** 2026-12-10
-**Area:** `llm.provider` plugins
-**Origin:** `docs/ROADMAP.md` Later
-**Depends on:** provider contract
+**Area:** new `llm.provider` plugin, `plugins/core.agent`
+**Depends on:** [plugin interface model](2026-12-10-plugin-interface-model.md) slice 1 (the `llm.provider` contract written down)
 
 ## Why this exists
 
-OpenRouter is the only provider. Direct Anthropic, OpenAI, and local/Ollama providers are queued,
-and each has different streaming, tool-call, cache, and auth behavior.
+OpenRouter is the only provider, so the `llm.provider` contract has been shaped by one
+implementation. A second provider is useful on its own and is the test that the contract is real.
 
-## Questions to resolve
+## What exists already
 
-- What is the minimum `llm.provider` contract: messages, tools, streaming deltas, usage, errors?
-- How are provider-specific tool schemas normalized without losing fidelity?
-- How do cache controls (Anthropic `cache_control`, OpenAI cached tokens) fit the shared message model?
-- Where does model metadata live: provider plugin, settings, or core?
-- How is provider selection exposed: global setting, per-session, or composer switcher?
-- How are secrets and base URLs configured per provider?
-- What conformance tests must every provider pass?
+- The core model picker lists every running `llm.provider`, calls its `models.list`, and writes
+  `plugin.<id>.model` and `role.llm.provider`. Favorites aggregate across providers.
+- `core.agent` sends OpenAI-style `messages` and `tools` to `llm.complete` and expects
+  `{model, content, toolCalls, usage}` plus `text.delta` / `reasoning.delta` stream chunks.
 
-## Candidate providers
+## Scope
 
-1. Anthropic direct (streaming + tools + cache).
-2. OpenAI direct.
-3. Local/Ollama (no key, different model lifecycle).
-4. OpenAI-compatible base URL as a generic option.
+1. **OpenAI-compatible provider first.** A plugin with a configurable base URL and key. One
+   implementation covers OpenAI, DeepSeek, Ollama, LM Studio, and most local servers, and the wire
+   format already matches what `core.agent` sends.
+2. **Anthropic direct second.** It has a different message format, tool-call shape, and explicit
+   cache control, so it is the real test of whether the contract is provider-neutral.
 
-## Constraints
+## Open questions
 
-- Do not hardcode providers in core.
-- Preserve OpenRouter behavior and existing settings keys.
-- Provider errors must surface as usable assistant errors, not silent failures.
-- Keep secrets in the per-plugin secrets store.
+- Is the contract's message format "OpenAI chat format" by definition, with other providers
+  translating? That is the cheapest honest answer; write it into the contract if so.
+- How does cache control fit? Anthropic needs explicit breakpoints; the frozen system prompt is
+  the obvious first one. Does the loop mark it, or does the provider infer it?
+- Usage fields differ per provider. Normalise in the provider so `message.meta.usage` has one shape.
+- Shared Go code (SSE parsing, tool-call delta assembly) should move to `pkg/` once two providers
+  duplicate it, not before.
+- Several configured endpoints of the same kind (e.g. OpenAI and a local server): one plugin with
+  a list of endpoints, or one plugin instance per endpoint? The host has no notion of instances.
 
-## Tentative done
+## Done when
 
-- A documented provider contract and conformance test.
-- One additional provider implemented end-to-end.
-- Composer/model-selection UX that does not hardcode a provider.
-- Docs for adding another provider.
-
-## Progress
-
-- 2026-12-10: provider-agnostic core model picker (`frontend/src/modelpicker.js`) landed. Providers
-  expose `models.list`, declare a `model` setting, and are selected via `role.llm.provider`;
-  favorites live in `models.favorites`. OpenRouter is still the only provider.
+- Two providers appear in the model picker and can be switched mid-session.
+- Tool calls, streaming, reasoning, cancellation, and usage work on both.
+- Provider errors show as a readable error in the thread.
+- The `llm.provider` contract in the docs matches both implementations.
 
 ## References
 
-- `plugins/core.provider.openrouter/`
-- `plugins/core.agent/`
-- `docs/ARCHITECTURE.md` (roles, plugin contract)
+- `plugins/core.provider.openrouter/main.go`
+- `plugins/core.agent/main.go` (`llm.complete` call, stream chunks)
+- `frontend/src/modelpicker.js`
+- `docs/ARCHITECTURE.md` (Model picker and provider contract)

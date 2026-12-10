@@ -1,22 +1,20 @@
 # ThinAgent
 
-A minimal, hackable Windows desktop AI agent. Tiny Go + Wails v3 core (window, projects,
-sessions, streaming chat, plugin host); the agent loop, OpenRouter provider, dev tools, Git,
-memory, stats, A2A server, and self-extension are bundled plugins.
+A minimal, hackable Windows desktop AI agent. A thin Go + Wails v3 core (window, projects,
+sessions, streaming runs, plugin host) with everything that makes it an agent supplied by plugins.
 
-- **Core:** Go + [Wails v3](https://v3alpha.wails.io/) microkernel desktop shell, Windows-only.
-- **Bundled plugins:** `core.agent`, `core.provider.openrouter`, `core.tools.dev`, `core.git`,
-  `core.memory`, `core.session-info`, `core.self-extend`, `core.a2a.server`.
-- **Plugins:** separate processes speaking JSON-RPC over stdio + ES module UI, hot-reloaded
+- **Core:** Go + [Wails v3](https://v3alpha.wails.io/), Windows-only. No provider, agent loop, or
+  tool is built in.
+- **Plugins:** separate processes speaking JSON-RPC over stdio, plus ES-module UI, hot-reloaded
   without restarting the app.
+- **Bundled plugins:** agent loop, OpenRouter provider, dev tools, Git, memory, session stats,
+  A2A server, self-extension, and a reference mode.
 
 ## Status
 
-Working prototype daily driver. Chat, projects/sessions, streaming agent runs, OpenRouter,
-dev tools, Git, memory, session stats, A2A, and self-extension all work. The cleanup and
-hardening pass is complete and archived at
-[docs/archive/tasks/2026-12-10-reduce-bloat.md](docs/archive/tasks/2026-12-10-reduce-bloat.md);
-next work is tracked in [docs/tasks/](docs/tasks/) and [docs/ROADMAP.md](docs/ROADMAP.md).
+Working daily driver. The current focus is making plugin interfaces first-class so plugins can
+build on each other; see [docs/ROADMAP.md](docs/ROADMAP.md).
+
 **New contributor or agent? Start with [AGENTS.md](AGENTS.md).**
 
 ## Requirements
@@ -44,11 +42,10 @@ go test ./internal/... ./pkg/...    # focused tests
 
 | Doc | Purpose |
 |---|---|
-| [AGENTS.md](AGENTS.md) | Handoff: commands, map, gotchas, renaming, current focus |
-| [docs/VISION.md](docs/VISION.md) | Why it exists, strategy, principles, non-goals |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Core, bundled plugins, plugin contract, customization, storage |
-| [docs/CORE-AND-PLUGINS.md](docs/CORE-AND-PLUGINS.md) | Current-state boundary map: core vs bundled vs drop-in, seams, capability surface, leaks |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Done / next / later / not doing |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | Decision log (ADR-lite) |
-| [docs/tasks/](docs/tasks/) | Proposed and active tasks |
-| [docs/archive/](docs/archive/) | Archive of completed tasks |
+| [AGENTS.md](AGENTS.md) | Handoff: commands, code map, gotchas, renaming |
+| [docs/VISION.md](docs/VISION.md) | Where the project is going: goal, what belongs in core, principles |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it works today: core, plugins, plugin contract, known gaps |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Order of work |
+| [docs/tasks/](docs/tasks/README.md) | Proposed and active tasks |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Decision log |
+| [docs/archive/](docs/archive/README.md) | Completed tasks |

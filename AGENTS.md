@@ -1,6 +1,6 @@
 # ThinAgent - contributor / agent handoff
 
-Read this first, then `docs/VISION.md` and `docs/ARCHITECTURE.md`. Name tokens and the rename
+Read this first, then `docs/VISION.md` (direction) and `docs/ARCHITECTURE.md` (how it works today). Name tokens and the rename
 procedure are documented in [Renaming](#renaming).
 
 ## What this is
@@ -11,6 +11,22 @@ dev tools, Git, memory, stats, A2A server, and self-extension are bundled plugin
 
 Core UI primitives that every chat needs — Markdown, tool-call cards, and the Copy action — live
 in the frontend. Plugins can still override renderers through `api.messages.registerRenderer`.
+
+## Rules of the road
+
+- **Core or plugin?** Apply the test in `docs/VISION.md`: core only if plugins cannot coordinate
+  without it, it needs the app process's privileges, or it is a UI primitive every interface would
+  copy. Otherwise it is a plugin. When unsure, it is a plugin.
+- **No private backdoors.** Bundled plugins (`plugins/core.*`) may use only what a user plugin can.
+  The `core.` id prefix is historical; those plugins are not core.
+- **No AI vocabulary in core.** Core must not learn new role, hook, tool, or meta-key names that
+  belong to a plugin. The existing leaks are listed under Known gaps in `docs/ARCHITECTURE.md`;
+  do not add to them.
+- **Docs:** `VISION.md` is direction, `ARCHITECTURE.md` is the present. Change `ARCHITECTURE.md`
+  in the same change as the code it describes, and remove a Known gap when it is closed.
+- **Tasks need a real need.** Do not add speculative tasks to `docs/tasks/`.
+- Much of the existing code and the pre-2026-12-10 docs were machine-written and not closely
+  reviewed. Check the code before trusting a comment or an old doc claim.
 
 ## Run / build / test
 
@@ -53,7 +69,7 @@ A bare `go build` has no frontend assets and gives a blank "no index.html" error
 | `frontend/src/inspector.js` | right-side Inspector section registry |
 | `frontend/src/views.js`, `widgets.js`, `menu.js` | view switcher, DOM helpers, app menu/About |
 | `frontend/public/style.css` | all styling, built-in themes, core renderer styles |
-| `plugins/` | 8 bundled plugins (see `docs/ARCHITECTURE.md`) |
+| `plugins/` | 9 bundled plugins (see `docs/ARCHITECTURE.md`) |
 | `cmd/a2a-mcp` | MCP→A2A bridge for external agents |
 | `cmd/build` | `build.exe`: compiles plugin backends (per-language builders; Go today), then runs `wails3 build` |
 | `cmd/test` | `test.exe`: rebuilds plugin backends, then runs `go test` (`./...` by default) |
@@ -81,12 +97,12 @@ A bare `go build` has no frontend assets and gives a blank "no index.html" error
 
 ## Current focus
 
-The cleanup task is archived at `docs/archive/tasks/2026-12-10-reduce-bloat.md` (complete).
-Proposed work is tracked in `docs/tasks/proposed/`, work in progress in `docs/tasks/active/`;
-`docs/ROADMAP.md` lists priorities.
+The first priority is the plugin interface model
+(`docs/tasks/proposed/2026-12-10-plugin-interface-model.md`): interfaces with an owner and a
+declaration, so plugins can build on each other. Most other tasks depend on it. `docs/ROADMAP.md`
+gives the order; `docs/tasks/README.md` is the task index.
 
-A2A and self-extension are current development areas. Their interfaces and docs should stay in
-`docs/ARCHITECTURE.md`, not in separate plugin docs.
+Plugin interfaces and contracts are documented in `docs/ARCHITECTURE.md`, not in per-plugin docs.
 
 ## Renaming
 

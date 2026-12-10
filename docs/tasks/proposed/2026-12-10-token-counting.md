@@ -2,42 +2,50 @@
 
 **Status:** Proposed
 **Created:** 2026-12-10
-**Area:** core tokenizer + UI estimates (Inspector, system prompt / memory / tool definitions)
-**Origin:** conversation, 2026-12-10
-**Depends on:** none (implementation details undecided)
+**Area:** new plugin providing a token-count interface; Inspector and composer UI
+**Origin:** user request, 2026-12-10
+**Depends on:** [plugin interface model](2026-12-10-plugin-interface-model.md) for cross-plugin use; a single-plugin version does not
 
 ## Why this exists
 
-Today we cannot answer "how many tokens does this cost?" without calling a provider. We want a
-local tokenizer so the app can show estimates for the pieces it assembles before a request:
-system prompt, memories, tool definitions, AGENTS.md, conversation history, compaction input/output.
+The app cannot answer "how many tokens does this cost?" without calling a provider. A local
+tokenizer would let it show estimates for the pieces assembled before a request: system prompt,
+memories, tool definitions, `AGENTS.md`, conversation history, and compaction input and output.
 
-## Idea in one line
+## Idea
 
-Bundle a local tokenizer (candidate: the Rust crate `tiktoken-rs`) and use it to estimate token
-counts for individual prompt fragments and totals, so the UI can show sizes without a live API call.
+Bundle a local tokenizer and use it to estimate token counts for individual prompt fragments and
+totals, so the UI can show sizes with no network call.
 
-## Questions to resolve (when work starts)
+## Where it belongs
 
-- Which tokenizers/encodings we actually need, and what to do for providers that are not
-  OpenAI-compatible (approximation? per-provider tables? model metadata?).
-- Where counting runs: a Go helper, a sidecar/bindings around the Rust crate, or a pure-Go
-  alternative; whether the Rust dependency is acceptable given the Windows-only Go host.
-- What the estimate is attached to: system prompt, memory blocks, tool schemas, session history,
-  compaction summaries, or a per-request total.
-- Where it surfaces: Inspector section, composer/context meter, a plugin "tokens" pane, or all.
-- Cost implications (USD) are explicitly out of scope until token counts exist.
-- Caching: counts are cheap but history is long; decide when to recompute.
+Not in core: core has no AI domain, and a tokenizer is provider-specific. It fits as a plugin
+that provides a small interface, for example `tokens.count({model, texts[]}) -> counts[]`, which
+`core.session-info`, `core.memory`, and the agent loop can consume. That makes it a first real
+case of one plugin offering an interface to others.
 
-## Constraints / non-goals
+## Open questions
 
-- Estimates only; never a source of truth for billing or truncation decisions.
+- **Tokenizer.** Candidate: the Rust crate `tiktoken-rs`, which would run as the plugin's backend
+  process (a plugin backend can be any language, so no Rust in the Go host). A pure-Go tiktoken
+  port would avoid a second toolchain in the build. Compare accuracy and build cost.
+- **Non-OpenAI models.** Tiktoken encodings are only exact for OpenAI models. For others, is an
+  approximation with a stated error margin acceptable? Probably yes: these are estimates.
+- **What gets counted.** The system prompt and tool schemas are assembled inside `core.agent`, so
+  the loop must either expose them or ask for the count itself and publish it in `message.meta`.
+- **Where it shows.** Inspector section, composer context meter, or both.
+- **Caching.** History is long and mostly unchanged between turns; count incrementally.
+
+## Constraints
+
+- Estimates only. Never the source of truth for billing or for truncation decisions; the
+  provider's reported usage stays authoritative.
 - No network calls for counting.
-- Do not block message sending or the agent loop on tokenization.
-- Core stays provider-agnostic; any provider-specific tokenizer choice must be pluggable.
+- Never block sending a message or the agent loop on tokenisation.
+- Cost in USD is out of scope until counts exist.
 
-## Tentative done (very rough)
+## Done when
 
-- A reusable count function usable by core and plugins.
-- Estimates shown for the static prefix pieces (system prompt, memory, tools) and history.
-- A short doc note on which tokenizer is used and how accurate it is.
+- A count interface other plugins can call.
+- Estimates shown for the static prefix pieces (system prompt, memory, tools) and for history.
+- A short note in the docs on which tokenizer is used and how accurate it is.

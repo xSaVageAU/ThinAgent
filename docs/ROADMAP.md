@@ -1,41 +1,57 @@
 # Roadmap
 
-Scope: a private-first, Windows-only desktop daily driver. Proposed work lives in
-[`docs/tasks/proposed/`](tasks/proposed/), work in progress in [`docs/tasks/active/`](tasks/active/);
-the completed cleanup task is archived at
-[`docs/archive/tasks/2026-12-10-reduce-bloat.md`](archive/tasks/2026-12-10-reduce-bloat.md).
+Scope: a private-first, Windows-only desktop daily driver. Task details are in
+[`tasks/`](tasks/README.md); the reasoning behind the order is in [`VISION.md`](VISION.md).
 
-## Done
+## Now: set the foundation
 
-- Windows desktop shell: frameless window, custom top bar, app menu, About, Settings, Plugin Hub.
-- Projects and sessions with typed message parts, async streaming runs, and cancellation.
-- Plugin host: process lifecycle, hot reload, JSON-RPC, roles, ordered hooks, settings, secrets,
-  per-plugin storage, core renderers, composer/Inspector/settings slots.
-- Daily-driver plugins: OpenRouter provider, default agent loop, dev tools, Git, memory, session stats.
-- A2A server plugin and the `cmd/a2a-mcp` MCP bridge.
-- Self-extension helper for plugin authoring, status, and user-plugin files.
-- Bloat cleanup: Windows-only build/task/shim prune; demo plugins removed; Markdown, tool cards, Copy,
-  and extra themes moved into core; docs consolidated.
-- Phase 4 hygiene: aligned Windows/MSIX/exe metadata, added `frontend/dist/.gitkeep`, removed stale backup.
+- **[Plugin interface model](tasks/proposed/2026-12-10-plugin-interface-model.md).** Interfaces
+  with an owner, a declaration, and a version; plugins building on plugins; per-run runner
+  binding; plugin UI access to other plugins. Proven by a second agent loop and a mode that drives
+  one.
 
-## Next
+## Next: daily-driver features
 
-- **A2A improvements:** make the local server more useful for external agents, tighten auth/defaults,
-  and keep its docs in `docs/ARCHITECTURE.md`.
-- **Self-extension experiments:** improve how the agent authors and manages user plugins.
-- **Context compaction:** `/compact` plus keeping a static system prefix while rebuilding dynamic state.
-- **Chat QoL:** retry/regenerate, inline chat rename, scroll-to-bottom button, sidebar chat search.
+Each of these also exercises the interface model.
+
+- **[Context compaction](tasks/proposed/2026-12-10-context-compaction.md):** `/compact` and
+  automatic compaction.
+- **[A second LLM provider](tasks/proposed/2026-12-10-providers.md):** OpenAI-compatible first,
+  then Anthropic direct.
+- **[Self-extension](tasks/proposed/2026-12-10-self-extension.md):** the agent can see why its
+  plugin failed and iterate.
+
+## Any time
+
+Independent of the above.
+
+- **[Chat quality-of-life](tasks/proposed/2026-12-10-chat-qol.md):** retry, inline rename,
+  scroll-to-bottom, sidebar search.
+- **[A2A](tasks/proposed/2026-12-10-a2a-improvements.md):** safer defaults, lifecycle tests, bridge
+  setup.
+- **[Local token counting](tasks/proposed/2026-12-10-token-counting.md):** estimates from a
+  plugin-provided interface.
 
 ## Later
 
-- Decision models (`decision.provider`) for fast tool-call guardrails, model routing, and memory scoring.
-- Additional providers (Anthropic direct, OpenAI, local/Ollama) and swappable agent loops.
-- Deeper UI reskinning and custom layouts.
-- Storage upgrade (index or SQLite) if large sessions slow down listing.
-- Revisit what a “profile” should mean; `core.profiles` was removed for now.
+Direction, not yet tasks.
+
+- Core's own host methods become interfaces it provides, on the same path plugins use.
+- The default chat shell becomes a mode like any other.
+- Packaging: ship bundled plugins with the executable.
+- Capability enforcement, hung off the interfaces a plugin declares it needs.
+
+## Done
+
+- Windows desktop shell: frameless window, top bar, app menu, Settings, Plugin Hub.
+- Projects and sessions with typed message parts, streaming runs, cancellation.
+- Plugin host: process lifecycle, hot reload, JSON-RPC, roles, hooks, events, settings, secrets,
+  per-plugin storage, UI slots, full-window modes.
+- Bundled plugins: agent loop, OpenRouter provider with a provider-agnostic model picker, dev
+  tools, Git, memory, session stats, A2A server with the `cmd/a2a-mcp` bridge, self-extension.
+- Cleanup: Windows-only, demo plugins removed, Markdown/tool cards/Copy in core, rename to
+  ThinAgent, one folder per session.
 
 ## Not doing for now
 
-- Mobile/web targets.
-- Hosted services, accounts, sync, or a public plugin marketplace.
-- OS/WASM sandboxing or non-Go SDKs before the private daily driver is solid.
+See the non-goals in [`VISION.md`](VISION.md).
