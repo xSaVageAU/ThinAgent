@@ -30,6 +30,12 @@ const serviceListeners = new Set();
 let currentSessionSnapshot = null;
 
 export const getCommands = () => commands;
+
+/** @type {((text: string) => Promise<void>) | null} set by the chat view */
+let chatSender = null;
+export function setChatSender(fn) {
+    chatSender = fn;
+}
 export const getPlugins = () => infos;
 
 /** Called by main.js whenever the active session changes or a run finishes. */
@@ -169,6 +175,11 @@ function makeApi(info, entry) {
         /** Observe the currently open chat session. */
         chat: {
             getSession: () => currentSessionSnapshot,
+            /**
+             * Send text in the open chat as if the user typed it (it shows as their message
+             * and runs on the tab's agent). Rejects when no chat is open or a reply is running.
+             */
+            send: (text) => (chatSender ? chatSender(text) : Promise.reject(new Error("chat view not ready"))),
             onSessionChange(cb) {
                 sessionListeners.add(cb);
                 const off = () => sessionListeners.delete(cb);

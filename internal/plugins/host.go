@@ -232,8 +232,8 @@ func (h *Host) Commands() []CommandInfo {
 // provides the command, so the caller can fall back to the normal responder.
 func (h *Host) RunCommand(name, args, sessionID string) (text, pluginID string, found bool, err error) {
 	for _, c := range h.Commands() {
-		if !strings.EqualFold(c.Name, name) {
-			continue
+		if c.Runner || !strings.EqualFold(c.Name, name) {
+			continue // runner commands reach the agent runner as normal messages
 		}
 		raw, err := h.Call(c.Plugin, "command.run", map[string]string{"command": c.Name, "args": args, "sessionId": sessionID})
 		if err != nil {

@@ -24,6 +24,20 @@ function formatUsage(meta) {
 }
 
 export function activate(api) {
+    // The selected LLM provider's current model and context window (models.current).
+    /** @type {{id: string, contextLength: number}} */
+    let current = {id: "", contextLength: 0};
+    async function loadCurrentModel() {
+        try {
+            const res = await api.services.call("llm.provider", "models.current");
+            current = {id: res?.id ?? "", contextLength: Number(res?.contextLength) || 0};
+        } catch {
+            current = {id: "", contextLength: 0};
+        }
+        api.requestRender();
+    }
+    loadCurrentModel();
+
     // Tools of every running tools.provider, grouped by plugin; reloaded when plugins change.
     /** @type {{pluginId: string, pluginName: string, tools: {name: string, description?: string}[]}[]} */
     let toolGroups = [];
@@ -54,13 +68,24 @@ export function activate(api) {
     let toolsTimer = 0;
     api.services.onChange(() => {
         clearTimeout(toolsTimer);
-        toolsTimer = setTimeout(loadTools, 100);
+        toolsTimer = setTimeout(() => {
+            loadTools();
+            loadCurrentModel();
+        }, 100);
     });
     loadTools();
 
     // Inject minimal scoped styles for tool-call cards (removed automatically on unload).
     const style = document.createElement("style");
     style.textContent = `
+.si-compact { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.si-compact-btn {
+    padding: 5px 12px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface); color: var(--text); font-size: 12px; cursor: pointer;
+}
+.si-compact-btn:hover:not(:disabled) { border-color: var(--accent); }
+.si-compact-btn:disabled { opacity: 0.5; cursor: default; }
+.si-compact-note { color: var(--faint); font-size: 11.5px; }
 .usage-badge {
     font-size: 11px; color: var(--faint); padding: 0 4px;
 }
@@ -240,51 +265,87 @@ export function activate(api) {
         title: "Context",
         order: 20,
         render(el, ctx) {
-            const msgs = ctx.session?.messages ?? [];
+            const session = ctx.session;
+            const msgs = session?.messages ?? [];
             let lastPrompt = 0;
             let lastCached = 0;
             let totalTok = 0;
             let totalCost = 0;
-            let lastModel = ctx.getSetting?.("plugin.core.provider.openrouter.model") || "";
+            let compactedSince = false; // a checkpoint is newer than the last usage report
+            let lastModel = current.id || ctx.getSetting?.("plugin.core.provider.openrouter.model") || "";
             for (const m of msgs) {
+                if (m.parts?.some((p) => p.data?.checkpoint) && !m.meta?.contextTokens) compactedSince = true;
                 if (m.meta?.model) lastModel = m.meta.model;
                 const u = m.meta?.usage;
                 if (!u || typeof u !== "object") continue;
                 const pt = u.prompt_tokens ?? 0;
                 const tt = u.total_tokens ?? (pt + (u.completion_tokens ?? 0));
-                if (pt > 0) {
-                    lastPrompt = pt;
+                // contextTokens is the last LLM call's prompt; usage sums every call of the run.
+                // A compaction reply's usage is the summary call, not the chat's context.
+                const compactionOnly = m.parts?.some((p) => p.data?.checkpoint) && !m.meta?.contextTokens;
+                const used = compactionOnly ? 0 : m.meta?.contextTokens ?? (m.meta?.steps > 1 ? 0 : pt);
+                if (used > 0) {
+                    lastPrompt = used;
+                    compactedSince = false;
                     lastCached =
                         u.cached_tokens ??
                         u.prompt_tokens_details?.cached_tokens ??
                         u.cache_read_input_tokens ??
                         0;
-                } else if (tt > 0) {
-                    lastPrompt = tt;
                 }
                 totalTok += tt;
                 if (typeof u.cost === "number") totalCost += u.cost;
             }
-            const maxCtx = contextLimitFor(lastModel);
+            const maxCtx = current.contextLength || contextLimitFor(lastModel);
             const pct = maxCtx > 0 ? Math.min(100, Math.round((lastPrompt / maxCtx) * 100)) : 0;
 
-            el.append(kv(`${pct}% used`, `${fmtK(lastPrompt)} / ${fmtK(maxCtx)}`));
+            el.append(compactedSince
+                ? kv("Compacted", "usage updates after the next reply")
+                : kv(`${pct}% used`, `${fmtK(lastPrompt)} / ${fmtK(maxCtx)}`));
 
             const bar = document.createElement("div");
             bar.className = "si-bar-wrap";
             const fill = document.createElement("div");
             fill.className = "si-bar-fill" + (pct >= 90 ? " high" : pct >= 70 ? " warn" : "");
-            fill.style.width = `${pct}%`;
+            fill.style.width = `${compactedSince ? 0 : pct}%`;
             bar.append(fill);
             el.append(bar);
 
-            if (lastCached > 0 && lastPrompt > 0) {
+            if (lastCached > 0 && lastPrompt > 0 && !compactedSince) {
                 const hitPct = Math.min(100, Math.round((lastCached / lastPrompt) * 100));
                 el.append(kv("Cached reads", `${fmtK(lastCached)} (${hitPct}%)`));
             }
             el.append(kv("Session tokens", totalTok > 0 ? Math.round(totalTok).toLocaleString() : "0"));
             el.append(kv("Session cost", totalCost > 0 ? (totalCost < 0.01 ? `$${totalCost.toFixed(4)}` : `$${totalCost.toFixed(3)}`) : "$0.00"));
             el.append(kv("Messages", String(msgs.length)));
+
+            // Compact now: sends "/compact" in this chat, as if typed.
+            const running = msgs.at(-1)?.status === "streaming";
+            const row = document.createElement("div");
+            row.className = "si-compact";
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "si-compact-btn";
+            btn.textContent = "Compact now";
+            btn.title = "Summarise the conversation so far to free up context (same as typing /compact)";
+            btn.disabled = !session || msgs.length < 4 || running;
+            const note = document.createElement("span");
+            note.className = "si-compact-note";
+            note.textContent = !session ? "" : msgs.length < 4 ? "Nothing to compact yet"
+                : pct >= 70 && !compactedSince ? "Context is getting full" : "";
+            btn.addEventListener("click", async () => {
+                btn.disabled = true;
+                btn.textContent = "Compacting…";
+                try {
+                    await api.chat.send("/compact");
+                } catch (e) {
+                    btn.disabled = false;
+                    btn.textContent = "Compact now";
+                    note.textContent = String(e?.message ?? e);
+                }
+            });
+            row.append(btn, note);
+            el.append(row);
         },
     });
 

@@ -51,6 +51,9 @@ export class Backend {
 
 /**
  * Command is a slash command handled by the plugin backend ("command.run").
+ * With Runner set it is only listed for discovery (the composer's slash menu):
+ * the message goes to the session's agent runner as a normal message, and the
+ * runner handles it (for example "/compact").
  */
 export class Command {
     /**
@@ -78,6 +81,13 @@ export class Command {
              * @type {string | undefined}
              */
             this["usage"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["runner"] = undefined;
         }
 
         Object.assign(this, $$source);
@@ -120,6 +130,13 @@ export class CommandInfo {
              * @type {string | undefined}
              */
             this["usage"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["runner"] = undefined;
         }
         if (!("plugin" in $$source)) {
             /**

@@ -292,7 +292,7 @@ The older contributes.roles / contributes.hooks / contributes.events lists still
   ],
   "contributes": {
     "themes":   [{ "id": "nord", "label": "Nord", "dark": true, "vars": { "bg": "#2e3440", ... } }],
-    "commands": [{ "name": "ping", "description": "Reply pong" }],
+    "commands": [{ "name": "ping", "description": "Reply pong" }], // add "runner": true to only list it (the agent runner handles it)
     "events":   ["*"],                                                 // subscribe to every run event
     "settings": [
       { "key": "enabled", "type": "bool", "label": "Enabled", "default": true },
@@ -321,6 +321,7 @@ Available on api:
 - api.messages.registerRenderer(partType, fn(part, message) => HTMLElement|null)
     // Optional: attach el._update = (part, message) => ... for live streaming updates!
 - api.chat.getSession() / .onSessionChange(cb(session))
+- api.chat.send(text)                             // send in the open chat as if the user typed it
 - api.storage.get(key) / .set(key, val) / .delete(key) // persistent JSON state in plugin-data/<id>/state.json
 - api.requestRender()                            // re-render chat view
 - api.call(method, params)                       // JSON-RPC call to this plugin's own backend

@@ -88,6 +88,14 @@
         "max": 2000000,
         "step": 1000
       }
+    ],
+    "commands": [
+      {
+        "name": "compact",
+        "description": "Summarise the conversation so far to free up context",
+        "usage": "/compact [what to focus on]",
+        "runner": true
+      }
     ]
   }
 }

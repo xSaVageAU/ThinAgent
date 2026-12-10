@@ -121,10 +121,14 @@ type Theme struct {
 }
 
 // Command is a slash command handled by the plugin backend ("command.run").
+// With Runner set it is only listed for discovery (the composer's slash menu):
+// the message goes to the session's agent runner as a normal message, and the
+// runner handles it (for example "/compact").
 type Command struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Usage       string `json:"usage,omitempty"`
+	Runner      bool   `json:"runner,omitempty"`
 }
 
 type Option struct {

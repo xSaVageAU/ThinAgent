@@ -3,12 +3,13 @@ import * as Chat from "../bindings/github.com/thinagent-project/thinagent/intern
 
 import {initMenu, openAbout, syncTopbarMenu} from "./menu.js";
 import {initHub, openHub, toggleHub} from "./hub.js";
-import {decorateMessage, getCommands, getPlugins, initPlugins, notifySessionChange, renderPluginPart} from "./plugins.js";
+import {decorateMessage, getCommands, getPlugins, initPlugins, notifySessionChange, renderPluginPart, setChatSender} from "./plugins.js";
 import {createMarkdownPart} from "./markdown.js";
 import {createToolCardPart} from "./toolcard.js";
 import {createNoticePart, isNoticeOnly} from "./notice.js";
 import {startInlineEdit} from "./inlineedit.js";
 import {initScrollButton} from "./scrollbutton.js";
+import {initSlashMenu} from "./slashmenu.js";
 import {initInspector, renderInspector, toggleInspector} from "./inspector.js";
 import {getSetting, init as initSettings, onSettingChange, openSettings, setSetting, toggleSettings} from "./settings.js";
 import {initModes, isPluginMode, syncModesTopbar} from "./modes.js";
@@ -669,11 +670,11 @@ function renderChatFull() {
         } else {
             empty.textContent = "Start a conversation below.";
         }
-        const cmds = getCommands();
+        const cmds = [...new Map(getCommands().map((c) => [c.name, c])).values()];
         if (cmds.length) {
             const hint = document.createElement("div");
             hint.className = "cmd-hint";
-            hint.append(Object.assign(document.createElement("div"), {textContent: "Commands from plugins"}));
+            hint.append(Object.assign(document.createElement("div"), {textContent: "Type / for commands"}));
             for (const c of cmds) {
                 hint.append(Object.assign(document.createElement("div"), {textContent: `/${c.name} - ${c.description}`}));
             }
@@ -975,10 +976,15 @@ async function sendOrStop() {
     const text = input.value.trim();
     if (!text) return;
 
-    error = "";
     input.value = "";
     autosize();
+    await sendText(text);
+    input.focus();
+}
 
+/** Sends text in the open chat (or starts a chat) exactly as if the user had typed it. */
+async function sendText(text) {
+    error = "";
     startingRun = true;
     bufferedEvents = [];
     try {
@@ -1013,8 +1019,16 @@ async function sendOrStop() {
         bufferedEvents = [];
         for (const ev of queued) handleChatEvent(ev);
     }
-    input.focus();
 }
+
+// Plugin UIs send in the open chat through api.chat.send (for example a "Compact" button).
+setChatSender(async (text) => {
+    const t = String(text ?? "").trim();
+    if (!t) throw new Error("nothing to send");
+    if (!activeId()) throw new Error("no chat is open");
+    if (activeRun() || startingRun) throw new Error("a reply is still running in this chat");
+    await sendText(t);
+});
 
 /** Runs the active chat's last user message again, replacing the reply after it. */
 async function retryLast() {
@@ -1079,6 +1093,10 @@ function updateSendState() {
 }
 
 input.addEventListener("input", () => {
+    autosize();
+    updateSendState();
+});
+initSlashMenu(input, getCommands, () => {
     autosize();
     updateSendState();
 });

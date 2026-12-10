@@ -61,7 +61,7 @@ Frontend (`frontend/src`):
 | File | Owns |
 |---|---|
 | `main.js` | Top bar, sidebar (projects, sessions, title search, rename), thread rendering, composer, run-event handling, Copy and Retry actions |
-| `inlineedit.js`, `scrollbutton.js` | Inline rename field; the scroll-to-bottom button (auto-scroll follows the stream only while the view is at the bottom) |
+| `inlineedit.js`, `scrollbutton.js`, `slashmenu.js` | Inline rename field; the scroll-to-bottom button (auto-scroll follows the stream only while the view is at the bottom); the composer's slash-command menu |
 | `markdown.js`, `toolcard.js`, `notice.js` | Renderers for `text`, `tool_call`, and `notice` parts |
 | `plugins.js` | Plugin UI loader and the `api` object |
 | `modes.js` | Full-window mode registry and lifecycle |
@@ -88,7 +88,7 @@ alone is an echo chat shell.
 | `core.self-extend` | Go | `tools.provider` and `agent.beforeTurn`. Plugin guide, plugin status, file access inside the user plugins directory | — |
 | `core.git` | Go | `git.status`, `git.diff` for its own UI | Inspector: branch, ahead/behind, line stats, diff viewer |
 | `core.model-picker` | — | — | Composer model picker across every `llm.provider`: catalogues, favorites, choosing the model and provider. Consumes `llm.provider` v2 |
-| `core.session-info` | — | — | Usage badges, composer context/cost pill, Inspector sections including the tool list it gets from every `tools.provider` (display name "Session Stats") |
+| `core.session-info` | — | — | Usage badges, composer context/cost pill, Inspector sections including the tool list it gets from every `tools.provider`, context use against the provider's window (`models.current`), and a Compact now button (display name "Session Stats") |
 | `core.a2a.server` | Go | Local A2A HTTP server; subscribes to run events | A2A mode |
 | `core.test-mode` | — | — | Reference mode showing what a mode can use |
 
@@ -137,6 +137,8 @@ on Windows); a bare name such as `node` or `python` is looked up on `PATH`. `bac
 supported. `backend.language` (`go` today) selects the build toolchain used by `build.exe`; when
 omitted, a `main.go` means Go, and a backend with no recognisable sources is treated as prebuilt.
 Setting types are `bool`, `string`, `number` (with `min`/`max`/`step`), `enum`, and `secret`.
+A command takes `name`, `description`, optional `usage`, and optional `runner: true` (see
+[Slash commands](#slash-commands)).
 
 `defines` entries need `interface` and `kind` (`service`, `hook`, `event`); `cardinality` (`one`,
 `many`) applies to services and defaults to `one`; `version` defaults to 1. `provides` entries take
@@ -195,6 +197,7 @@ through `api` is removed on reload or disable.
 | `api.settings.all/get/set/onChange`, `addPage(section)` | Own settings (declared ones with defaults; `get` also reads undeclared keys the plugin stored); custom Settings page |
 | `api.modes.register({id, label, activate(root, ctx)})` | Full-window mode |
 | `api.chat.getSession()`, `onSessionChange(cb)` | Observe the open session |
+| `api.chat.send(text)` | Send text in the open chat as if the user typed it (runs on the tab's agent); rejects when no chat is open or a reply is running |
 | `api.ui` | Core `el` and widget helpers, `markdown()`, `toolCard()` |
 | `api.storage.get/set/delete(key)` | Per-plugin JSON state (`plugin-data/<id>/state.json`) |
 | `api.events.on(name, cb, {plugin?})` | Events from this plugin's backend (`ui.emit`), or from another plugin's with `plugin` |
@@ -393,11 +396,15 @@ messageId, partId?, part?, delta?, status?, error?, source?, meta?}`.
 ### Slash commands
 
 After `chat.beforeSend`, text starting with `/` is matched against `contributes.commands` and sent
-to the owning backend as `command.run`. No bundled plugin contributes one today.
+to the owning backend as `command.run`.
 
-`/compact [focus]` is not a command in this sense: no plugin declares it, so it reaches the
-agent runner as a normal message, and the bundled runners compact the conversation (see
-"Compaction" below). It does not appear in the slash-command list.
+A command declared with `runner: true` is only listed: it reaches the session's agent runner as a
+normal message, and the runner handles it. Both bundled runners declare `/compact [focus]` this
+way (see "Compaction" below).
+
+Typing `/` at the start of a message opens the composer's slash menu (`slashmenu.js`): every
+running plugin's commands, de-duplicated by name and filtered as you type. Arrow keys move, Tab or
+Enter completes `/name `, Escape closes.
 
 ### Compaction
 
