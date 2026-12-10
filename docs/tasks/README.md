@@ -22,11 +22,10 @@ In recommended order. The first task sets the direction for the rest.
 | 1 | [Plugin interface model](active/2026-12-10-plugin-interface-model.md) | Interfaces with an owner, declaration, and version; plugins building on plugins; per-run binding; UI access to other plugins | — |
 | 3 | [A second LLM provider](proposed/2026-12-10-providers.md) | OpenAI-compatible provider, then Anthropic direct | 1 (contracts only) |
 | 4 | [Self-extension](proposed/2026-12-10-self-extension.md) | Agent can see why its plugin failed, validate, and iterate | partly 1 |
-| 5 | [Chat quality-of-life](proposed/2026-12-10-chat-qol.md) | Retry, inline rename, scroll-to-bottom, sidebar search | — |
 | 6 | [A2A](proposed/2026-12-10-a2a-improvements.md) | Safer defaults, task lifecycle tests, bridge setup docs | — |
 | 7 | [Local token counting](proposed/2026-12-10-token-counting.md) | Token estimates from a plugin-provided interface | 1 for cross-plugin use |
 
-Tasks 5 and 6 are independent and can be done at any time.
+Task 6 is independent and can be done at any time.
 
 ## Rules for this list
 

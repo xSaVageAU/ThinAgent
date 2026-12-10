@@ -45,7 +45,7 @@ Go (`internal/`):
 
 | Area | Owns | Where |
 |---|---|---|
-| Chat domain | `Project`, `Session`, `Message`, `Part`; one folder per session on disk; the `Run` state machine and run events; slash-command routing | `internal/chat` |
+| Chat domain | `Project`, `Session`, `Message`, `Part`; one folder per session on disk; the `Run` state machine and run events (`StartRun`, `RetryRun`, which re-runs the last user message and replaces the reply after it); slash-command routing | `internal/chat` |
 | Plugin host | Discovery, manifest parsing, spawn/stop, hot reload (`lifecycle.go`); the host API plugins call (`hostapi.go`); the interface registry: definitions, provider resolution, hook pipeline, event fan-out, problems (`registry.go`); per-plugin state; serving `/plugins/<id>/ui/**` | `internal/plugins` |
 | Settings | Flat dotted-key JSON store (`appearance.*`, `plugin.<id>.*`, `role.<interface>`, `chats.runner` / `projects.runner`, `plugins.disabled`) | `internal/settings` |
 | Secrets | Per-plugin credentials, DPAPI-encrypted | `internal/secrets` |
@@ -60,7 +60,8 @@ Frontend (`frontend/src`):
 
 | File | Owns |
 |---|---|
-| `main.js` | Top bar, sidebar (projects, sessions), thread rendering, composer, run-event handling, Copy action |
+| `main.js` | Top bar, sidebar (projects, sessions, title search, rename), thread rendering, composer, run-event handling, Copy and Retry actions |
+| `inlineedit.js`, `scrollbutton.js` | Inline rename field; the scroll-to-bottom button (auto-scroll follows the stream only while the view is at the bottom) |
 | `markdown.js`, `toolcard.js`, `notice.js` | Renderers for `text`, `tool_call`, and `notice` parts |
 | `plugins.js` | Plugin UI loader and the `api` object |
 | `modes.js` | Full-window mode registry and lifecycle |

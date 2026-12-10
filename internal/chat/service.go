@@ -280,6 +280,49 @@ func (s *Service) StartRun(sessionID, projectID, text string, opts *contracts.St
 		At:     now,
 		Status: StatusDone,
 	}
+	sess.Messages = append(sess.Messages, userMsg)
+	return s.begin(sess, text, now)
+}
+
+// RetryRun runs the session's last user message again. The reply that
+// followed it, and anything after it, is removed and replaced by the new run.
+// The removed reply's tool calls are dropped from the record; whatever they
+// changed on disk stays changed.
+func (s *Service) RetryRun(sessionID string, opts *contracts.StartRunOptions) (RunStart, error) {
+	s.mu.Lock()
+	_, busy := s.bySession[sessionID]
+	s.mu.Unlock()
+	if busy {
+		return RunStart{}, ErrRunActive
+	}
+	sess, err := s.store.Get(sessionID)
+	if err != nil {
+		return RunStart{}, err
+	}
+	last := -1
+	for i := len(sess.Messages) - 1; i >= 0; i-- {
+		if sess.Messages[i].Role == RoleUser {
+			last = i
+			break
+		}
+	}
+	if last < 0 {
+		return RunStart{}, errors.New("nothing to retry: the chat has no message from you")
+	}
+	text := strings.TrimSpace(sess.Messages[last].PlainText())
+	if text == "" {
+		return RunStart{}, errors.New("nothing to retry: your last message is empty")
+	}
+	if err := s.applyRunOptions(&sess, opts); err != nil {
+		return RunStart{}, err
+	}
+	sess.Messages = append([]Message(nil), sess.Messages[:last+1]...)
+	return s.begin(sess, text, time.Now().UnixMilli())
+}
+
+// begin appends a streaming assistant message to sess (whose last message is
+// the user's request), saves it, and starts the responder asynchronously.
+func (s *Service) begin(sess Session, text string, now int64) (RunStart, error) {
 	assistantMsg := Message{
 		ID:     newID(),
 		Role:   RoleAssistant,
@@ -287,7 +330,7 @@ func (s *Service) StartRun(sessionID, projectID, text string, opts *contracts.St
 		At:     now,
 		Status: StatusStreaming,
 	}
-	sess.Messages = append(sess.Messages, userMsg, assistantMsg)
+	sess.Messages = append(sess.Messages, assistantMsg)
 	sess.UpdatedAt = now
 	if err := s.store.Save(sess); err != nil {
 		return RunStart{}, err

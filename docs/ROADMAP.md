@@ -23,8 +23,6 @@ Each of these also exercises the interface model.
 
 Independent of the above.
 
-- **[Chat quality-of-life](tasks/proposed/2026-12-10-chat-qol.md):** retry, inline rename,
-  scroll-to-bottom, sidebar search.
 - **[A2A](tasks/proposed/2026-12-10-a2a-improvements.md):** safer defaults, lifecycle tests, bridge
   setup.
 - **[Local token counting](tasks/proposed/2026-12-10-token-counting.md):** estimates from a
@@ -49,6 +47,8 @@ Direction, not yet tasks.
   tools, Git, memory, session stats, A2A server with the `cmd/a2a-mcp` bridge, self-extension.
 - Cleanup: Windows-only, demo plugins removed, Markdown/tool cards/Copy in core, rename to
   ThinAgent, one folder per session.
+- [Chat quality-of-life](archive/tasks/2026-12-10-chat-qol.md): retry, inline rename,
+  scroll-to-bottom, sidebar search.
 - [Context compaction](archive/tasks/2026-12-10-context-compaction.md): `/compact` and automatic
   compaction; the system prompt is rebuilt from current context at each checkpoint.
 

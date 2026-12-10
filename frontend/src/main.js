@@ -7,6 +7,8 @@ import {decorateMessage, getCommands, getPlugins, initPlugins, notifySessionChan
 import {createMarkdownPart} from "./markdown.js";
 import {createToolCardPart} from "./toolcard.js";
 import {createNoticePart, isNoticeOnly} from "./notice.js";
+import {startInlineEdit} from "./inlineedit.js";
+import {initScrollButton} from "./scrollbutton.js";
 import {initInspector, renderInspector, toggleInspector} from "./inspector.js";
 import {getSetting, init as initSettings, onSettingChange, openSettings, setSetting, toggleSettings} from "./settings.js";
 import {initModes, isPluginMode, syncModesTopbar} from "./modes.js";
@@ -22,6 +24,7 @@ WML.Enable();
 const resizeHandleWidth = Number(window._wails?.flags?.system?.resizeHandleWidth) || 4;
 document.documentElement.style.setProperty("--resize-gutter", `${Math.max(6, Math.ceil(resizeHandleWidth) + 2)}px`);
 
+const PENCIL_ICON = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
 const TRASH_ICON =
     '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' +
     '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
@@ -41,6 +44,10 @@ const newProjectBtn = document.getElementById("new-project");
 const newChatBtn = document.getElementById("new-chat");
 const modeButtons = Array.from(document.querySelectorAll(".mode-btn"));
 const sessionList = document.getElementById("session-list");
+const sessionSearch = document.getElementById("session-search");
+/** Lower-cased sidebar search text; empty shows everything. Titles only, over loaded summaries. */
+let searchQuery = "";
+const titleMatches = (s) => !searchQuery || (s.title ?? "").toLowerCase().includes(searchQuery);
 const chatTitle = document.getElementById("chat-title");
 const chatProject = document.getElementById("chat-project");
 const thread = document.getElementById("thread");
@@ -127,6 +134,14 @@ function makeSessionRow(s) {
 
     main.append(title, meta);
 
+    const ren = document.createElement("button");
+    ren.type = "button";
+    ren.className = "icon-btn session-rename";
+    ren.dataset.rename = s.id;
+    ren.title = "Rename chat";
+    ren.setAttribute("aria-label", `Rename ${s.title}`);
+    ren.innerHTML = PENCIL_ICON;
+
     const del = document.createElement("button");
     del.type = "button";
     del.className = "icon-btn session-delete";
@@ -135,7 +150,7 @@ function makeSessionRow(s) {
     del.setAttribute("aria-label", `Delete ${s.title}`);
     del.innerHTML = TRASH_ICON;
 
-    row.append(main, del);
+    row.append(main, ren, del);
     return row;
 }
 
@@ -160,7 +175,12 @@ function renderSidebar() {
     sessionList.replaceChildren();
 
     if (mode === "chats") {
-        const chats = summaries.filter(isChatSession);
+        const all = summaries.filter(isChatSession);
+        const chats = all.filter(titleMatches);
+        if (all.length > 0 && chats.length === 0) {
+            renderSidebarEmpty(`No chats match "${sessionSearch.value.trim()}".`, "Clear search", clearSearch);
+            return;
+        }
         if (chats.length === 0) {
             renderSidebarEmpty(
                 "No chats yet. Ask a question, research something, or get help with setup and settings.",
@@ -182,9 +202,17 @@ function renderSidebar() {
         return;
     }
 
+    // While searching: projects whose name matches show all their chats; others show only
+    // matching chats, and projects with neither are hidden.
+    let shown = 0;
     for (const p of projects) {
+        const nameMatches = !searchQuery || p.name.toLowerCase().includes(searchQuery);
+        const projectChats = summaries.filter((s) => s.projectId === p.id && !isOwnedSession(s));
+        const items = nameMatches ? projectChats : projectChats.filter(titleMatches);
+        if (searchQuery && !nameMatches && items.length === 0) continue;
+        shown++;
         const group = document.createElement("div");
-        const collapsed = collapsedProjects.has(p.id);
+        const collapsed = collapsedProjects.has(p.id) && !searchQuery;
         group.className = "project-group" + (collapsed ? " collapsed" : "");
 
         const head = document.createElement("div");
@@ -223,7 +251,6 @@ function renderSidebar() {
         if (!collapsed) {
             const list = document.createElement("div");
             list.className = "project-sessions";
-            const items = summaries.filter((s) => s.projectId === p.id && !isOwnedSession(s));
             if (items.length === 0) {
                 const none = document.createElement("div");
                 none.className = "project-empty";
@@ -236,6 +263,16 @@ function renderSidebar() {
         }
         sessionList.append(group);
     }
+    if (searchQuery && shown === 0) {
+        renderSidebarEmpty(`No projects or chats match "${sessionSearch.value.trim()}".`, "Clear search", clearSearch);
+    }
+}
+
+function clearSearch() {
+    sessionSearch.value = "";
+    searchQuery = "";
+    renderSidebar();
+    sessionSearch.focus();
 }
 
 // ----- Incremental Message & Part Rendering --------------------------------
@@ -547,6 +584,16 @@ function ensureMessageActions(wrap, message) {
     });
 
     bar.append(copy);
+    if (message.role === "assistant") {
+        // Shown only on the last reply (see .msg-retry in style.css).
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "msg-retry";
+        retry.textContent = "Retry";
+        retry.title = "Run your last message again. This reply is replaced; files its tools changed stay changed.";
+        retry.addEventListener("click", () => retryLast());
+        bar.append(retry);
+    }
     wrap.append(bar);
 }
 
@@ -886,6 +933,22 @@ async function deleteProject(id) {
     render();
 }
 
+async function renameSession(id, title) {
+    try {
+        await Chat.RenameSession(id, title);
+    } catch (e) {
+        error = String(e?.message ?? e);
+        render();
+        return;
+    }
+    if (active?.id === id) active.title = title;
+    const s = summaries.find((x) => x.id === id);
+    if (s) s.title = title;
+    renderChatHeader();
+    renderSidebar();
+    refreshSessions().then(renderSidebar).catch(() => {});
+}
+
 async function deleteSession(id) {
     const removed = activeId() === id ? active : null;
     await Chat.DeleteSession(id);
@@ -951,6 +1014,32 @@ async function sendOrStop() {
         for (const ev of queued) handleChatEvent(ev);
     }
     input.focus();
+}
+
+/** Runs the active chat's last user message again, replacing the reply after it. */
+async function retryLast() {
+    if (!active || activeRun() || startingRun) return;
+    error = "";
+    startingRun = true;
+    bufferedEvents = [];
+    try {
+        const opts = runOptionsFor(active.projectId ? "projects" : "chats");
+        const start = await Chat.RetryRun(active.id, opts);
+        active = start.session;
+        activeRuns.set(start.session.id, {runId: start.runId, sessionId: start.session.id, messageId: start.messageId});
+        freshId = null;
+        render();
+        scrollToBottom();
+        refreshSessions().then(renderSidebar).catch(() => {});
+    } catch (e) {
+        error = String(e?.message ?? e);
+        render();
+    } finally {
+        startingRun = false;
+        const queued = bufferedEvents;
+        bufferedEvents = [];
+        for (const ev of queued) handleChatEvent(ev);
+    }
 }
 
 function toggleSidebar() {
@@ -1060,6 +1149,25 @@ hubBtn.addEventListener("click", () => toggleHub());
 sidebarToggle.addEventListener("click", toggleSidebar);
 if (inspectorToggle) inspectorToggle.addEventListener("click", () => toggleInspector());
 
+chatTitle.title = "Double-click to rename";
+chatTitle.addEventListener("dblclick", () => {
+    if (!active) return;
+    const id = active.id;
+    startInlineEdit(chatTitle, active.title, (title) => renameSession(id, title));
+});
+
+sessionSearch.addEventListener("input", () => {
+    searchQuery = sessionSearch.value.trim().toLowerCase();
+    renderSidebar();
+});
+sessionSearch.addEventListener("keydown", (e) => {
+    e.stopPropagation(); // keep app shortcuts out of the field
+    if (e.key === "Escape" && sessionSearch.value) {
+        e.preventDefault();
+        clearSearch();
+    }
+});
+
 sessionList.addEventListener("click", (e) => {
     const delProj = e.target.closest("[data-delete-project]");
     if (delProj) {
@@ -1078,6 +1186,13 @@ sessionList.addEventListener("click", (e) => {
         if (collapsedProjects.has(pid)) collapsedProjects.delete(pid);
         else collapsedProjects.add(pid);
         renderSidebar();
+        return;
+    }
+    const ren = e.target.closest("[data-rename]");
+    if (ren) {
+        const id = ren.dataset.rename;
+        const s = summaries.find((x) => x.id === id);
+        if (s) startInlineEdit(ren.closest(".session"), s.title, (title) => renameSession(id, title));
         return;
     }
     const del = e.target.closest("[data-delete]");
@@ -1132,6 +1247,7 @@ window.addEventListener("resize", syncMaximised);
 syncMaximised();
 
 Events.On("chat:event", handleChatEvent);
+initScrollButton(messages, thread);
 
 initHub();
 onSettingChange((k) => {

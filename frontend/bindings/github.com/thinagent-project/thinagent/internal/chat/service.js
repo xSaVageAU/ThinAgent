@@ -128,6 +128,21 @@ export function RenameSession(id, title) {
 }
 
 /**
+ * RetryRun runs the session's last user message again. The reply that
+ * followed it, and anything after it, is removed and replaced by the new run.
+ * The removed reply's tool calls are dropped from the record; whatever they
+ * changed on disk stays changed.
+ * @param {string} sessionID
+ * @param {contracts$0.StartRunOptions | null} opts
+ * @returns {$CancellablePromise<$models.RunStart>}
+ */
+export function RetryRun(sessionID, opts) {
+    return $Call.ByID(4039215252, sessionID, opts).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType7($result);
+    }));
+}
+
+/**
  * SendMessage is a synchronous convenience wrapper around StartRun (waits for the run to finish).
  * @param {string} sessionID
  * @param {string} text

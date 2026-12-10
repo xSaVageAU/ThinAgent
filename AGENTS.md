@@ -58,7 +58,7 @@ A bare `go build` has no frontend assets and gives a blank "no index.html" error
 | `internal/paths` | canonical data layout; `THINAGENT_DATA_DIR` for isolated instances |
 | `internal/appinfo` | name/version/license constants + About data |
 | `pkg/rpc`, `pkg/sdk`, `pkg/contracts`, `pkg/agentkit` | JSON-RPC peer; Go plugin SDK; wire types of every interface; shared agent-runner loop |
-| `frontend/src/main.js` | chat/session rendering, streaming events, Copy action, window controls |
+| `frontend/src/main.js` | chat/session rendering, streaming events, Copy/Retry, sidebar search and rename, window controls |
 | `frontend/src/modes.js` | full-window plugin modes, `#mode-root` lifecycle, app-menu Modes submenu |
 | `frontend/src/runnersettings.js` | Settings > Agents: which `agent.runner` the Chats and Projects tabs use |
 | `frontend/src/markdown.js` | core Markdown renderer |

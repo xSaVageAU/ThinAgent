@@ -1404,3 +1404,46 @@ dialog.about { width: min(340px, calc(100vw - 32px)); }
 .message.notice-only .part.notice { align-items: center; margin: 0; }
 .message.notice-only .notice-row { align-self: center; }
 .message.notice-only .message-time { display: none; }
+
+
+/* Retry: only on the chat's last reply, once it has finished. */
+.msg-retry { display: none; border: 0; background: none; color: var(--faint); font-size: 11px; padding: 0 4px; cursor: pointer; }
+.msg-retry:hover { color: var(--text); }
+.thread > div.message.assistant:last-of-type .msg-retry { display: inline-block; }
+
+
+/* Inline rename (chat header title and sidebar rows). */
+.inline-edit {
+    width: 100%; min-width: 0; padding: 3px 8px; border: 1px solid var(--accent); border-radius: 6px;
+    background: var(--surface); color: var(--text); font: inherit; outline: none;
+}
+.session:has(> .inline-edit) { padding: 2px 4px; }
+.session-rename { width: 24px; height: 24px; opacity: 0; }
+.session:hover .session-rename, .session:focus-within .session-rename { opacity: 1; }
+.session-rename:hover { color: var(--accent); }
+
+
+/* Scroll-to-bottom button (scrollbutton.js). */
+.chat { position: relative; }
+.scroll-bottom {
+    position: absolute; left: 50%; transform: translateX(-50%); z-index: 5;
+    display: grid; place-items: center; width: 34px; height: 34px; padding: 0;
+    border: 1px solid var(--border); border-radius: 50%;
+    background: var(--surface); color: var(--muted); cursor: pointer;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+.scroll-bottom[hidden] { display: none; }
+.scroll-bottom:hover { color: var(--text); background: var(--surface-hover); }
+.scroll-bottom.has-new::after {
+    content: ""; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px;
+    border-radius: 50%; background: var(--accent);
+}
+
+
+/* Sidebar search (titles). */
+.sidebar-search { padding: 4px 8px 6px; }
+.sidebar-search input {
+    width: 100%; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; outline: none;
+}
+.sidebar-search input:focus { border-color: var(--accent); }
