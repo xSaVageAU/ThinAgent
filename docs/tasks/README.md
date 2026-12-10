@@ -9,7 +9,9 @@ Finished tasks move to [`docs/archive/tasks/`](../archive/).
 
 ## Active
 
-None.
+| Task | Status |
+|---|---|
+| [Plugin interface model](active/2026-12-10-plugin-interface-model.md) | Slices 1–2 done; slice 3 next (task 1 below) |
 
 ## Proposed
 
@@ -17,7 +19,7 @@ In recommended order. The first task sets the direction for the rest.
 
 | # | Task | What it delivers | Depends on |
 |---|---|---|---|
-| 1 | [Plugin interface model](proposed/2026-12-10-plugin-interface-model.md) | Interfaces with an owner, declaration, and version; plugins building on plugins; per-run binding; UI access to other plugins | — |
+| 1 | [Plugin interface model](active/2026-12-10-plugin-interface-model.md) | Interfaces with an owner, declaration, and version; plugins building on plugins; per-run binding; UI access to other plugins | — |
 | 2 | [Context compaction](proposed/2026-12-10-context-compaction.md) | `/compact` and automatic compaction in `core.agent` | 1 (contracts only) |
 | 3 | [A second LLM provider](proposed/2026-12-10-providers.md) | OpenAI-compatible provider, then Anthropic direct | 1 (contracts only) |
 | 4 | [Self-extension](proposed/2026-12-10-self-extension.md) | Agent can see why its plugin failed, validate, and iterate | partly 1 |

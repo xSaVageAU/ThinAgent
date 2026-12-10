@@ -28,3 +28,7 @@
 | 24 | 2026-12-10 | Shared code goes in `pkg/` libraries compiled into plugins; runtime interfaces are for swappable behaviour | accepted |
 | 25 | 2026-12-10 | `ARCHITECTURE.md` describes the present only, with a Known gaps list; direction lives in `VISION.md`. `CORE-AND-PLUGINS.md` merged into `ARCHITECTURE.md` | accepted, implemented |
 | 26 | 2026-12-10 | Tasks need a real need behind them. Task list pruned from 13 to 7; dropped ones are listed in `docs/tasks/README.md` | accepted, implemented |
+| 27 | 2026-12-10 | Interfaces are declared in manifests with `defines`, `provides`, and `consumes`. Names are flat (`tools.provider`); the registry reports duplicate definers. Versions are integers: a provider whose version differs from the definer's is not bound and is reported, but the plugin still loads. Refines #23 | accepted, implemented |
+| 28 | 2026-12-10 | The agent-domain interfaces (`llm.provider`, `tools.provider`, `agent.beforeTurn`, `tool.beforeCall`) are defined by `core.agent-contracts`, a manifest-only plugin, with Go types in `pkg/contracts`, so a second runner does not depend on `core.agent` | accepted, implemented |
+| 29 | 2026-12-10 | A failing hook handler is skipped and logged; the rest of the pipeline still runs | accepted, implemented |
+| 30 | 2026-12-10 | Keep the `core.` prefix on bundled plugin ids for now: renaming needs a data migration and nothing requires it | accepted (deferred) |

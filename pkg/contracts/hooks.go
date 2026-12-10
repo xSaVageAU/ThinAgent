@@ -1,0 +1,70 @@
+package contracts
+
+// ---- Hook pipelines ----
+//
+// Whoever runs a hook calls the host method hook.run with HookRunRequest. The host
+// sends hook.run (HookRequest) to each provider in ascending priority, then id.
+// A provider answers with HookResponse: Payload to pass a changed payload on,
+// Handled + Result to stop the pipeline, or {} to pass the payload on unchanged.
+// A provider that fails is skipped and logged.
+
+// HookRunRequest is the params of the host method hook.run.
+type HookRunRequest struct {
+	Hook    string `json:"hook"`
+	Payload any    `json:"payload"`
+}
+
+// HookRunResult is the result of the host method hook.run. When Handled is false,
+// Result is the payload after every provider has run.
+type HookRunResult struct {
+	Handled  bool           `json:"handled"`
+	PluginID string         `json:"pluginId,omitempty"` // the provider that handled it
+	Result   map[string]any `json:"result"`
+}
+
+// HookRequest is what a provider receives as hook.run.
+type HookRequest struct {
+	Hook    string         `json:"hook"`
+	Payload map[string]any `json:"payload"`
+}
+
+// HookResponse is what a provider returns from hook.run.
+type HookResponse struct {
+	Handled bool           `json:"handled,omitempty"`
+	Result  map[string]any `json:"result,omitempty"`
+	Payload map[string]any `json:"payload,omitempty"`
+}
+
+// chat.beforeSend (defined and run by core) payload. Providers may rewrite Text,
+// or handle the message: Result {"text": reply} is shown instead of a run.
+type BeforeSendPayload struct {
+	SessionID string `json:"sessionId"`
+	ProjectID string `json:"projectId,omitempty"`
+	Text      string `json:"text"`
+}
+
+// agent.beforeTurn (defined by core.agent-contracts, run by a runner before each
+// run) payload. Providers may change SystemPrompt (used on the first turn only,
+// then frozen in session meta "systemPromptSnapshot") and set TailNote, which is
+// appended to the latest user message. Handled is ignored.
+type BeforeTurnPayload struct {
+	SessionID    string         `json:"sessionId"`
+	Project      *Project       `json:"project,omitempty"`
+	SystemPrompt string         `json:"systemPrompt"`
+	IsFirstTurn  bool           `json:"isFirstTurn"`
+	SessionMeta  map[string]any `json:"sessionMeta,omitempty"`
+	TailNote     string         `json:"tailNote,omitempty"`
+}
+
+// tool.beforeCall (defined by core.agent-contracts, run by a runner before each
+// tool call) payload. A provider that handles it replaces the call: Result is a
+// ToolCallResult; an empty output means "blocked".
+type BeforeCallPayload struct {
+	Name        string `json:"name"`
+	Arguments   string `json:"arguments"`
+	ProjectRoot string `json:"projectRoot,omitempty"`
+}
+
+// SessionMetaSystemPromptSnapshot is the session meta key a runner uses to keep
+// the first turn's system prompt byte-identical across turns.
+const SessionMetaSystemPromptSnapshot = "systemPromptSnapshot"

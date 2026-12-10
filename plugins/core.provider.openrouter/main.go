@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/thinagent-project/thinagent/pkg/contracts"
 	"github.com/thinagent-project/thinagent/pkg/rpc"
 	"github.com/thinagent-project/thinagent/pkg/sdk"
 )
@@ -29,58 +30,14 @@ const (
 	defaultModel   = "deepseek/deepseek-chat"
 )
 
-type completeReq struct {
-	StreamID string           `json:"streamId"`
-	Model    string           `json:"model,omitempty"`
-	Messages []map[string]any `json:"messages"`
-	Tools    []map[string]any `json:"tools,omitempty"`
-}
-
-type toolCallAccum struct {
-	ID   string `json:"id"`
-	Type string `json:"type"`
-	Func struct {
-		Name      string `json:"name"`
-		Arguments string `json:"arguments"`
-	} `json:"function"`
-}
-
-type completeResp struct {
-	Model     string          `json:"model"`
-	Content   string          `json:"content"`
-	Reasoning string          `json:"reasoning,omitempty"`
-	ToolCalls []toolCallAccum `json:"toolCalls,omitempty"`
-	Usage     map[string]any  `json:"usage,omitempty"`
-}
-
-// modelInfo is the compact model row the UI modal renders. Categories is the
-// provider's classification of the model type (text, image, video, speech,
-// decisions, embeddings, rerank, transcription, audio) so pickers can filter
-// without re-deriving it from modalities.
-type modelInfo struct {
-	ID               string   `json:"id"`
-	Name             string   `json:"name"`
-	ContextLength    int      `json:"contextLength"`
-	Created          int64    `json:"created,omitempty"`
-	PromptPrice      string   `json:"promptPrice,omitempty"`
-	CompletionPrice  string   `json:"completionPrice,omitempty"`
-	InputModalities  []string `json:"inputModalities,omitempty"`
-	OutputModalities []string `json:"outputModalities,omitempty"`
-	Categories       []string `json:"categories,omitempty"`
-}
+// modelInfo is the llm.provider models.list row.
+type modelInfo = contracts.ModelInfo
 
 // modelCategoryOrder is the picker's type-filter order.
 var modelCategoryOrder = []string{
 	"text", "image", "video", "speech", "decisions",
 	"embeddings", "rerank", "transcription", "audio",
 }
-
-// Sort keys accepted by models.list, all served by OpenRouter.
-const (
-	sortMostPopular = "most-popular"
-	sortNewest      = "newest"
-	sortTopWeekly   = "top-weekly"
-)
 
 type cachedModels struct {
 	at    time.Time
@@ -115,7 +72,7 @@ func main() {
 func handle(ctx context.Context, host *sdk.Host, method string, params json.RawMessage) (any, error) {
 	switch method {
 	case "llm.complete":
-		var req completeReq
+		var req contracts.CompleteRequest
 		if err := json.Unmarshal(params, &req); err != nil {
 			return nil, &rpc.Error{Code: -32602, Message: "invalid params: " + err.Error()}
 		}
@@ -226,9 +183,9 @@ func loadModelsFromAPI(ctx context.Context, host *sdk.Host, baseURL, sortKey str
 func onInit(host *sdk.Host) {
 	baseURL := strings.TrimRight(getSettingStr(host, "baseUrl", defaultBaseURL), "/")
 	var wg sync.WaitGroup
-	for _, sortKey := range []string{sortMostPopular, sortNewest, sortTopWeekly} {
+	for _, sortKey := range []string{contracts.SortMostPopular, contracts.SortNewest, contracts.SortTopWeekly} {
 		path := modelsCachePath(host, baseURL, sortKey)
-		if sortKey != sortMostPopular {
+		if sortKey != contracts.SortMostPopular {
 			if entry, ok := readDiskModels(path); ok && time.Since(entry.at) < modelsDiskTTL {
 				continue
 			}
@@ -344,12 +301,12 @@ func writeDiskModels(path string, items []modelInfo, hash string) {
 
 func normalizeModelSort(s string) string {
 	switch strings.TrimSpace(s) {
-	case sortNewest:
-		return sortNewest
-	case sortTopWeekly:
-		return sortTopWeekly
+	case contracts.SortNewest:
+		return contracts.SortNewest
+	case contracts.SortTopWeekly:
+		return contracts.SortTopWeekly
 	default:
-		return sortMostPopular
+		return contracts.SortMostPopular
 	}
 }
 
@@ -472,7 +429,7 @@ func priceValue(pricing map[string]any, key string) string {
 	return ""
 }
 
-func applyAnthropicCacheControl(model string, msgs []map[string]any) []map[string]any {
+func applyAnthropicCacheControl(model string, msgs []contracts.ChatMessage) []contracts.ChatMessage {
 	low := strings.ToLower(model)
 	if !strings.Contains(low, "claude") && !strings.Contains(low, "anthropic") {
 		return msgs
@@ -480,20 +437,13 @@ func applyAnthropicCacheControl(model string, msgs []map[string]any) []map[strin
 	if len(msgs) == 0 {
 		return msgs
 	}
-	out := make([]map[string]any, len(msgs))
-	for i, m := range msgs {
-		cp := make(map[string]any, len(m))
-		for k, v := range m {
-			cp[k] = v
-		}
-		out[i] = cp
-	}
+	out := append([]contracts.ChatMessage(nil), msgs...)
 	mark := func(idx int) {
 		if idx < 0 || idx >= len(out) {
 			return
 		}
-		if text, ok := out[idx]["content"].(string); ok && text != "" {
-			out[idx]["content"] = []map[string]any{
+		if text, ok := out[idx].Content.(string); ok && text != "" {
+			out[idx].Content = []map[string]any{
 				{
 					"type":          "text",
 					"text":          text,
@@ -503,13 +453,13 @@ func applyAnthropicCacheControl(model string, msgs []map[string]any) []map[strin
 		}
 	}
 	// Breakpoint 1: frozen system prompt header.
-	if out[0]["role"] == "system" {
+	if out[0].Role == "system" {
 		mark(0)
 	}
 	// Breakpoint 2: end of prior conversation history (just before the newest user message).
 	if len(out) >= 3 {
 		for i := len(out) - 2; i >= 1; i-- {
-			if text, ok := out[i]["content"].(string); ok && text != "" {
+			if text, ok := out[i].Content.(string); ok && text != "" {
 				mark(i)
 				break
 			}
@@ -518,13 +468,13 @@ func applyAnthropicCacheControl(model string, msgs []map[string]any) []map[strin
 	return out
 }
 
-func complete(ctx context.Context, host *sdk.Host, req completeReq) (completeResp, error) {
+func complete(ctx context.Context, host *sdk.Host, req contracts.CompleteRequest) (contracts.CompleteResult, error) {
 	apiKey, err := readAPIKey(host)
 	if err != nil {
-		return completeResp{}, err
+		return contracts.CompleteResult{}, err
 	}
 	if apiKey == "" {
-		return completeResp{}, errors.New("OpenRouter API key is not set. Add it in Plugins → OpenRouter.")
+		return contracts.CompleteResult{}, errors.New("OpenRouter API key is not set. Add it in Plugins → OpenRouter.")
 	}
 
 	model := strings.TrimSpace(req.Model)
@@ -546,12 +496,12 @@ func complete(ctx context.Context, host *sdk.Host, req completeReq) (completeRes
 	}
 	payload, err := json.Marshal(body)
 	if err != nil {
-		return completeResp{}, err
+		return contracts.CompleteResult{}, err
 	}
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/chat/completions", bytes.NewReader(payload))
 	if err != nil {
-		return completeResp{}, err
+		return contracts.CompleteResult{}, err
 	}
 	httpReq.Header.Set("Authorization", "Bearer "+apiKey)
 	httpReq.Header.Set("Content-Type", "application/json")
@@ -560,7 +510,7 @@ func complete(ctx context.Context, host *sdk.Host, req completeReq) (completeRes
 
 	resp, err := http.DefaultClient.Do(httpReq)
 	if err != nil {
-		return completeResp{}, err
+		return contracts.CompleteResult{}, err
 	}
 	defer resp.Body.Close()
 
@@ -575,14 +525,14 @@ func complete(ctx context.Context, host *sdk.Host, req completeReq) (completeRes
 		if json.Unmarshal(errBody, &apiErr) == nil && apiErr.Error.Message != "" {
 			msg = apiErr.Error.Message
 		}
-		return completeResp{}, fmt.Errorf("OpenRouter HTTP %d: %s", resp.StatusCode, msg)
+		return contracts.CompleteResult{}, fmt.Errorf("OpenRouter HTTP %d: %s", resp.StatusCode, msg)
 	}
 
 	var (
-		out        completeResp
+		out        contracts.CompleteResult
 		contentBuf strings.Builder
 		reasonBuf  strings.Builder
-		toolMap    = map[int]*toolCallAccum{}
+		toolMap    = map[int]*contracts.ToolCall{}
 		maxToolIdx = -1
 	)
 	out.Model = model
@@ -631,7 +581,7 @@ func complete(ctx context.Context, host *sdk.Host, req completeReq) (completeRes
 			continue
 		}
 		if chunk.Error != nil && chunk.Error.Message != "" {
-			return completeResp{}, errors.New("OpenRouter: " + chunk.Error.Message)
+			return contracts.CompleteResult{}, errors.New("OpenRouter: " + chunk.Error.Message)
 		}
 		if chunk.Model != "" {
 			out.Model = chunk.Model
@@ -650,25 +600,19 @@ func complete(ctx context.Context, host *sdk.Host, req completeReq) (completeRes
 		if reason != "" {
 			reasonBuf.WriteString(reason)
 			if req.StreamID != "" {
-				_ = host.EmitStream(req.StreamID, map[string]any{
-					"type":  "reasoning.delta",
-					"delta": reason,
-				})
+				_ = host.EmitStream(req.StreamID, contracts.LLMChunk{Type: contracts.ChunkReasoningDelta, Delta: reason})
 			}
 		}
 		if d.Content != "" {
 			contentBuf.WriteString(d.Content)
 			if req.StreamID != "" {
-				_ = host.EmitStream(req.StreamID, map[string]any{
-					"type":  "text.delta",
-					"delta": d.Content,
-				})
+				_ = host.EmitStream(req.StreamID, contracts.LLMChunk{Type: contracts.ChunkTextDelta, Delta: d.Content})
 			}
 		}
 		for _, tc := range d.ToolCalls {
 			acc := toolMap[tc.Index]
 			if acc == nil {
-				acc = &toolCallAccum{Type: "function"}
+				acc = &contracts.ToolCall{Type: "function"}
 				toolMap[tc.Index] = acc
 				if tc.Index > maxToolIdx {
 					maxToolIdx = tc.Index
@@ -681,15 +625,15 @@ func complete(ctx context.Context, host *sdk.Host, req completeReq) (completeRes
 				acc.Type = tc.Type
 			}
 			if tc.Function.Name != "" {
-				acc.Func.Name += tc.Function.Name
+				acc.Function.Name += tc.Function.Name
 			}
 			if tc.Function.Arguments != "" {
-				acc.Func.Arguments += tc.Function.Arguments
+				acc.Function.Arguments += tc.Function.Arguments
 			}
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return completeResp{}, err
+		return contracts.CompleteResult{}, err
 	}
 
 	out.Content = contentBuf.String()

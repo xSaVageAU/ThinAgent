@@ -5,7 +5,7 @@ Scope: a private-first, Windows-only desktop daily driver. Task details are in
 
 ## Now: set the foundation
 
-- **[Plugin interface model](tasks/proposed/2026-12-10-plugin-interface-model.md).** Interfaces
+- **[Plugin interface model](tasks/active/2026-12-10-plugin-interface-model.md).** Interfaces
   with an owner, a declaration, and a version; plugins building on plugins; per-run runner
   binding; plugin UI access to other plugins. Proven by a second agent loop and a mode that drives
   one.

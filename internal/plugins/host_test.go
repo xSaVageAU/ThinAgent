@@ -42,6 +42,22 @@ func TestMain(m *testing.M) {
 			go func() { _ = cmd.Wait() }()
 			return map[string]any{"pid": cmd.Process.Pid}, nil
 		}
+		if method == "hook.run" {
+			// Plugins named hook.fail* fail; others append their id to payload.seen.
+			id := filepath.Base(host.PluginDir())
+			if strings.HasPrefix(id, "hook.fail") {
+				return nil, fmt.Errorf("%s: deliberate failure", id)
+			}
+			var req struct {
+				Payload map[string]any `json:"payload"`
+			}
+			if err := json.Unmarshal(params, &req); err != nil {
+				return nil, err
+			}
+			seen, _ := req.Payload["seen"].([]any)
+			req.Payload["seen"] = append(seen, id)
+			return map[string]any{"payload": req.Payload}, nil
+		}
 		if method != "command.run" {
 			return nil, fmt.Errorf("unknown method %q", method)
 		}

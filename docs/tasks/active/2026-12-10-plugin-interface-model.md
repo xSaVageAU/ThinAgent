@@ -1,9 +1,28 @@
 # Plugin interface model
 
-**Status:** Proposed — do this first; most other tasks depend on it
+**Status:** Active (slices 1–2 done; slice 3 next)
 **Created:** 2026-12-10
 **Area:** `internal/plugins`, `pkg/sdk`, `frontend/src/plugins.js`, manifests of every bundled plugin
 **Depends on:** none
+
+## Progress
+
+**Slices 1 and 2 are done** (2026-12-10).
+
+- Contracts: `pkg/contracts` (Go types) and the Interfaces section of `docs/ARCHITECTURE.md`
+  (reference). `core.agent`, `core.provider.openrouter`, and `main.go` use the shared types.
+- Manifests declare `defines` / `provides` / `consumes`. The registry (`internal/plugins/registry.go`)
+  resolves providers from them, refuses to bind on a version mismatch, rejects calls to a `many`
+  service without a `pluginId`, and reports problems in the Hub and `plugins.status`. Legacy
+  `contributes.roles/hooks/events` still work. Every bundled plugin is migrated.
+- `core.agent-contracts` (manifest only) defines the agent-domain interfaces.
+- A failing hook handler is skipped instead of aborting the pipeline.
+- `host.go` is split into `host.go`, `lifecycle.go`, `hostapi.go`, `registry.go`.
+- `settings.export` / `settings.apply` are removed.
+- Decisions 27–30 in `docs/DECISIONS.md` answer the definer, naming, versioning, and prefix
+  questions below.
+
+Next: slice 3 (per-run binding), then slice 4 (UI service access).
 
 ## Why this exists
 
@@ -128,7 +147,7 @@ Slices 1 to 4 are the foundation. 5 is the test that the foundation is right. 6 
 
 ## Open questions
 
-- **Who defines the agent-domain interfaces?** If `core.agent` defines `llm.provider` and
+- **Answered (#28):** who defines the agent-domain interfaces? If `core.agent` defines `llm.provider` and
   `tools.provider`, a second runner depends on the first being installed. Options: core defines
   them as "standard contracts" it never calls; a small contracts-only library plugin; or each
   runner declares the ones it supports and names are shared by convention. Leaning towards a
@@ -136,10 +155,10 @@ Slices 1 to 4 are the foundation. 5 is the test that the foundation is right. 6 
 - **Where does the model picker live?** It uses `llm.provider` vocabulary, so by the core test in
   `docs/VISION.md` it belongs with whoever defines that interface, contributed into the composer
   slot. Moving it is cheap once slice 4 exists.
-- **Naming.** Flat names (`tools.provider`) or owner-qualified (`core.agent/tools.provider`)?
-- **The `core.` id prefix.** Bundled plugins are not core. Renaming them (`thinagent.*`?) changes
+- **Answered (#27): flat.** Naming: flat names (`tools.provider`) or owner-qualified (`core.agent/tools.provider`)?
+- **Answered (#30): keep it for now.** The `core.` id prefix. Bundled plugins are not core. Renaming them (`thinagent.*`?) changes
   settings keys and data directories, so it needs a migration. Decide whether it is worth it.
-- **Versioning.** Integer per interface is probably enough. What does the host do on mismatch:
+- **Answered (#27): refuse to bind, report, keep loading.** Versioning. Integer per interface is probably enough. What does the host do on mismatch:
   refuse to bind, or warn?
 - **Session visibility.** Core hides sessions with `meta["a2a.source"]`. The general form is a
   session owner or a "hidden from default shell" flag set by the plugin that created the session.
@@ -157,11 +176,12 @@ Slices 1 to 4 are the foundation. 5 is the test that the foundation is right. 6 
 - Every interface in the inventory has a written contract and a declared definer.
 - A second runner and a mode-driven run work without touching core or `core.agent`.
 - The Hub shows unmet dependencies and hooks that nothing runs.
-- `docs/ARCHITECTURE.md` "Known gaps" items 1 to 6 are closed.
+- `docs/ARCHITECTURE.md` "Known gaps" items 1, 2, 3, and 5 are closed (the list was renumbered
+  when slice 2 closed the first three).
 
 ## References
 
-- `internal/plugins/host.go` (`handleHostCall`, `ActiveProvider`, `RunHook`), `manifest.go`
+- `internal/plugins/registry.go` (resolution, `RunHook`, problems), `hostapi.go`, `manifest.go`
 - `main.go` (`pluginAgentResponder`)
 - `plugins/core.agent/main.go`
 - `frontend/src/plugins.js` (`makeApi`), `modelpicker.js`

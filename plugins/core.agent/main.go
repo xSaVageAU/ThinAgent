@@ -1,4 +1,4 @@
-// Core plugin: Default streaming agent loop (implements the "agent.runner" role).
+// Core plugin: Default streaming agent loop (provides "agent.runner").
 // Discovers tools.provider plugins, calls the active llm.provider, executes tool calls, and streams parts back.
 package main
 
@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/thinagent-project/thinagent/pkg/contracts"
 	"github.com/thinagent-project/thinagent/pkg/rpc"
 	"github.com/thinagent-project/thinagent/pkg/sdk"
 )
@@ -19,49 +20,6 @@ const (
 	defaultSystemPrompt = "You are a helpful, concise AI coding assistant. Use available tools when needed to inspect or modify files in the active project."
 	defaultMaxSteps     = 15
 )
-
-type part struct {
-	ID   string         `json:"id"`
-	Type string         `json:"type"`
-	Text string         `json:"text,omitempty"`
-	Data map[string]any `json:"data,omitempty"`
-}
-
-type message struct {
-	ID    string `json:"id"`
-	Role  string `json:"role"`
-	Parts []part `json:"parts"`
-	Text  string `json:"text"`
-}
-
-type session struct {
-	ID        string         `json:"id"`
-	ProjectID string         `json:"projectId,omitempty"`
-	Title     string         `json:"title"`
-	Messages  []message      `json:"messages"`
-	Meta      map[string]any `json:"meta,omitempty"`
-}
-
-type project struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	RootPath string `json:"rootPath"`
-}
-
-type runReq struct {
-	StreamID string   `json:"streamId"`
-	Session  session  `json:"session"`
-	Project  *project `json:"project,omitempty"`
-}
-
-type toolCall struct {
-	ID   string `json:"id"`
-	Type string `json:"type"`
-	Func struct {
-		Name      string `json:"name"`
-		Arguments string `json:"arguments"`
-	} `json:"function"`
-}
 
 var (
 	streams   sync.Map // subStreamID -> func(json.RawMessage)
@@ -90,7 +48,7 @@ func handle(ctx context.Context, host *sdk.Host, method string, params json.RawM
 		return nil, nil
 
 	case "agent.run":
-		var req runReq
+		var req contracts.RunRequest
 		if err := json.Unmarshal(params, &req); err != nil {
 			return nil, &rpc.Error{Code: -32602, Message: "invalid params: " + err.Error()}
 		}
@@ -101,7 +59,7 @@ func handle(ctx context.Context, host *sdk.Host, method string, params json.RawM
 	}
 }
 
-func getSystemPrompt(host *sdk.Host, proj *project) string {
+func getSystemPrompt(host *sdk.Host, proj *contracts.Project) string {
 	prompt := defaultSystemPrompt
 	var v any
 	if err := host.Call("settings.get", map[string]string{"key": "systemPrompt"}, &v); err == nil {
@@ -125,19 +83,17 @@ func getMaxSteps(host *sdk.Host) int {
 	return defaultMaxSteps
 }
 
-func discoverTools(ctx context.Context, host *sdk.Host) ([]map[string]any, map[string]string) {
+func discoverTools(ctx context.Context, host *sdk.Host) ([]contracts.ToolDef, map[string]string) {
 	var providers []struct {
 		PluginID string `json:"pluginId"`
 	}
-	if err := host.CallContext(ctx, "service.list", map[string]string{"role": "tools.provider"}, &providers); err != nil {
+	if err := host.CallContext(ctx, "service.list", map[string]string{"interface": contracts.ToolsProvider}, &providers); err != nil {
 		return nil, nil
 	}
-	var allTools []map[string]any
+	var allTools []contracts.ToolDef
 	owners := map[string]string{}
 	for _, p := range providers {
-		var res struct {
-			Tools []map[string]any `json:"tools"`
-		}
+		var res contracts.ToolsListResult
 		err := host.CallContext(ctx, "service.call", map[string]any{
 			"pluginId": p.PluginID,
 			"method":   "tools.list",
@@ -147,8 +103,7 @@ func discoverTools(ctx context.Context, host *sdk.Host) ([]map[string]any, map[s
 			continue
 		}
 		for _, t := range res.Tools {
-			fn, _ := t["function"].(map[string]any)
-			name, _ := fn["name"].(string)
+			name := t.Function.Name
 			if name == "" {
 				continue
 			}
@@ -161,10 +116,8 @@ func discoverTools(ctx context.Context, host *sdk.Host) ([]map[string]any, map[s
 	return allTools, owners
 }
 
-func buildMessages(sess session, sysPrompt string) []map[string]any {
-	out := []map[string]any{
-		{"role": "system", "content": sysPrompt},
-	}
+func buildMessages(sess contracts.Session, sysPrompt string) []contracts.ChatMessage {
+	out := []contracts.ChatMessage{{Role: "system", Content: sysPrompt}}
 	for _, m := range sess.Messages {
 		if m.Role == "user" {
 			text := m.Text
@@ -172,7 +125,7 @@ func buildMessages(sess session, sysPrompt string) []map[string]any {
 				text = joinTextParts(m.Parts)
 			}
 			if strings.TrimSpace(text) != "" {
-				out = append(out, map[string]any{"role": "user", "content": text})
+				out = append(out, contracts.ChatMessage{Role: "user", Content: text})
 			}
 			continue
 		}
@@ -181,7 +134,7 @@ func buildMessages(sess session, sysPrompt string) []map[string]any {
 		}
 		if len(m.Parts) == 0 {
 			if strings.TrimSpace(m.Text) != "" {
-				out = append(out, map[string]any{"role": "assistant", "content": m.Text})
+				out = append(out, contracts.ChatMessage{Role: "assistant", Content: m.Text})
 			}
 			continue
 		}
@@ -190,18 +143,14 @@ func buildMessages(sess session, sysPrompt string) []map[string]any {
 		// so the model retains full visibility of prior tool calls across turns.
 		var (
 			curText    strings.Builder
-			curCalls   []map[string]any
-			curResults []map[string]any
+			curCalls   []contracts.ToolCall
+			curResults []contracts.ChatMessage
 		)
 		flush := func() {
 			if curText.Len() == 0 && len(curCalls) == 0 {
 				return
 			}
-			msg := map[string]any{"role": "assistant", "content": curText.String()}
-			if len(curCalls) > 0 {
-				msg["tool_calls"] = curCalls
-			}
-			out = append(out, msg)
+			out = append(out, contracts.ChatMessage{Role: "assistant", Content: curText.String(), ToolCalls: curCalls})
 			out = append(out, curResults...)
 			curText.Reset()
 			curCalls = nil
@@ -210,7 +159,7 @@ func buildMessages(sess session, sysPrompt string) []map[string]any {
 
 		for _, p := range m.Parts {
 			switch p.Type {
-			case "text":
+			case contracts.PartText:
 				if p.Text == "" {
 					continue
 				}
@@ -221,36 +170,29 @@ func buildMessages(sess session, sysPrompt string) []map[string]any {
 					curText.WriteByte('\n')
 				}
 				curText.WriteString(p.Text)
-			case "tool_call":
-				name, _ := p.Data["name"].(string)
-				if name == "" {
+			case contracts.PartToolCall:
+				d := contracts.ParseToolCallData(p.Data)
+				if d.Name == "" {
 					continue
 				}
-				callID, _ := p.Data["callId"].(string)
+				callID := d.CallID
 				if callID == "" {
 					callID = p.ID
 				}
-				args, _ := p.Data["arguments"].(string)
+				args := d.Arguments
 				if strings.TrimSpace(args) == "" {
 					args = "{}"
 				}
-				output, _ := p.Data["output"].(string)
+				output := d.Output
 				if len(output) > 12*1024 {
 					output = output[:12*1024] + "\n... [truncated in history]"
 				}
-				curCalls = append(curCalls, map[string]any{
-					"id":   callID,
-					"type": "function",
-					"function": map[string]any{
-						"name":      name,
-						"arguments": args,
-					},
+				curCalls = append(curCalls, contracts.ToolCall{
+					ID:       callID,
+					Type:     "function",
+					Function: contracts.ToolCallFunction{Name: d.Name, Arguments: args},
 				})
-				curResults = append(curResults, map[string]any{
-					"role":         "tool",
-					"tool_call_id": callID,
-					"content":      output,
-				})
+				curResults = append(curResults, contracts.ChatMessage{Role: "tool", ToolCallID: callID, Content: output})
 			}
 		}
 		flush()
@@ -258,10 +200,10 @@ func buildMessages(sess session, sysPrompt string) []map[string]any {
 	return out
 }
 
-func joinTextParts(parts []part) string {
+func joinTextParts(parts []contracts.Part) string {
 	var sb strings.Builder
 	for _, p := range parts {
-		if p.Type == "text" && p.Text != "" {
+		if p.Type == contracts.PartText && p.Text != "" {
 			if sb.Len() > 0 {
 				sb.WriteByte('\n')
 			}
@@ -271,16 +213,7 @@ func joinTextParts(parts []part) string {
 	return sb.String()
 }
 
-func addNum(dst map[string]any, src map[string]any, key string) {
-	v, ok := src[key].(float64)
-	if !ok {
-		return
-	}
-	cur, _ := dst[key].(float64)
-	dst[key] = cur + v
-}
-
-func runAgent(ctx context.Context, host *sdk.Host, req runReq) (any, error) {
+func runAgent(ctx context.Context, host *sdk.Host, req contracts.RunRequest) (any, error) {
 	maxSteps := getMaxSteps(host)
 	projectRoot := ""
 	projectID := ""
@@ -288,29 +221,27 @@ func runAgent(ctx context.Context, host *sdk.Host, req runReq) (any, error) {
 		projectRoot = req.Project.RootPath
 		projectID = req.Project.ID
 	}
+	emit := func(c contracts.RunChunk) { _ = host.EmitStream(req.StreamID, c) }
 
 	// Preserve KV prompt caching: freeze msgs[0] (system prompt) on Turn 1, and on
 	// Turn 2+ keep msgs[0] byte-for-byte identical while appending any context deltas
 	// to the tail of the latest user message via "tailNote".
-	snapshot, hasSnapshot := req.Session.Meta["systemPromptSnapshot"].(string)
+	snapshot, hasSnapshot := req.Session.Meta[contracts.SessionMetaSystemPromptSnapshot].(string)
 	isFirstTurn := !hasSnapshot || snapshot == ""
 	sysPrompt := snapshot
 	if isFirstTurn {
 		sysPrompt = getSystemPrompt(host, req.Project)
 	}
 
-	var hookRes struct {
-		Handled bool           `json:"handled"`
-		Result  map[string]any `json:"result"`
-	}
-	_ = host.CallContext(ctx, "hook.run", map[string]any{
-		"hook": "agent.beforeTurn",
-		"payload": map[string]any{
-			"sessionId":    req.Session.ID,
-			"project":      req.Project,
-			"systemPrompt": sysPrompt,
-			"isFirstTurn":  isFirstTurn,
-			"sessionMeta":  req.Session.Meta,
+	var hookRes contracts.HookRunResult
+	_ = host.CallContext(ctx, "hook.run", contracts.HookRunRequest{
+		Hook: contracts.AgentBeforeTurn,
+		Payload: contracts.BeforeTurnPayload{
+			SessionID:    req.Session.ID,
+			Project:      req.Project,
+			SystemPrompt: sysPrompt,
+			IsFirstTurn:  isFirstTurn,
+			SessionMeta:  req.Session.Meta,
 		},
 	}, &hookRes)
 
@@ -329,7 +260,7 @@ func runAgent(ctx context.Context, host *sdk.Host, req runReq) (any, error) {
 	if isFirstTurn && req.Session.ID != "" {
 		_ = host.CallContext(ctx, "session.setMeta", map[string]any{
 			"id":    req.Session.ID,
-			"key":   "systemPromptSnapshot",
+			"key":   contracts.SessionMetaSystemPromptSnapshot,
 			"value": sysPrompt,
 		}, nil)
 	}
@@ -338,9 +269,9 @@ func runAgent(ctx context.Context, host *sdk.Host, req runReq) (any, error) {
 	if tailNote != "" && len(msgs) > 1 {
 		// Append context deltas to the latest user message so the entire prior prefix stays cached.
 		for i := len(msgs) - 1; i >= 1; i-- {
-			if msgs[i]["role"] == "user" {
-				if cur, ok := msgs[i]["content"].(string); ok {
-					msgs[i]["content"] = cur + "\n\n" + tailNote
+			if msgs[i].Role == "user" {
+				if cur, ok := msgs[i].Content.(string); ok {
+					msgs[i].Content = cur + "\n\n" + tailNote
 				}
 				break
 			}
@@ -351,7 +282,7 @@ func runAgent(ctx context.Context, host *sdk.Host, req runReq) (any, error) {
 
 	var (
 		partCounter int
-		totalUsage  = map[string]any{}
+		usage       contracts.Usage
 		lastModel   string
 		steps       int
 	)
@@ -373,64 +304,36 @@ func runAgent(ctx context.Context, host *sdk.Host, req runReq) (any, error) {
 			textID   string
 		)
 		streams.Store(subID, func(raw json.RawMessage) {
-			var chunk struct {
-				Type  string `json:"type"`
-				Delta string `json:"delta"`
-			}
+			var chunk contracts.LLMChunk
 			if json.Unmarshal(raw, &chunk) != nil || chunk.Delta == "" {
 				return
 			}
 			mu.Lock()
 			defer mu.Unlock()
+			var id *string
+			var partType string
 			switch chunk.Type {
-			case "reasoning.delta":
-				if reasonID == "" {
-					reasonID = nextPartID()
-					_ = host.EmitStream(req.StreamID, map[string]any{
-						"type": "part.added",
-						"part": map[string]any{"id": reasonID, "type": "reasoning", "text": ""},
-					})
-				}
-				_ = host.EmitStream(req.StreamID, map[string]any{
-					"type":   "part.delta",
-					"partId": reasonID,
-					"delta":  chunk.Delta,
-				})
-			case "text.delta":
-				if textID == "" {
-					textID = nextPartID()
-					_ = host.EmitStream(req.StreamID, map[string]any{
-						"type": "part.added",
-						"part": map[string]any{"id": textID, "type": "text", "text": ""},
-					})
-				}
-				_ = host.EmitStream(req.StreamID, map[string]any{
-					"type":   "part.delta",
-					"partId": textID,
-					"delta":  chunk.Delta,
-				})
+			case contracts.ChunkReasoningDelta:
+				id, partType = &reasonID, contracts.PartReasoning
+			case contracts.ChunkTextDelta:
+				id, partType = &textID, contracts.PartText
+			default:
+				return
 			}
+			if *id == "" {
+				*id = nextPartID()
+				emit(contracts.RunChunk{Type: contracts.ChunkPartAdded, Part: &contracts.Part{ID: *id, Type: partType}})
+			}
+			emit(contracts.RunChunk{Type: contracts.ChunkPartDelta, PartID: *id, Delta: chunk.Delta})
 		})
 
-		llmParams := map[string]any{
-			"streamId": subID,
-			"messages": msgs,
-		}
-		if len(tools) > 0 {
-			llmParams["tools"] = tools
-		}
-
-		var resp struct {
-			Model     string         `json:"model"`
-			Content   string         `json:"content"`
-			ToolCalls []toolCall     `json:"toolCalls"`
-			Usage     map[string]any `json:"usage"`
-		}
+		llmReq := contracts.CompleteRequest{StreamID: subID, Messages: msgs, Tools: tools}
+		var resp contracts.CompleteResult
 		err := host.CallContext(ctx, "service.stream", map[string]any{
-			"role":     "llm.provider",
-			"method":   "llm.complete",
-			"streamId": subID,
-			"params":   llmParams,
+			"interface": contracts.LLMProvider,
+			"method":    "llm.complete",
+			"streamId":  subID,
+			"params":    llmReq,
 		}, &resp)
 		streams.Delete(subID)
 		if err != nil {
@@ -441,15 +344,7 @@ func runAgent(ctx context.Context, host *sdk.Host, req runReq) (any, error) {
 			lastModel = resp.Model
 		}
 		if resp.Usage != nil {
-			addNum(totalUsage, resp.Usage, "prompt_tokens")
-			addNum(totalUsage, resp.Usage, "completion_tokens")
-			addNum(totalUsage, resp.Usage, "total_tokens")
-			addNum(totalUsage, resp.Usage, "cost")
-			if det, ok := resp.Usage["prompt_tokens_details"].(map[string]any); ok {
-				addNum(totalUsage, det, "cached_tokens")
-				addNum(totalUsage, det, "cache_write_tokens")
-			}
-			addNum(totalUsage, resp.Usage, "cache_read_input_tokens")
+			usage.Add(resp.Usage)
 		}
 
 		if len(resp.ToolCalls) == 0 {
@@ -457,11 +352,7 @@ func runAgent(ctx context.Context, host *sdk.Host, req runReq) (any, error) {
 		}
 
 		// Record assistant turn with tool_calls in conversation history.
-		msgs = append(msgs, map[string]any{
-			"role":       "assistant",
-			"content":    resp.Content,
-			"tool_calls": resp.ToolCalls,
-		})
+		msgs = append(msgs, contracts.ChatMessage{Role: "assistant", Content: resp.Content, ToolCalls: resp.ToolCalls})
 
 		// Execute each tool call and stream its part status to the UI.
 		for _, tc := range resp.ToolCalls {
@@ -469,94 +360,68 @@ func runAgent(ctx context.Context, host *sdk.Host, req runReq) (any, error) {
 				return nil, ctx.Err()
 			}
 			tcPartID := nextPartID()
-			tcData := map[string]any{
-				"callId":    tc.ID,
-				"name":      tc.Func.Name,
-				"arguments": tc.Func.Arguments,
-				"status":    "running",
+			tcData := contracts.ToolCallData{
+				CallID:    tc.ID,
+				Name:      tc.Function.Name,
+				Arguments: tc.Function.Arguments,
+				Status:    contracts.ToolRunning,
 			}
-			_ = host.EmitStream(req.StreamID, map[string]any{
-				"type": "part.added",
-				"part": map[string]any{"id": tcPartID, "type": "tool_call", "data": tcData},
-			})
+			emit(contracts.RunChunk{Type: contracts.ChunkPartAdded, Part: &contracts.Part{ID: tcPartID, Type: contracts.PartToolCall, Data: tcData.Map()}})
 
-			var (
-				output  string
-				isError bool
-			)
+			var result contracts.ToolCallResult
 
 			// Allow plugins on "tool.beforeCall" to intercept or block a tool call.
-			var tcHook struct {
-				Handled bool           `json:"handled"`
-				Result  map[string]any `json:"result"`
-			}
-			_ = host.CallContext(ctx, "hook.run", map[string]any{
-				"hook": "tool.beforeCall",
-				"payload": map[string]any{
-					"name":        tc.Func.Name,
-					"arguments":   tc.Func.Arguments,
-					"projectRoot": projectRoot,
+			var tcHook contracts.HookRunResult
+			_ = host.CallContext(ctx, "hook.run", contracts.HookRunRequest{
+				Hook: contracts.ToolBeforeCall,
+				Payload: contracts.BeforeCallPayload{
+					Name:        tc.Function.Name,
+					Arguments:   tc.Function.Arguments,
+					ProjectRoot: projectRoot,
 				},
 			}, &tcHook)
 
 			if tcHook.Handled {
-				output, _ = tcHook.Result["output"].(string)
-				isError, _ = tcHook.Result["isError"].(bool)
-				if output == "" {
-					output = "Tool call blocked by hook."
-					isError = true
+				result.Output, _ = tcHook.Result["output"].(string)
+				result.IsError, _ = tcHook.Result["isError"].(bool)
+				if result.Output == "" {
+					result = contracts.ToolCallResult{Output: "Tool call blocked by hook.", IsError: true}
 				}
-			} else if owner := toolOwners[tc.Func.Name]; owner == "" {
-				output = "Unknown tool: " + tc.Func.Name
-				isError = true
+			} else if owner := toolOwners[tc.Function.Name]; owner == "" {
+				result = contracts.ToolCallResult{Output: "Unknown tool: " + tc.Function.Name, IsError: true}
 			} else {
-				var tres struct {
-					Output  string `json:"output"`
-					IsError bool   `json:"isError"`
-				}
 				terr := host.CallContext(ctx, "service.call", map[string]any{
 					"pluginId": owner,
 					"method":   "tools.call",
-					"params": map[string]any{
-						"name":        tc.Func.Name,
-						"arguments":   tc.Func.Arguments,
-						"projectRoot": projectRoot,
-						"projectId":   projectID,
+					"params": contracts.ToolCallRequest{
+						Name:        tc.Function.Name,
+						Arguments:   tc.Function.Arguments,
+						ProjectRoot: projectRoot,
+						ProjectID:   projectID,
 					},
-				}, &tres)
+				}, &result)
 				if terr != nil {
-					output = "Tool error: " + terr.Error()
-					isError = true
-				} else {
-					output = tres.Output
-					isError = tres.IsError
+					result = contracts.ToolCallResult{Output: "Tool error: " + terr.Error(), IsError: true}
 				}
 			}
 
-			tcData["status"] = "done"
-			if isError {
-				tcData["status"] = "error"
+			tcData.Status = contracts.ToolDone
+			if result.IsError {
+				tcData.Status = contracts.ToolError
 			}
-			tcData["output"] = output
-			_ = host.EmitStream(req.StreamID, map[string]any{
-				"type": "part.updated",
-				"part": map[string]any{"id": tcPartID, "type": "tool_call", "data": tcData},
-			})
+			tcData.Output = result.Output
+			emit(contracts.RunChunk{Type: contracts.ChunkPartUpdated, Part: &contracts.Part{ID: tcPartID, Type: contracts.PartToolCall, Data: tcData.Map()}})
 
-			msgs = append(msgs, map[string]any{
-				"role":         "tool",
-				"tool_call_id": tc.ID,
-				"content":      output,
-			})
+			msgs = append(msgs, contracts.ChatMessage{Role: "tool", ToolCallID: tc.ID, Content: result.Output})
 		}
 	}
 
 	if lastModel != "" {
-		_ = host.EmitStream(req.StreamID, map[string]any{"type": "meta", "key": "model", "value": lastModel})
+		emit(contracts.RunChunk{Type: contracts.ChunkMeta, Key: contracts.MetaModel, Value: lastModel})
 	}
-	if len(totalUsage) > 0 {
-		_ = host.EmitStream(req.StreamID, map[string]any{"type": "meta", "key": "usage", "value": totalUsage})
+	if !usage.IsZero() {
+		emit(contracts.RunChunk{Type: contracts.ChunkMeta, Key: contracts.MetaUsage, Value: usage})
 	}
-	_ = host.EmitStream(req.StreamID, map[string]any{"type": "meta", "key": "steps", "value": steps})
-	return map[string]any{"ok": true, "model": lastModel, "steps": steps}, nil
+	emit(contracts.RunChunk{Type: contracts.ChunkMeta, Key: contracts.MetaSteps, Value: steps})
+	return contracts.RunResult{OK: true, Model: lastModel, Steps: steps}, nil
 }

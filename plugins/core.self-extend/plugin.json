@@ -5,18 +5,8 @@
   "description": "Gives the agent a queryable ThinAgent plugin reference, live plugin status/error inspection, and scoped file access to the user plugins directory.",
   "apiVersion": "0",
   "backend": { "command": "bin/selfextend" },
-  "contributes": {
-    "roles": [
-      {
-        "role": "tools.provider",
-        "description": "ThinAgent plugin authoring guide, status inspection, and user-plugin file management"
-      }
-    ],
-    "hooks": [
-      {
-        "hook": "agent.beforeTurn",
-        "priority": 80
-      }
-    ]
-  }
+  "provides": [
+    { "interface": "tools.provider", "version": 1, "description": "ThinAgent plugin authoring guide, status inspection, and user-plugin file management" },
+    { "interface": "agent.beforeTurn", "version": 1, "priority": 80 }
+  ]
 }

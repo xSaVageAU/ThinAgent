@@ -25,6 +25,9 @@ func (s *Service) SetEnabled(id string, enabled bool) error { return s.host.SetE
 
 func (s *Service) ProvidersFor(role string) []RoleProvider { return s.host.ProvidersFor(role) }
 
+// Interfaces reports every interface, who defines, provides and consumes it, and what is missing.
+func (s *Service) Interfaces() InterfaceReport { return s.host.Interfaces() }
+
 func (s *Service) ActiveProvider(role string) string {
 	id, _ := s.host.ActiveProvider(role)
 	return id

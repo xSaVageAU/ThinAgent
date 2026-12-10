@@ -62,11 +62,21 @@ export function HasSecret(pluginID, key) {
 }
 
 /**
+ * Interfaces reports every interface, who defines, provides and consumes it, and what is missing.
+ * @returns {$CancellablePromise<$models.InterfaceReport>}
+ */
+export function Interfaces() {
+    return $Call.ByID(3692589477).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType2($result);
+    }));
+}
+
+/**
  * @returns {$CancellablePromise<$models.Info[]>}
  */
 export function List() {
     return $Call.ByID(3301832549).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType3($result);
+        return $$createType4($result);
     }));
 }
 
@@ -76,7 +86,7 @@ export function List() {
  */
 export function ProvidersFor(role) {
     return $Call.ByID(972510444, role).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType5($result);
+        return $$createType6($result);
     }));
 }
 
@@ -122,16 +132,17 @@ export function SetState(pluginID, key, value) {
  */
 export function Tools() {
     return $Call.ByID(4131568936).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType7($result);
+        return $$createType8($result);
     }));
 }
 
 // Private type creation functions
 const $$createType0 = $models.CommandInfo.createFrom;
 const $$createType1 = $Create.Array($$createType0);
-const $$createType2 = $models.Info.createFrom;
-const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = $models.RoleProvider.createFrom;
-const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = $models.ToolGroup.createFrom;
-const $$createType7 = $Create.Array($$createType6);
+const $$createType2 = $models.InterfaceReport.createFrom;
+const $$createType3 = $models.Info.createFrom;
+const $$createType4 = $Create.Array($$createType3);
+const $$createType5 = $models.RoleProvider.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+const $$createType7 = $models.ToolGroup.createFrom;
+const $$createType8 = $Create.Array($$createType7);

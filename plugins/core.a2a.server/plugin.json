@@ -6,14 +6,14 @@
   "apiVersion": "0",
   "backend": { "command": "bin/a2a-server" },
   "ui": { "entry": "ui/index.js" },
+  "provides": [
+    { "interface": "run.started", "version": 1 },
+    { "interface": "part.added", "version": 1 },
+    { "interface": "part.delta", "version": 1 },
+    { "interface": "part.updated", "version": 1 },
+    { "interface": "run.finished", "version": 1 }
+  ],
   "contributes": {
-    "events": [
-      "run.started",
-      "part.added",
-      "part.delta",
-      "part.updated",
-      "run.finished"
-    ],
     "settings": [
       {
         "key": "port",

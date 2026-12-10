@@ -17,8 +17,14 @@ let selected = null; // plugin id
 let query = "";
 let filter = "all"; // "all" | "running" | "disabled" | "failed"
 let ui = null; // {filters, list, detail, count} - built once per open so the search box keeps focus
+/** Interface registry from the host: {interfaces, problems}. */
+let report = {interfaces: [], problems: []};
 
-const stamp = (i) => (i ? `${i.rev}|${i.state}|${i.enabled}|${i.error}` : "");
+async function loadReport() {
+    report = (await PluginSvc.Interfaces().catch(() => null)) ?? {interfaces: [], problems: []};
+}
+
+const stamp = (i) => (i ? `${i.rev}|${i.state}|${i.enabled}|${i.error}|${JSON.stringify(pluginProblems(i.manifest.id))}` : "");
 
 const GROUPS = ["running", "failed", "disabled"];
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -126,12 +132,86 @@ function capabilityChips(m) {
     const add = (text, title) => chips.push(chip(text, title));
     if (m.backend) add("Backend", "Runs a background process");
     if (m.ui) add("Interface", "Adds UI to the app");
-    if (c.roles?.length) add(plural(c.roles.length, "role"), c.roles.map((r) => r.role).join(", "));
-    if (c.hooks?.length) add(plural(c.hooks.length, "hook"), c.hooks.map((h) => h.hook).join(", "));
+    const prov = provided(m);
+    if (m.defines?.length) add(`Defines ${m.defines.length}`, m.defines.map((d) => d.interface).join(", "));
+    if (prov.length) add(`Provides ${prov.length}`, prov.map((p) => p.interface).join(", "));
+    if (m.consumes?.length) add(`Needs ${m.consumes.length}`, m.consumes.map((x) => x.interface).join(", "));
     if (c.commands?.length) add(plural(c.commands.length, "command"), c.commands.map((x) => `/${x.name}`).join(", "));
-    if (c.events?.length) add(plural(c.events.length, "event"), c.events.join(", "));
     if (c.themes?.length) add(plural(c.themes.length, "theme"), c.themes.map((t) => t.label).join(", "));
     return chips;
+}
+
+// Everything a manifest provides: `provides`, then the legacy contributes.roles/hooks/events
+// entries it does not repeat (same merge as the host).
+function provided(m) {
+    const c = m.contributes ?? {};
+    const out = [...(m.provides ?? [])];
+    const seen = new Set(out.map((p) => p.interface));
+    const add = (p) => {
+        if (!p.interface || p.interface === "*" || seen.has(p.interface)) return;
+        seen.add(p.interface);
+        out.push(p);
+    };
+    for (const r of c.roles ?? []) add({interface: r.role, default: r.default, description: r.description});
+    for (const h of c.hooks ?? []) add({interface: h.hook, priority: h.priority});
+    for (const e of c.events ?? []) add({interface: e});
+    return out;
+}
+
+const ifaceInfo = (name) => report.interfaces.find((i) => i.name === name);
+const pluginProblems = (id) => report.problems.filter((p) => p.pluginId === id);
+
+function ifaceLabel(name, version) {
+    return version ? `${name} v${version}` : name;
+}
+
+// One interface line: name, what kind it is, and who else takes part.
+function ifaceItem(name, version, extra, description) {
+    const info = ifaceInfo(name);
+    const bits = [];
+    if (info?.kind) bits.push(info.kind === "service" ? `service, ${info.cardinality}` : info.kind);
+    if (extra) bits.push(extra);
+    const item = el("div", {}, el("code", {textContent: ifaceLabel(name, version)}));
+    if (bits.length) item.append(el("span", {className: "hint", textContent: ` ${bits.join(" · ")}`}));
+    if (description) item.append(` ${description}`);
+    return item;
+}
+
+function interfaces(m) {
+    const rows = [];
+    const line = (k, ...nodes) => rows.push(el("div", {className: "hub-kv"},
+        el("span", {className: "k", textContent: k}), el("div", {className: "v hub-cmds"}, ...nodes)));
+
+    if (m.defines?.length) {
+        line("Defines", ...m.defines.map((d) => {
+            const info = ifaceInfo(d.interface);
+            const who = info?.providers?.length ? `provided by ${info.providers.join(", ")}` : "no providers";
+            return ifaceItem(d.interface, d.version, who, d.description);
+        }));
+    }
+    const prov = provided(m);
+    if (prov.length) {
+        line("Provides", ...prov.map((p) => {
+            const info = ifaceInfo(p.interface);
+            const extra = [];
+            if (info?.kind === "hook") extra.push(`priority ${p.priority ?? 0}`);
+            if (info?.active === m.id) extra.push("active");
+            else if (p.default) extra.push("default");
+            if (info?.definer && info.definer !== m.id) extra.push(`defined by ${info.definer}`);
+            return ifaceItem(p.interface, p.version, extra.join(" · "), p.description);
+        }));
+    }
+    if (m.consumes?.length) {
+        line("Needs", ...m.consumes.map((c) => {
+            const info = ifaceInfo(c.interface);
+            const extra = [];
+            if (c.optional) extra.push("optional");
+            if (info?.kind === "service" && info.cardinality === "one" && info.active) extra.push(`uses ${info.active}`);
+            else if (info?.kind === "service" && info.providers?.length) extra.push(`uses ${info.providers.join(", ")}`);
+            return ifaceItem(c.interface, c.version, extra.join(" · "));
+        }));
+    }
+    return rows;
 }
 
 function provides(m) {
@@ -141,16 +221,6 @@ function provides(m) {
         el("span", {className: "k", textContent: k}), el("div", {className: "v"}, ...nodes)));
     const tags = (...nodes) => el("div", {className: "hub-tags"}, ...nodes);
 
-    if (c.roles?.length) {
-        const list = el("div", {className: "hub-cmds"});
-        for (const r of c.roles) {
-            const item = el("div", {}, el("code", {textContent: r.role}), r.description ? ` ${r.description}` : "");
-            if (r.default) item.append(el("span", {className: "hub-default", textContent: "default"}));
-            list.append(item);
-        }
-        line("Roles", list);
-    }
-    if (c.hooks?.length) line("Hooks", tags(...c.hooks.map((h) => chip(h.hook, `Priority ${h.priority ?? 0}`))));
     if (c.commands?.length) {
         const list = el("div", {className: "hub-cmds"});
         for (const cmd of c.commands) {
@@ -158,7 +228,7 @@ function provides(m) {
         }
         line("Commands", list);
     }
-    if (c.events?.length) line("Events", tags(...c.events.map((e) => chip(e))));
+    if (c.events?.includes("*")) line("Events", tags(chip("all run events")));
     if (c.themes?.length) line("Themes", tags(...c.themes.map((t) => chip(t.label))));
     return rows;
 }
@@ -195,12 +265,18 @@ function renderDetail() {
 
     if (m.description) d.append(el("div", {className: "hub-desc", textContent: m.description}));
     if (info.error) d.append(el("div", {className: "hub-error", textContent: info.error}));
+    const problems = pluginProblems(m.id);
+    if (problems.length) {
+        d.append(el("div", {className: "hub-warn"}, ...problems.map((p) => el("div", {textContent: p.message}))));
+    }
 
     const chips = capabilityChips(m);
     if (chips.length) d.append(el("div", {className: "hub-chips"}, ...chips));
 
+    const ifaceRows = interfaces(m);
+    if (ifaceRows.length) d.append(section("Interfaces", ...ifaceRows));
     const rows = provides(m);
-    if (rows.length) d.append(section("Provides", ...rows));
+    if (rows.length) d.append(section("Contributes", ...rows));
 
     const defs = m.contributes?.settings ?? [];
     if (defs.length) {
@@ -256,6 +332,9 @@ function itemRow(info) {
                 el("span", {className: "name", textContent: m.name}),
                 el("span", {className: "plugin-ver", textContent: m.version ?? ""})),
             el("span", {className: "hub-item-desc", textContent: m.description ?? ""})),
+        pluginProblems(m.id).length
+            ? el("span", {className: "hub-warn-mark", textContent: "!", title: pluginProblems(m.id).map((p) => p.message).join("\n")})
+            : "",
         el("span", {className: `dot ${info.state}`, title: STATUS[info.state] ?? info.state}));
 }
 
@@ -320,6 +399,7 @@ export function initHub() {
         el: page(),
         onOpen: async (id) => {
             infos = (await PluginSvc.List().catch(() => [])) ?? [];
+            await loadReport();
             query = "";
             filter = "all";
             selected = infos.some((i) => i.manifest.id === id) ? id : (visible()[0]?.manifest.id ?? null);
@@ -344,9 +424,10 @@ export function toggleHub(id) {
 }
 
 /** Called by the plugin loader whenever the host reports new state. */
-export function refreshHub(next) {
+export async function refreshHub(next) {
     const before = stamp(infos.find((i) => i.manifest.id === selected));
     infos = next;
+    await loadReport();
     if (currentView() !== "plugins" || !ui) return;
     if (!infos.some((i) => i.manifest.id === selected)) selected = visible()[0]?.manifest.id ?? null;
     renderFilters();

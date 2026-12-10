@@ -6,19 +6,11 @@
   "apiVersion": "0",
   "backend": { "command": "bin/memory" },
   "ui": { "entry": "ui/index.js" },
+  "provides": [
+    { "interface": "tools.provider", "version": 1, "description": "Save, read, search, and delete persistent memories" },
+    { "interface": "agent.beforeTurn", "version": 1, "priority": 50 }
+  ],
   "contributes": {
-    "roles": [
-      {
-        "role": "tools.provider",
-        "description": "Save, read, search, and delete persistent memories"
-      }
-    ],
-    "hooks": [
-      {
-        "hook": "agent.beforeTurn",
-        "priority": 50
-      }
-    ],
     "settings": [
       {
         "key": "loadProjectInstructions",

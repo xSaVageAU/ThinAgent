@@ -10,7 +10,7 @@ Where the project is going is in [`VISION.md`](VISION.md); the work to get there
 flowchart LR
   subgraph Core["core (one process: Go + Wails v3 + webview)"]
     Chat["chat service<br/>projects · sessions · runs"]
-    Host["plugin host<br/>lifecycle · roles · hooks · events<br/>settings · secrets · state"]
+    Host["plugin host<br/>lifecycle · interface registry<br/>settings · secrets · state"]
     Shell["frontend shell<br/>chat UI · settings · hub<br/>slots · modes"]
   end
   Chat -->|agent.runner| Agent["core.agent"]
@@ -43,13 +43,14 @@ Go (`internal/`):
 | Area | Owns | Where |
 |---|---|---|
 | Chat domain | `Project`, `Session`, `Message`, `Part`; one folder per session on disk; the `Run` state machine and run events; slash-command routing | `internal/chat` |
-| Plugin host | Discovery, manifest parsing, spawn/stop, hot reload, JSON-RPC, role registry, hook pipeline, event fan-out, per-plugin state, serving `/plugins/<id>/ui/**` | `internal/plugins` |
-| Settings | Flat dotted-key JSON store (`appearance.*`, `plugin.<id>.*`, `role.<role>`, `models.*`, `plugins.disabled`) | `internal/settings` |
+| Plugin host | Discovery, manifest parsing, spawn/stop, hot reload (`lifecycle.go`); the host API plugins call (`hostapi.go`); the interface registry: definitions, provider resolution, hook pipeline, event fan-out, problems (`registry.go`); per-plugin state; serving `/plugins/<id>/ui/**` | `internal/plugins` |
+| Settings | Flat dotted-key JSON store (`appearance.*`, `plugin.<id>.*`, `role.<interface>`, `models.*`, `plugins.disabled`) | `internal/settings` |
 | Secrets | Per-plugin credentials, DPAPI-encrypted | `internal/secrets` |
 | Ops | Data layout, child-process registry and orphan reaping, name/version constants | `internal/paths`, `internal/procreg`, `internal/appinfo` |
 | Wiring | Window, Wails services, folder dialog, delegation of runs to the active `agent.runner` | `main.go` |
 
-`pkg/rpc` is the JSON-RPC peer and `pkg/sdk` is the Go plugin SDK. Both are importable by plugins.
+`pkg/rpc` is the JSON-RPC peer, `pkg/sdk` is the Go plugin SDK, and `pkg/contracts` holds the wire
+types of every interface. All three are importable by plugins.
 
 Frontend (`frontend/src`):
 
@@ -62,7 +63,7 @@ Frontend (`frontend/src`):
 | `modes.js` | Full-window mode registry and lifecycle |
 | `inspector.js` | Inspector section registry and panel |
 | `settings.js` | Appearance, themes, settings pages |
-| `hub.js` | Plugin Hub: list, enable/disable, reload, settings, secrets |
+| `hub.js` | Plugin Hub: list, enable/disable, reload, settings, secrets, each plugin's interfaces and problems |
 | `views.js`, `widgets.js`, `menu.js` | View switching, DOM helpers, app menu and About |
 
 When no `agent.runner` plugin is running, core falls back to `chat.EchoResponder`. The executable
@@ -72,7 +73,8 @@ alone is an echo chat shell.
 
 | Plugin | Backend | Provides | UI |
 |---|---|---|---|
-| `core.agent` | Go | `agent.runner`. Streaming loop: merges tools from every `tools.provider`, calls the active `llm.provider`, runs the `agent.beforeTurn` and `tool.beforeCall` hooks | — |
+| `core.agent-contracts` | — | Defines `llm.provider`, `tools.provider`, `agent.beforeTurn`, `tool.beforeCall`. Manifest only | — |
+| `core.agent` | Go | `agent.runner`. Streaming loop: merges tools from every `tools.provider`, calls the selected `llm.provider`, runs the `agent.beforeTurn` and `tool.beforeCall` hooks | — |
 | `core.provider.openrouter` | Go | `llm.provider`. OpenRouter streaming, tool calls, model catalogue, usage and cost | — |
 | `core.tools.dev` | Go | `tools.provider`. `read_file`, `write_file`, `edit_file`, `list_dir`, `grep_search`, `run_shell`, scoped to the project root unless `allowOutsideProject` | — |
 | `core.memory` | Go | `tools.provider` and `agent.beforeTurn`. Global and project Markdown memories; injects `AGENTS.md` / `CLAUDE.md` | Inspector |
@@ -107,10 +109,14 @@ Directories are searched in this order and the first occurrence of an id wins, s
   "apiVersion": "0",
   "backend": { "command": "bin/example", "language": "go" },
   "ui": { "entry": "ui/index.js" },
+  "defines": [{ "interface": "example.search", "kind": "service", "cardinality": "many", "version": 1 }],
+  "provides": [
+    { "interface": "tools.provider", "version": 1 },
+    { "interface": "agent.beforeTurn", "version": 1, "priority": 50 },
+    { "interface": "run.finished", "version": 1 }
+  ],
+  "consumes": [{ "interface": "llm.provider", "version": 1, "optional": true }],
   "contributes": {
-    "roles": [{ "role": "tools.provider" }],
-    "hooks": [{ "hook": "agent.beforeTurn", "priority": 50 }],
-    "events": ["run.finished"],
     "commands": [{ "name": "example", "description": "Do a thing" }],
     "settings": [{ "key": "enabled", "type": "bool", "label": "Enabled", "default": true }],
     "themes": [{ "id": "nord", "label": "Nord", "dark": true, "vars": { "bg": "#2e3440" } }]
@@ -124,6 +130,13 @@ supported. `backend.language` (`go` today) selects the build toolchain used by `
 omitted, a `main.go` means Go, and a backend with no recognisable sources is treated as prebuilt.
 Setting types are `bool`, `string`, `number` (with `min`/`max`/`step`), `enum`, and `secret`.
 
+`defines` entries need `interface` and `kind` (`service`, `hook`, `event`); `cardinality` (`one`,
+`many`) applies to services and defaults to `one`; `version` defaults to 1. `provides` entries take
+an optional `version`, `default` (services), `priority` (hooks), and `description`. `consumes`
+entries take an optional `version` and `optional`. Interface names match
+`^[A-Za-z0-9][A-Za-z0-9._-]*$`. A malformed entry fails the plugin with an error. See
+[Interfaces](#interfaces) for what they mean.
+
 ### Backend protocol
 
 Newline-delimited JSON-RPC 2.0 over stdin/stdout. stderr is logged by the host. Go plugins use
@@ -134,13 +147,12 @@ Host to plugin:
 | Method | When |
 |---|---|
 | `initialize` `{apiVersion, pluginDir, dataDir, cacheDir}`, `shutdown` | Lifecycle |
-| `agent.run` `{streamId, session, project}` | Sent to the active `agent.runner` for each run |
-| `tools.list`, `tools.call` | Sent to `tools.provider` plugins |
-| `hook.run` `{hook, payload}` | For each hook the plugin declares |
+| `agent.run` `{streamId, session, project}` | Sent to the selected `agent.runner` for each run |
+| `hook.run` `{hook, payload}` | For each hook the plugin provides |
 | `command.run` `{command, args, sessionId}` | For a slash command the plugin declares |
-| `event` `{topic, payload}` | Notification for each subscribed event topic |
+| `event` `{topic, payload}` | Notification for each event the plugin provides (subscribes to) |
 | `stream.event` `{streamId, payload}` | Chunks of a stream the plugin started with `service.stream` |
-| anything else | Forwarded from another plugin's `service.call`, or from the plugin's own UI `api.call` |
+| anything else | Forwarded from another plugin's `service.call` (for example `tools.list`, `llm.complete`), or from the plugin's own UI `api.call` |
 
 Plugin to host, with the scope the host actually enforces:
 
@@ -151,13 +163,12 @@ Plugin to host, with the scope the host actually enforces:
 | `projects.list`, `projects.create` | All projects; can create any path |
 | `chat.startRun` `{sessionId, projectId, text}`, `chat.cancelRun`, `chat.activeRuns` | Any run |
 | `settings.get` | Own `plugin.<id>.*` keys only |
-| `settings.export`, `settings.apply` | **All** settings, read and replace |
 | `secrets.get` | Own plugin id only |
-| `service.list` `{role}`, `service.call`, `service.stream` | Any running plugin and any method. With `role` the active provider is used; with `pluginId` the selection is bypassed |
-| `hook.run` `{hook, payload}` | Any hook pipeline |
+| `service.list` `{interface}`, `service.call`, `service.stream` `{interface?, pluginId?, method, params}` | Any running plugin and any method. With `interface` the selected provider is used (see [Resolution](#resolution)); with `pluginId` the selection is bypassed. `role` is accepted as the old name of `interface` |
+| `hook.run` `{hook, payload}` → `{handled, pluginId, result}` | Any hook pipeline |
 | `stream.event` `{streamId, payload}` | Routed by `streamId` only |
 | `ui.emit` `{name, data}` | Event to this plugin's own UI |
-| `plugins.status`, `plugins.reload` | Full plugin inventory; reload any plugin |
+| `plugins.status`, `plugins.reload` | Full plugin inventory with each plugin's interface problems; reload any plugin |
 | `process.track`, `process.untrack` | Child PID must belong to the calling backend |
 | `log` | — |
 
@@ -185,72 +196,152 @@ through `api` is removed on reload or disable.
 There is no slot for the sidebar, chat header, message action row, or composer input. A mode is
 the way to replace the workspace.
 
-## Interfaces between core and plugins
+## Interfaces
 
-### Roles
+An interface is a named contract between plugins, or between core and plugins. It has:
 
-A plugin declares `contributes.roles[]`. The selected provider for a role is the settings key
-`role.<role>`; when unset or not running, the first running provider is used (those marked
-`default` first, then by id).
+- a **kind**: `service` (methods called on a provider), `hook` (an ordered pipeline of handlers),
+  or `event` (a notification fanned out to subscribers);
+- for services, a **cardinality**: `one` (a single selected provider) or `many` (every provider
+  is used);
+- an integer **version**;
+- a **definer**: core, or the plugin that declares it in `defines`.
 
-| Role | Called by | Selection |
+The wire types of every interface below are Go types in `pkg/contracts`, which Go plugins import.
+They are plain JSON, so any language can speak them.
+
+### Declaration
+
+A manifest lists what it `defines`, `provides`, and `consumes` (see [Manifest](#manifest)).
+
+| Kind | `provides` means | `consumes` means |
 |---|---|---|
-| `agent.runner` | core (`main.go`) | one active |
-| `llm.provider` | `core.agent`; core model picker for `models.list` | one active |
-| `tools.provider` | `core.agent`; core Hub for display | all running providers are merged; first owner of a tool name wins |
+| service | implements its methods | calls it |
+| hook | is a handler in the pipeline (with a `priority`) | runs the pipeline (`hook.run`) |
+| event | subscribes to it | — |
 
-### Hooks
+The older `contributes.roles`, `contributes.hooks`, and `contributes.events` lists are still read
+as `provides` entries for names the plugin does not list in `provides`. `contributes.events: ["*"]`
+subscribes to every event. Bundled plugins use the new fields.
 
-A plugin declares `contributes.hooks[]` with a priority. The host calls each provider in ascending
-priority, then id. A provider returns `{payload}` to pass a changed payload on, or
-`{handled, result}` to stop the pipeline.
+Core defines `agent.runner`, `chat.beforeSend`, and the run events, and consumes `agent.runner`
+and `chat.beforeSend`. These are listed in `internal/plugins/registry.go`. Core does not define
+anything it does not call.
 
-| Hook | Run by | Purpose |
+### Resolution
+
+- **Definitions** come from core, then from running plugins by id. A second definition of the
+  same name is ignored and reported.
+- **Versions**: a `provides` entry whose stated version differs from the definition's is not
+  used. A missing version is not checked.
+- **Services, `one`**: `service.call` / `service.stream` with an `interface` and no `pluginId` go
+  to the selected provider: the plugin named by the setting `role.<interface>` when it provides
+  the interface, otherwise the first running provider, those marked `default` first, then by id.
+- **Services, `many`**: `service.list` gives every running provider; the caller calls each by
+  `pluginId`. Calling a `many` service without a `pluginId` is an error.
+- **Hooks**: `hook.run` calls each handler in ascending priority, then id. A handler returns
+  `{payload}` to pass a changed payload on, `{handled, result}` to stop the pipeline, or `{}`.
+  A handler that fails is logged and skipped; the rest still run.
+- **Events**: core sends the notification `event {topic, payload}` to every subscriber.
+- An interface nothing defines still resolves as a `one` service, so older plugins keep working.
+
+`service.call` with a `pluginId` reaches any method of any running plugin, declared or not.
+
+### Problems
+
+The registry reports, per running plugin:
+
+- an interface it defines that another definer already owns;
+- an interface it provides that nothing running defines, at the wrong version, or without a
+  running backend;
+- a hook it handles that nothing running runs, or that only plugins not currently selected run
+  (for example, a second `agent.runner` that is installed but not active);
+- an interface it consumes that nothing running defines, at the wrong version, or (for a
+  service) that nothing running provides, unless the dependency is `optional`.
+
+The Plugin Hub shows them on the plugin, and `plugins.status` includes them, so the agent sees
+them through `core.self-extend`. The Wails method `Interfaces()` returns every interface with its
+definer, providers, consumers, and selected provider.
+
+### Inventory
+
+| Interface | Kind | Definer | Provided by | Consumed by |
+|---|---|---|---|---|
+| `agent.runner` | service, one | core | `core.agent` | core |
+| `chat.beforeSend` | hook | core | none | core |
+| `run.started`, `part.added`, `part.delta`, `part.updated`, `run.finished` | event | core | `core.a2a.server` | — |
+| `llm.provider` | service, one | `core.agent-contracts` | `core.provider.openrouter` | `core.agent`; core model picker |
+| `tools.provider` | service, many | `core.agent-contracts` | `core.tools.dev`, `core.memory`, `core.self-extend` | `core.agent`; core Hub tool list |
+| `agent.beforeTurn` | hook | `core.agent-contracts` | `core.memory`, `core.self-extend` | `core.agent` |
+| `tool.beforeCall` | hook | `core.agent-contracts` | none | `core.agent` |
+
+`core.agent-contracts` is a manifest-only plugin, so a second agent loop can use these interfaces
+without `core.agent` installed. Version 1 everywhere.
+
+### Contracts
+
+**`agent.runner`** (`pkg/contracts/run.go`). For each run core calls `agent.run` `RunRequest
+{streamId, session, project}` on the selected runner. The session's last message is the user's
+new turn. The runner sends `stream.event` chunks (`RunChunk`) on `streamId` and returns when done:
+
+| Chunk `type` | Fields | Effect |
 |---|---|---|
-| `chat.beforeSend` | core | Rewrite or answer the user's text before commands and the runner |
-| `agent.beforeTurn` | `core.agent` | Change the system prompt (first turn) or add a tail note |
-| `tool.beforeCall` | `core.agent` | Intercept, rewrite, or block a tool call |
+| `part.added` | `part` | Adds a part to the assistant message |
+| `part.delta` | `partId`, `delta` | Appends to the part's text |
+| `part.updated` | `part` | Replaces the part with the same id |
+| `meta` | `key`, `value` | Sets a key on the assistant message's `meta` |
 
-### Events
+A part is `{id, type, text, data}`. Core renders `text` (Markdown), `reasoning`, and `tool_call`.
+Other types go to a plugin renderer, or are shown as raw text/JSON. The convention for plugin part
+types is `plugin:<id>/<kind>`.
 
-A backend subscribes with `contributes.events` (topics or `"*"`). Core emits every run event:
-`run.started`, `part.added`, `part.delta`, `part.updated`, `run.finished`. The payload is the Go
-`chat.RunEvent` struct.
+Data shapes written by a runner and read elsewhere:
+
+- `tool_call` part `data` = `ToolCallData {callId, name, arguments, status:
+  "running"|"done"|"error", output}`. `arguments` is the JSON-encoded string the model produced.
+  Rendered by core.
+- Assistant message `meta`: `model` (string), `usage` (`Usage`: `prompt_tokens`,
+  `completion_tokens`, `total_tokens`, `cost`, `cached_tokens`, `cache_write_tokens`,
+  `cache_read_input_tokens`, summed over the run, zero fields omitted), `steps` (LLM calls).
+  Read by `core.session-info`. Core itself writes `durationMs`.
+- Session `meta.systemPromptSnapshot`: the first turn's system prompt, reused byte for byte so
+  provider prompt caches keep working.
+
+**`llm.provider`** (`pkg/contracts/llm.go`).
+
+- `llm.complete` `CompleteRequest {streamId, messages, tools?, model?}` → `CompleteResult
+  {model, content, reasoning?, toolCalls, usage}`, streaming `LLMChunk` `{type: "text.delta" |
+  "reasoning.delta", delta}`. Messages and tools are in OpenAI chat format; `usage` is the
+  provider's OpenAI-style usage object. Without `model` the provider uses its own `model` setting.
+- `models.list` `{sort, refresh}` → `[ModelInfo {id, name, contextLength?, created?,
+  promptPrice?, completionPrice?, inputModalities?, outputModalities?, categories?}]`. `sort` is
+  `most-popular`, `newest`, or `top-weekly` and may be ignored.
+
+The core model picker lists every running `llm.provider`, calls its `models.list`, and on
+selection writes `plugin.<id>.model` and `role.llm.provider`. Favorites are stored in
+`models.favorites`.
+
+**`tools.provider`** (`pkg/contracts/llm.go`). `tools.list {}` → `{tools: [ToolDef]}` (OpenAI
+function tools); `tools.call ToolCallRequest {name, arguments, projectRoot, projectId}` →
+`{output, isError}`. A runner merges the tools of every provider; when two offer the same name the
+first provider wins (defaults first, then by id).
+
+**Hooks** (`pkg/contracts/hooks.go`).
+
+| Hook | Payload | A handler may |
+|---|---|---|
+| `chat.beforeSend` | `{sessionId, projectId, text}` | Rewrite `text`, or handle it: `result.text` is shown instead of a run |
+| `agent.beforeTurn` | `{sessionId, project, systemPrompt, isFirstTurn, sessionMeta}` | Change `systemPrompt` (used on the first turn only) or set `tailNote`, appended to the latest user message |
+| `tool.beforeCall` | `{name, arguments, projectRoot}` | Handle it with `result {output, isError}` to replace the call; an empty output blocks it |
+
+**Run events** (`pkg/contracts/events.go`). The payload is `RunEvent {type, runId, sessionId,
+messageId, partId?, part?, delta?, status?, error?, source?, meta?}`.
 
 ### Slash commands
 
 After `chat.beforeSend`, text starting with `/` is matched against `contributes.commands` and sent
 to the owning backend as `command.run`. No bundled plugin contributes one today.
 
-### Runs and message parts
-
-For each run core calls `agent.run` on the active runner with a `streamId`. The runner sends
-`stream.event` chunks: `part.added`, `part.delta`, `part.updated`, and `meta` (`{key, value}`,
-stored on the assistant message).
-
-A part is `{id, type, text, data}`. Core renders `text` (Markdown), `reasoning`, and `tool_call`.
-Other types go to a plugin renderer, or are shown as raw text/JSON. The convention for plugin part
-types is `plugin:<id>/<kind>`.
-
-Two data shapes are relied on across the boundary:
-
-- `tool_call.data` = `{callId, name, arguments, status: "running"|"done"|"error", output}`.
-  Written by `core.agent`, rendered by core.
-- `message.meta` = `{model, usage, steps}` written by `core.agent` and read by
-  `core.session-info`; `durationMs` written by core.
-
-### Model picker and provider contract
-
-The model picker lists every running `llm.provider`, calls its `models.list`, and on selection
-writes `plugin.<id>.model` and `role.llm.provider`. Favorites are stored in `models.favorites`.
-
-A provider implements:
-
-- `models.list` `{sort, refresh}` → `[{id, name, contextLength?, promptPrice?, completionPrice?,
-  categories?}]`. `sort` is `most-popular`, `newest`, or `top-weekly` and may be ignored.
-- `llm.complete` `{streamId, messages, tools?}` → `{model, content, toolCalls, usage}`, streaming
-  `text.delta` and `reasoning.delta` chunks. Messages and tools are in OpenAI chat format. The
-  provider reads its own `model` setting.
 
 ### Modes
 
@@ -306,24 +397,21 @@ those sessions carry `meta["a2a.source"]` and are hidden from the default sideba
 
 ## Known gaps
 
-Where the code falls short of [`VISION.md`](VISION.md). Items 1 to 6 are the subject of the
-[plugin interface model](tasks/proposed/2026-12-10-plugin-interface-model.md) task.
+Where the code falls short of [`VISION.md`](VISION.md). Items 1, 2, 3, and 5 are the rest of the
+[plugin interface model](tasks/active/2026-12-10-plugin-interface-model.md) task.
 
-1. **Interfaces have no owner.** `llm.provider`, `tools.provider`, `agent.beforeTurn`, and
-   `tool.beforeCall` exist only inside `core.agent`. A replacement runner silently drops them.
-2. **Interfaces are not declared.** No cardinality, version, or dependency information. Role and
-   hook names are bare strings spread over `main.go`, `internal/chat`, and `core.agent`.
-3. **Data shapes are implicit.** `tool_call.data` and `message.meta` have no schema.
-4. **Core knows plugin vocabulary.** The model picker hardcodes the `llm.provider` contract;
-   `main.js` hardcodes `a2a.source`.
-5. **Plugin UI cannot reach other plugins.** `api.call` is own-backend only.
-6. **Runner selection is global.** `chat.startRun` cannot choose a runner per run or session.
-7. **The host API is wider than intended.** `settings.export` / `settings.apply` let any plugin
-   read and replace all settings; `stream.event` has no ownership check; `hook.run` has no
-   re-entrancy guard.
-8. **Bundled plugins are not packaged.** The binary embeds only the frontend. Without a `plugins/`
+1. **Core knows plugin vocabulary.** The model picker hardcodes the `llm.provider` contract; the
+   Hub's tool list (`Host.Tools`) calls `tools.provider` directly; `main.js` hardcodes
+   `a2a.source`.
+2. **Plugin UI cannot reach other plugins.** `api.call` is own-backend only.
+3. **Runner selection is global.** `chat.startRun` cannot choose a runner per run or session.
+4. **The host API is wider than intended.** `stream.event` has no ownership check; `hook.run` has
+   no re-entrancy guard; any plugin can run any hook, not only the ones it consumes.
+5. **Core's host methods are not interfaces.** `sessions.*`, `chat.*`, `settings.*` and the rest
+   are a fixed switch in `hostapi.go`, outside the registry.
+6. **Bundled plugins are not packaged.** The binary embeds only the frontend. Without a `plugins/`
    folder next to it, the app is an echo shell.
-9. **User plugins cannot override bundled ones.** Bundled directories are searched first and
+7. **User plugins cannot override bundled ones.** Bundled directories are searched first and
    duplicates are dropped without a message.
-10. **A crashed backend stays failed** until one of its files changes or it is reloaded by hand.
-11. **Self-extension cannot build compiled backends** and cannot read a plugin's logs.
+8. **A crashed backend stays failed** until one of its files changes or it is reloaded by hand.
+9. **Self-extension cannot build compiled backends** and cannot read a plugin's logs.

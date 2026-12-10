@@ -16,6 +16,7 @@ import (
 	"github.com/thinagent-project/thinagent/internal/procreg"
 	"github.com/thinagent-project/thinagent/internal/secrets"
 	"github.com/thinagent-project/thinagent/internal/settings"
+	"github.com/thinagent-project/thinagent/pkg/contracts"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -64,7 +65,6 @@ func main() {
 	}
 
 	chatSvc := chat.NewService(store, nil)
-	var onSettingsApplied func()
 	host := plugins.NewHost(pluginDirs(dirs), dirs.PluginDataRoot(), plugins.Deps{
 		Sessions:       func() (any, error) { return chatSvc.ListSessions() },
 		GetSession:     func(id string) (any, error) { return chatSvc.GetSession(id) },
@@ -78,16 +78,7 @@ func main() {
 		ActiveRuns: func() any { return chatSvc.ActiveRuns() },
 		Settings:   prefs.GetAll,
 		SetSetting: prefs.Set,
-		ApplySettings: func(data map[string]any) error {
-			if err := prefs.ReplaceAll(data); err != nil {
-				return err
-			}
-			if onSettingsApplied != nil {
-				onSettingsApplied()
-			}
-			return nil
-		},
-		Secrets: secretStore,
+		Secrets:    secretStore,
 	})
 	host.SetProcessRegistry(procs)
 	chatSvc.Commands = host
@@ -134,7 +125,6 @@ func main() {
 			PromptForSingleSelection()
 	}
 
-	onSettingsApplied = func() { app.Event.Emit("settings:changed") }
 	host.OnChange = func() { app.Event.Emit("plugins:changed") }
 	host.OnEvent = func(pluginID, name string, data any) {
 		app.Event.Emit("plugin:event", map[string]any{"pluginId": pluginID, "name": name, "data": data})
@@ -155,39 +145,33 @@ type pluginAgentResponder struct {
 }
 
 func (r pluginAgentResponder) RespondStream(ctx context.Context, s chat.Session, proj *chat.Project, sink chat.RunSink) error {
-	if _, ok := r.host.ActiveProvider("agent.runner"); !ok {
+	if _, ok := r.host.ActiveProvider(contracts.AgentRunner); !ok {
 		return r.fallback.RespondStream(ctx, s, proj, sink)
 	}
 	streamID := "run-" + s.ID + "-" + time.Now().Format("150405.000000")
+	// chat.Session and chat.Project have the wire shape of contracts.Session / contracts.Project.
 	params := map[string]any{
 		"streamId": streamID,
 		"session":  s,
 		"project":  proj,
 	}
-	_, err := r.host.CallRoleStream(ctx, "agent.runner", "agent.run", streamID, params, func(raw json.RawMessage) {
-		var chunk struct {
-			Type   string     `json:"type"` // part.added | part.delta | part.updated | meta
-			PartID string     `json:"partId"`
-			Part   *chat.Part `json:"part"`
-			Delta  string     `json:"delta"`
-			Key    string     `json:"key"`
-			Value  any        `json:"value"`
-		}
+	_, err := r.host.CallRoleStream(ctx, contracts.AgentRunner, "agent.run", streamID, params, func(raw json.RawMessage) {
+		var chunk contracts.RunChunk
 		if json.Unmarshal(raw, &chunk) != nil {
 			return
 		}
 		switch chunk.Type {
-		case "part.added":
+		case contracts.ChunkPartAdded:
 			if chunk.Part != nil {
-				sink.AddPart(*chunk.Part)
+				sink.AddPart(chat.Part(*chunk.Part))
 			}
-		case "part.delta":
+		case contracts.ChunkPartDelta:
 			sink.AppendText(chunk.PartID, chunk.Delta)
-		case "part.updated":
+		case contracts.ChunkPartUpdated:
 			if chunk.Part != nil {
-				sink.UpdatePart(*chunk.Part)
+				sink.UpdatePart(chat.Part(*chunk.Part))
 			}
-		case "meta":
+		case contracts.ChunkMeta:
 			if chunk.Key != "" {
 				sink.SetMeta(chunk.Key, chunk.Value)
 			}

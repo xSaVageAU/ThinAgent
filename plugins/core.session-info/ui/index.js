@@ -181,9 +181,16 @@ export function activate(api) {
                 "deepseek/deepseek-chat";
             el.append(kv("Model", shortModel(lastModel), lastModel));
 
-            const agent = (ctx.plugins ?? []).find(
-                (p) => p.state === "running" && (p.manifest.contributes?.roles ?? []).some((r) => r.role === "agent.runner"),
-            );
+            // Runners provide agent.runner (or list it in the legacy contributes.roles).
+            const runnerEntry = (m) =>
+                (m.provides ?? []).find((x) => x.interface === "agent.runner") ??
+                (m.contributes?.roles ?? []).find((r) => r.role === "agent.runner");
+            const runners = (ctx.plugins ?? []).filter((p) => p.state === "running" && runnerEntry(p.manifest));
+            const selectedId = ctx.getSetting?.("role.agent.runner");
+            const agent =
+                runners.find((p) => p.manifest.id === selectedId) ??
+                runners.find((p) => runnerEntry(p.manifest).default) ??
+                runners[0];
             el.append(kv("Agent", agent ? agent.manifest.name : "Built-in Echo"));
         },
     });

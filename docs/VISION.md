@@ -65,7 +65,7 @@ reason to bundle a plugin, not a reason to put it in core.
   should be swappable.
 
 The code does not fully match this yet. `ARCHITECTURE.md` lists the gaps, and the
-[plugin interface model](tasks/proposed/2026-12-10-plugin-interface-model.md) task closes them.
+[plugin interface model](tasks/active/2026-12-10-plugin-interface-model.md) task closes them.
 
 ## Strategy: derivative-driven
 

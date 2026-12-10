@@ -1,0 +1,35 @@
+{
+  "id": "core.agent-contracts",
+  "name": "Agent Contracts",
+  "version": "0.1.0",
+  "description": "Defines the interfaces agent loops share: LLM providers, tool providers, and the agent hooks. No code of its own; Go types are in pkg/contracts.",
+  "apiVersion": "0",
+  "defines": [
+    {
+      "interface": "llm.provider",
+      "kind": "service",
+      "cardinality": "one",
+      "version": 1,
+      "description": "Chat completion with streaming and tool calls (llm.complete), and a model catalogue (models.list)"
+    },
+    {
+      "interface": "tools.provider",
+      "kind": "service",
+      "cardinality": "many",
+      "version": 1,
+      "description": "Tools an agent can call (tools.list, tools.call)"
+    },
+    {
+      "interface": "agent.beforeTurn",
+      "kind": "hook",
+      "version": 1,
+      "description": "Change the system prompt (first turn) or add a note to the latest user message"
+    },
+    {
+      "interface": "tool.beforeCall",
+      "kind": "hook",
+      "version": 1,
+      "description": "Intercept, rewrite, or block a tool call"
+    }
+  ]
+}

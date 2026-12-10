@@ -918,6 +918,8 @@ dialog.about { width: min(340px, calc(100vw - 32px)); }
 .hub-id { margin-top: 3px; font: 12px ui-monospace, Consolas, monospace; color: var(--faint); overflow-wrap: anywhere; }
 .hub-desc { font-size: 14px; color: var(--muted); line-height: 1.55; }
 .hub-error { padding: 10px 12px; border-radius: 10px; background: rgba(229, 115, 107, 0.12); color: #e5736b; font: 12.5px ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hub-warn { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: rgba(230, 170, 70, 0.12); color: #d8a03c; font-size: 12.5px; }
+.hub-warn-mark { flex: 0 0 auto; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: rgba(230, 170, 70, 0.18); color: #d8a03c; font: 700 11px/1 system-ui, sans-serif; }
 .hub-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .hub-chip { padding: 3px 9px; border: 1px solid var(--border); border-radius: 999px; background: var(--sidebar-bg); color: var(--muted); font-size: 11.5px; }
 .hub-section { display: flex; flex-direction: column; gap: 10px; }

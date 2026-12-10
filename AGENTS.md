@@ -50,14 +50,14 @@ A bare `go build` has no frontend assets and gives a blank "no index.html" error
 |---|---|
 | `main.go` | wiring: services, plugin host, asset middleware, frameless Windows window |
 | `internal/chat` | projects/sessions, JSON-per-session store, typed parts, async run lifecycle, slash routing |
-| `internal/plugins` | manifest, host (spawn, JSON-RPC, 0.7s poll hot reload), roles/hooks, asset middleware |
+| `internal/plugins` | manifest, lifecycle (spawn, 0.7s poll hot reload), host API, interface registry (defines/provides/consumes, hooks, events, problems), asset middleware |
 | `internal/pluginbuild` | manifest discovery + per-language backend builders (`build.exe`, `scripts/build-plugins`) |
 |`internal/procreg`|child-process registry: records backend and plugin child PIDs, reaps orphans on launch, clears on shutdown|
 | `internal/settings` | flat dotted-key JSON store (`appearance.*`, `plugin.<id>.*`, `plugins.disabled`) |
 | `internal/secrets` | per-plugin secrets store, DPAPI-encrypted on Windows |
 | `internal/paths` | canonical data layout; `THINAGENT_DATA_DIR` for isolated instances |
 | `internal/appinfo` | name/version/license constants + About data |
-| `pkg/rpc`, `pkg/sdk` | JSON-RPC peer; Go plugin SDK |
+| `pkg/rpc`, `pkg/sdk`, `pkg/contracts` | JSON-RPC peer; Go plugin SDK; wire types of every interface |
 | `frontend/src/main.js` | chat/session rendering, streaming events, Copy action, window controls |
 | `frontend/src/modes.js` | full-window plugin modes, `#mode-root` lifecycle, app-menu Modes submenu |
 | `frontend/src/modelpicker.js` | core model picker: provider/favorites filters, `models.list` per provider |
@@ -69,7 +69,7 @@ A bare `go build` has no frontend assets and gives a blank "no index.html" error
 | `frontend/src/inspector.js` | right-side Inspector section registry |
 | `frontend/src/views.js`, `widgets.js`, `menu.js` | view switcher, DOM helpers, app menu/About |
 | `frontend/public/style.css` | all styling, built-in themes, core renderer styles |
-| `plugins/` | 9 bundled plugins (see `docs/ARCHITECTURE.md`) |
+| `plugins/` | 10 bundled plugins (see `docs/ARCHITECTURE.md`) |
 | `cmd/a2a-mcp` | MCP→A2A bridge for external agents |
 | `cmd/build` | `build.exe`: compiles plugin backends (per-language builders; Go today), then runs `wails3 build` |
 | `cmd/test` | `test.exe`: rebuilds plugin backends, then runs `go test` (`./...` by default) |
@@ -98,7 +98,7 @@ A bare `go build` has no frontend assets and gives a blank "no index.html" error
 ## Current focus
 
 The first priority is the plugin interface model
-(`docs/tasks/proposed/2026-12-10-plugin-interface-model.md`): interfaces with an owner and a
+(`docs/tasks/active/2026-12-10-plugin-interface-model.md`): interfaces with an owner and a
 declaration, so plugins can build on each other. Most other tasks depend on it. `docs/ROADMAP.md`
 gives the order; `docs/tasks/README.md` is the task index.
 

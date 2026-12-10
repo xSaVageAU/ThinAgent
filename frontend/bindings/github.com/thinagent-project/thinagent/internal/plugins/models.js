@@ -231,7 +231,7 @@ export class Contributes {
 }
 
 /**
- * HookContrib declares that this plugin participates in a named hook pipeline
+ * HookContrib is the legacy form of a provides entry for a hook
  * (e.g. "chat.beforeSend", "agent.beforeTurn", "tool.beforeCall").
  */
 export class HookContrib {
@@ -329,6 +329,316 @@ export class Info {
     }
 }
 
+/**
+ * InterfaceConsume declares a dependency. Version 0 means "not stated". An
+ * optional dependency is not reported when nothing provides it.
+ */
+export class InterfaceConsume {
+    /**
+     * Creates a new InterfaceConsume instance.
+     * @param {Partial<InterfaceConsume>} [$$source = {}] - The source object to create the InterfaceConsume.
+     */
+    constructor($$source = {}) {
+        if (!("interface" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["interface"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | undefined}
+             */
+            this["version"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["optional"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new InterfaceConsume instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {InterfaceConsume}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new InterfaceConsume(/** @type {Partial<InterfaceConsume>} */($$parsedSource));
+    }
+}
+
+/**
+ * InterfaceDef declares an interface. Version defaults to 1; Cardinality applies
+ * to services and defaults to "one".
+ */
+export class InterfaceDef {
+    /**
+     * Creates a new InterfaceDef instance.
+     * @param {Partial<InterfaceDef>} [$$source = {}] - The source object to create the InterfaceDef.
+     */
+    constructor($$source = {}) {
+        if (!("interface" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["interface"] = "";
+        }
+        if (!("kind" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["kind"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["cardinality"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | undefined}
+             */
+            this["version"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["description"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new InterfaceDef instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {InterfaceDef}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new InterfaceDef(/** @type {Partial<InterfaceDef>} */($$parsedSource));
+    }
+}
+
+/**
+ * InterfaceInfo describes one interface for the Hub.
+ */
+export class InterfaceInfo {
+    /**
+     * Creates a new InterfaceInfo instance.
+     * @param {Partial<InterfaceInfo>} [$$source = {}] - The source object to create the InterfaceInfo.
+     */
+    constructor($$source = {}) {
+        if (!("name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * empty when nothing running defines it
+             * @member
+             * @type {string | undefined}
+             */
+            this["kind"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["cardinality"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | undefined}
+             */
+            this["version"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["definer"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["description"] = undefined;
+        }
+        if (!("providers" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["providers"] = [];
+        }
+        if (!("consumers" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["consumers"] = [];
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * selected provider of a cardinality-one service
+             * @member
+             * @type {string | undefined}
+             */
+            this["active"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new InterfaceInfo instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {InterfaceInfo}
+     */
+    static createFrom($$source = {}) {
+        const $$createField6_0 = $$createType0;
+        const $$createField7_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("providers" in $$parsedSource) {
+            $$parsedSource["providers"] = $$createField6_0($$parsedSource["providers"]);
+        }
+        if ("consumers" in $$parsedSource) {
+            $$parsedSource["consumers"] = $$createField7_0($$parsedSource["consumers"]);
+        }
+        return new InterfaceInfo(/** @type {Partial<InterfaceInfo>} */($$parsedSource));
+    }
+}
+
+/**
+ * InterfaceProvide declares an implementation. Version 0 means "not stated" and
+ * is not checked against the definition. Default applies to services, Priority to
+ * hooks (ascending).
+ */
+export class InterfaceProvide {
+    /**
+     * Creates a new InterfaceProvide instance.
+     * @param {Partial<InterfaceProvide>} [$$source = {}] - The source object to create the InterfaceProvide.
+     */
+    constructor($$source = {}) {
+        if (!("interface" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["interface"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | undefined}
+             */
+            this["version"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["default"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | undefined}
+             */
+            this["priority"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["description"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new InterfaceProvide instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {InterfaceProvide}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new InterfaceProvide(/** @type {Partial<InterfaceProvide>} */($$parsedSource));
+    }
+}
+
+/**
+ * InterfaceReport is the registry as the Hub shows it.
+ */
+export class InterfaceReport {
+    /**
+     * Creates a new InterfaceReport instance.
+     * @param {Partial<InterfaceReport>} [$$source = {}] - The source object to create the InterfaceReport.
+     */
+    constructor($$source = {}) {
+        if (!("interfaces" in $$source)) {
+            /**
+             * @member
+             * @type {InterfaceInfo[]}
+             */
+            this["interfaces"] = [];
+        }
+        if (!("problems" in $$source)) {
+            /**
+             * @member
+             * @type {Problem[]}
+             */
+            this["problems"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new InterfaceReport instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {InterfaceReport}
+     */
+    static createFrom($$source = {}) {
+        const $$createField0_0 = $$createType13;
+        const $$createField1_0 = $$createType15;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("interfaces" in $$parsedSource) {
+            $$parsedSource["interfaces"] = $$createField0_0($$parsedSource["interfaces"]);
+        }
+        if ("problems" in $$parsedSource) {
+            $$parsedSource["problems"] = $$createField1_0($$parsedSource["problems"]);
+        }
+        return new InterfaceReport(/** @type {Partial<InterfaceReport>} */($$parsedSource));
+    }
+}
+
 export class Manifest {
     /**
      * Creates a new Manifest instance.
@@ -391,6 +701,31 @@ export class Manifest {
              */
             this["contributes"] = (new Contributes());
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Defines lists the interfaces this plugin owns: their kind, cardinality and version.
+             * @member
+             * @type {InterfaceDef[] | undefined}
+             */
+            this["defines"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Provides lists the interfaces this plugin implements: service methods, hook
+             * handlers, or event subscriptions.
+             * @member
+             * @type {InterfaceProvide[] | undefined}
+             */
+            this["provides"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Consumes lists the interfaces this plugin calls: services it uses, hooks it runs.
+             * @member
+             * @type {InterfaceConsume[] | undefined}
+             */
+            this["consumes"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -401,9 +736,12 @@ export class Manifest {
      * @returns {Manifest}
      */
     static createFrom($$source = {}) {
-        const $$createField5_0 = $$createType13;
-        const $$createField6_0 = $$createType15;
-        const $$createField7_0 = $$createType16;
+        const $$createField5_0 = $$createType17;
+        const $$createField6_0 = $$createType19;
+        const $$createField7_0 = $$createType20;
+        const $$createField8_0 = $$createType22;
+        const $$createField9_0 = $$createType24;
+        const $$createField10_0 = $$createType26;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("backend" in $$parsedSource) {
             $$parsedSource["backend"] = $$createField5_0($$parsedSource["backend"]);
@@ -413,6 +751,15 @@ export class Manifest {
         }
         if ("contributes" in $$parsedSource) {
             $$parsedSource["contributes"] = $$createField7_0($$parsedSource["contributes"]);
+        }
+        if ("defines" in $$parsedSource) {
+            $$parsedSource["defines"] = $$createField8_0($$parsedSource["defines"]);
+        }
+        if ("provides" in $$parsedSource) {
+            $$parsedSource["provides"] = $$createField9_0($$parsedSource["provides"]);
+        }
+        if ("consumes" in $$parsedSource) {
+            $$parsedSource["consumes"] = $$createField10_0($$parsedSource["consumes"]);
         }
         return new Manifest(/** @type {Partial<Manifest>} */($$parsedSource));
     }
@@ -454,7 +801,52 @@ export class Option {
 }
 
 /**
- * RoleContrib declares that this plugin provides a named service/role
+ * Problem is something the registry found missing or inconsistent for a plugin.
+ */
+export class Problem {
+    /**
+     * Creates a new Problem instance.
+     * @param {Partial<Problem>} [$$source = {}] - The source object to create the Problem.
+     */
+    constructor($$source = {}) {
+        if (!("pluginId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["pluginId"] = "";
+        }
+        if (!("interface" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["interface"] = "";
+        }
+        if (!("message" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["message"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Problem instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {Problem}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Problem(/** @type {Partial<Problem>} */($$parsedSource));
+    }
+}
+
+/**
+ * RoleContrib is the legacy form of a provides entry for a service
  * (e.g. "agent.runner", "llm.provider", "tools.provider").
  */
 export class RoleContrib {
@@ -500,7 +892,8 @@ export class RoleContrib {
 }
 
 /**
- * RoleProvider describes a running plugin providing a named role.
+ * RoleProvider describes a running plugin that provides an interface.
+ * (The name predates interfaces; Role is the interface name.)
  */
 export class RoleProvider {
     /**
@@ -542,6 +935,13 @@ export class RoleProvider {
              * @type {string | undefined}
              */
             this["description"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | undefined}
+             */
+            this["version"] = undefined;
         }
 
         Object.assign(this, $$source);
@@ -642,7 +1042,7 @@ export class Setting {
      * @returns {Setting}
      */
     static createFrom($$source = {}) {
-        const $$createField5_0 = $$createType18;
+        const $$createField5_0 = $$createType28;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("options" in $$parsedSource) {
             $$parsedSource["options"] = $$createField5_0($$parsedSource["options"]);
@@ -698,7 +1098,7 @@ export class Theme {
      * @returns {Theme}
      */
     static createFrom($$source = {}) {
-        const $$createField3_0 = $$createType19;
+        const $$createField3_0 = $$createType29;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("vars" in $$parsedSource) {
             $$parsedSource["vars"] = $$createField3_0($$parsedSource["vars"]);
@@ -747,7 +1147,7 @@ export class ToolGroup {
      * @returns {ToolGroup}
      */
     static createFrom($$source = {}) {
-        const $$createField2_0 = $$createType21;
+        const $$createField2_0 = $$createType31;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("tools" in $$parsedSource) {
             $$parsedSource["tools"] = $$createField2_0($$parsedSource["tools"]);
@@ -835,13 +1235,23 @@ const $$createType8 = $Create.Array($$createType7);
 const $$createType9 = HookContrib.createFrom;
 const $$createType10 = $Create.Array($$createType9);
 const $$createType11 = Manifest.createFrom;
-const $$createType12 = Backend.createFrom;
-const $$createType13 = $Create.Nullable($$createType12);
-const $$createType14 = UI.createFrom;
-const $$createType15 = $Create.Nullable($$createType14);
-const $$createType16 = Contributes.createFrom;
-const $$createType17 = Option.createFrom;
-const $$createType18 = $Create.Array($$createType17);
-const $$createType19 = $Create.Map($Create.Any, $Create.Any);
-const $$createType20 = ToolInfo.createFrom;
-const $$createType21 = $Create.Array($$createType20);
+const $$createType12 = InterfaceInfo.createFrom;
+const $$createType13 = $Create.Array($$createType12);
+const $$createType14 = Problem.createFrom;
+const $$createType15 = $Create.Array($$createType14);
+const $$createType16 = Backend.createFrom;
+const $$createType17 = $Create.Nullable($$createType16);
+const $$createType18 = UI.createFrom;
+const $$createType19 = $Create.Nullable($$createType18);
+const $$createType20 = Contributes.createFrom;
+const $$createType21 = InterfaceDef.createFrom;
+const $$createType22 = $Create.Array($$createType21);
+const $$createType23 = InterfaceProvide.createFrom;
+const $$createType24 = $Create.Array($$createType23);
+const $$createType25 = InterfaceConsume.createFrom;
+const $$createType26 = $Create.Array($$createType25);
+const $$createType27 = Option.createFrom;
+const $$createType28 = $Create.Array($$createType27);
+const $$createType29 = $Create.Map($Create.Any, $Create.Any);
+const $$createType30 = ToolInfo.createFrom;
+const $$createType31 = $Create.Array($$createType30);

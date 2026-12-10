@@ -1,0 +1,178 @@
+package contracts
+
+import "encoding/json"
+
+// ---- agent.runner (defined by core) ----
+
+// Part types core renders itself. Plugin-specific part types use
+// "plugin:<id>/<kind>" and need a plugin renderer.
+const (
+	PartText      = "text"
+	PartReasoning = "reasoning"
+	PartToolCall  = "tool_call"
+)
+
+// Part is one typed piece of a message.
+type Part struct {
+	ID   string         `json:"id"`
+	Type string         `json:"type"`
+	Text string         `json:"text,omitempty"`
+	Data map[string]any `json:"data,omitempty"`
+}
+
+// Message is a stored chat message, as core sends it to a runner.
+type Message struct {
+	ID     string         `json:"id"`
+	Role   string         `json:"role"` // "user" | "assistant"
+	Parts  []Part         `json:"parts"`
+	Text   string         `json:"text,omitempty"` // concatenated text parts
+	At     int64          `json:"at"`             // unix milliseconds
+	Source string         `json:"source,omitempty"`
+	Status string         `json:"status,omitempty"`
+	Error  string         `json:"error,omitempty"`
+	Meta   map[string]any `json:"meta,omitempty"`
+}
+
+// Session is a chat session, as core sends it to a runner. The last message is
+// the user's new turn; the assistant message being produced is not included.
+type Session struct {
+	ID        string         `json:"id"`
+	ProjectID string         `json:"projectId,omitempty"`
+	Title     string         `json:"title"`
+	Messages  []Message      `json:"messages"`
+	CreatedAt int64          `json:"createdAt"`
+	UpdatedAt int64          `json:"updatedAt"`
+	Meta      map[string]any `json:"meta,omitempty"`
+}
+
+// Project is a workspace folder.
+type Project struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	RootPath string `json:"rootPath"`
+}
+
+// RunRequest is the params of agent.run. The runner streams RunChunk payloads
+// with stream.event on StreamID and returns when the run is finished.
+type RunRequest struct {
+	StreamID string   `json:"streamId"`
+	Session  Session  `json:"session"`
+	Project  *Project `json:"project,omitempty"`
+}
+
+// RunResult is the result of agent.run. Core ignores it apart from the error.
+type RunResult struct {
+	OK    bool   `json:"ok"`
+	Model string `json:"model,omitempty"`
+	Steps int    `json:"steps,omitempty"`
+}
+
+// RunChunk types.
+const (
+	ChunkPartAdded   = "part.added"   // Part
+	ChunkPartDelta   = "part.delta"   // PartID, Delta: appended to the part's text
+	ChunkPartUpdated = "part.updated" // Part: replaces the part with the same id
+	ChunkMeta        = "meta"         // Key, Value: stored on the assistant message's meta
+)
+
+// RunChunk is one stream.event payload from a runner to core.
+type RunChunk struct {
+	Type   string `json:"type"`
+	Part   *Part  `json:"part,omitempty"`
+	PartID string `json:"partId,omitempty"`
+	Delta  string `json:"delta,omitempty"`
+	Key    string `json:"key,omitempty"`
+	Value  any    `json:"value,omitempty"`
+}
+
+// ---- tool_call part data (rendered by core) ----
+
+// Tool call statuses.
+const (
+	ToolRunning = "running"
+	ToolDone    = "done"
+	ToolError   = "error"
+)
+
+// ToolCallData is the Data of a "tool_call" part. Core's tool card renders it;
+// a runner reads it back to rebuild history.
+type ToolCallData struct {
+	CallID    string `json:"callId"`
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"` // JSON-encoded arguments, as the model produced them
+	Status    string `json:"status"`    // ToolRunning | ToolDone | ToolError
+	Output    string `json:"output,omitempty"`
+}
+
+// Map converts d to the generic form stored in Part.Data.
+func (d ToolCallData) Map() map[string]any {
+	return toMap(d)
+}
+
+// ParseToolCallData reads a tool_call part's Data. Missing fields stay empty.
+func ParseToolCallData(data map[string]any) ToolCallData {
+	var d ToolCallData
+	fromMap(data, &d)
+	return d
+}
+
+// ---- assistant message meta (written by a runner, read by UI plugins) ----
+
+// Message meta keys a runner sets with ChunkMeta. Core itself writes "durationMs".
+const (
+	MetaModel      = "model"      // string: model id that produced the reply
+	MetaUsage      = "usage"      // Usage
+	MetaSteps      = "steps"      // number: LLM calls in this run
+	MetaDurationMs = "durationMs" // number, written by core
+)
+
+// Usage is the token and cost total of one run, summed over its LLM calls.
+// Fields that are zero were not reported by the provider.
+type Usage struct {
+	PromptTokens         float64 `json:"prompt_tokens,omitempty"`
+	CompletionTokens     float64 `json:"completion_tokens,omitempty"`
+	TotalTokens          float64 `json:"total_tokens,omitempty"`
+	Cost                 float64 `json:"cost,omitempty"` // USD
+	CachedTokens         float64 `json:"cached_tokens,omitempty"`
+	CacheWriteTokens     float64 `json:"cache_write_tokens,omitempty"`
+	CacheReadInputTokens float64 `json:"cache_read_input_tokens,omitempty"`
+}
+
+// IsZero reports whether no field is set.
+func (u Usage) IsZero() bool { return u == Usage{} }
+
+// Add accumulates an OpenAI-style usage object as returned by llm.complete
+// (with cached tokens under prompt_tokens_details).
+func (u *Usage) Add(raw map[string]any) {
+	num := func(m map[string]any, k string) float64 {
+		v, _ := m[k].(float64)
+		return v
+	}
+	u.PromptTokens += num(raw, "prompt_tokens")
+	u.CompletionTokens += num(raw, "completion_tokens")
+	u.TotalTokens += num(raw, "total_tokens")
+	u.Cost += num(raw, "cost")
+	u.CacheReadInputTokens += num(raw, "cache_read_input_tokens")
+	if det, ok := raw["prompt_tokens_details"].(map[string]any); ok {
+		u.CachedTokens += num(det, "cached_tokens")
+		u.CacheWriteTokens += num(det, "cache_write_tokens")
+	}
+}
+
+func toMap(v any) map[string]any {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	var m map[string]any
+	_ = json.Unmarshal(b, &m)
+	return m
+}
+
+func fromMap(m map[string]any, dst any) {
+	b, err := json.Marshal(m)
+	if err != nil {
+		return
+	}
+	_ = json.Unmarshal(b, dst)
+}

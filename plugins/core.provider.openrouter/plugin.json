@@ -5,14 +5,10 @@
   "description": "Streams chat completions and tool calls via OpenRouter (DeepSeek, Claude, GPT, and more).",
   "apiVersion": "0",
   "backend": { "command": "bin/openrouter" },
+  "provides": [
+    { "interface": "llm.provider", "version": 1, "default": true, "description": "OpenRouter OpenAI-compatible API" }
+  ],
   "contributes": {
-    "roles": [
-      {
-        "role": "llm.provider",
-        "default": true,
-        "description": "OpenRouter OpenAI-compatible API"
-      }
-    ],
     "settings": [
       {
         "key": "apiKey",

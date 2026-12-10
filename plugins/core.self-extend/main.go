@@ -263,7 +263,9 @@ func guideFor(topic string) string {
 	case "manifest":
 		return `# ThinAgent Plugin Manifest (plugin.json)
 Every plugin is a directory containing plugin.json (id must match ^[a-z0-9][a-z0-9._-]*$, apiVersion MUST be "0").
-All parts (backend, ui, contributes) are optional:
+All parts (backend, ui, defines, provides, consumes, contributes) are optional.
+Interfaces: a plugin defines, provides (implements), and consumes (calls) named interfaces. The Hub shows unmet needs.
+The older contributes.roles / contributes.hooks / contributes.events lists still work as provides entries.
 - Theme-only plugin: only plugin.json with contributes.themes
 - UI-only plugin: plugin.json + ui/index.js (ES module exporting activate(api))
 - Backend plugin: plugin.json + backend process speaking newline-delimited JSON-RPC 2.0 on stdin/stdout
@@ -276,12 +278,22 @@ All parts (backend, ui, contributes) are optional:
   "apiVersion": "0",
   "backend": { "command": "node", "args": ["index.js"] }, // or "python", ["main.py"], or "bin/myexe"
   "ui": { "entry": "ui/index.js" },
+  "provides": [                                  // interfaces this plugin implements
+    { "interface": "tools.provider", "version": 1, "description": "..." }, // or "agent.runner", "llm.provider"
+    { "interface": "agent.beforeTurn", "version": 1, "priority": 50 },     // hook handler; or "chat.beforeSend", "tool.beforeCall"
+    { "interface": "run.finished", "version": 1 }                          // event subscription
+  ],
+  "consumes": [                                  // interfaces this plugin calls or runs
+    { "interface": "llm.provider", "version": 1 },
+    { "interface": "tools.provider", "version": 1, "optional": true }
+  ],
+  "defines": [                                   // interfaces this plugin owns, for other plugins
+    { "interface": "user.example.thing", "kind": "service", "cardinality": "one", "version": 1 } // kind: service|hook|event; cardinality: one|many
+  ],
   "contributes": {
     "themes":   [{ "id": "nord", "label": "Nord", "dark": true, "vars": { "bg": "#2e3440", ... } }],
     "commands": [{ "name": "ping", "description": "Reply pong" }],
-    "roles":    [{ "role": "tools.provider", "description": "..." }], // or "agent.runner", "llm.provider"
-    "hooks":    [{ "hook": "agent.beforeTurn", "priority": 50 }],      // or "chat.beforeSend", "tool.beforeCall"
-    "events":   ["run.finished"],                                      // or "*"
+    "events":   ["*"],                                                 // subscribe to every run event
     "settings": [
       { "key": "enabled", "type": "bool", "label": "Enabled", "default": true },
       { "key": "mode", "type": "enum", "label": "Mode", "default": "a", "options": [{"value":"a","label":"A"}] },
@@ -322,10 +334,10 @@ Host -> Plugin requests:
 - "initialize" { apiVersion, pluginDir, dataDir, cacheDir } -> {}   (REQUIRED: respond immediately on startup!)
 - "shutdown" null -> null                                  (exit cleanly)
 - "command.run" { command, args, sessionId } -> { text }   (for contributes.commands)
-- "tools.list" {} -> { tools: [OpenAI function schemas] }  (for role: "tools.provider")
+- "tools.list" {} -> { tools: [OpenAI function schemas] }  (when providing "tools.provider")
 - "tools.call" { name, arguments, projectRoot, projectId } -> { output, isError }
 - "hook.run" { hook, payload } -> { payload?, handled?, result? }
-- "event" { topic, payload }                               (notification for contributes.events)
+- "event" { topic, payload }                               (notification for each event interface provided)
 - Custom methods called by your own UI via api.call(method, params)
 
 Plugin -> Host requests:
@@ -333,8 +345,9 @@ Plugin -> Host requests:
 - "secrets.get" { key } -> { value, found }                (scoped to this plugin)
 - "sessions.list" / "session.get" { id } / "session.setMeta" { id, key, value }
 - "projects.list"
-- "service.list" { role } / "service.call" { role?, pluginId?, method, params }
-- "plugins.status" / "plugins.reload" { id }
+- "service.list" { interface } / "service.call" { interface?, pluginId?, method, params } / "service.stream" { interface?, pluginId?, method, streamId, params }
+- "hook.run" { hook, payload } -> { handled, pluginId, result }   (run a hook pipeline; failing handlers are skipped)
+- "plugins.status" (includes each plugin's interface problems) / "plugins.reload" { id }
 - "log" { message }`
 
 	case "themes":

@@ -1,0 +1,124 @@
+package contracts
+
+// ---- llm.provider (defined by core.agent-contracts) ----
+//
+// Methods:
+//   llm.complete CompleteRequest -> CompleteResult, streaming LLMChunk on StreamID
+//   models.list  ModelsListRequest -> []ModelInfo
+//
+// Messages and tools use the OpenAI chat-completions format. The provider reads
+// its own model setting unless CompleteRequest.Model is set.
+
+// ChatMessage is one OpenAI-format chat message.
+type ChatMessage struct {
+	Role       string     `json:"role"`    // system | user | assistant | tool
+	Content    any        `json:"content"` // usually a string
+	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string     `json:"tool_call_id,omitempty"`
+}
+
+// ToolCall is a function call requested by the model.
+type ToolCall struct {
+	ID       string           `json:"id"`
+	Type     string           `json:"type"` // "function"
+	Function ToolCallFunction `json:"function"`
+}
+
+type ToolCallFunction struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"` // JSON-encoded object
+}
+
+// ToolDef is an OpenAI-format function tool definition.
+type ToolDef struct {
+	Type     string      `json:"type"` // "function"
+	Function ToolDefFunc `json:"function"`
+}
+
+type ToolDefFunc struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Parameters  any    `json:"parameters,omitempty"` // JSON Schema
+}
+
+// CompleteRequest is the params of llm.complete.
+type CompleteRequest struct {
+	StreamID string        `json:"streamId"`
+	Model    string        `json:"model,omitempty"`
+	Messages []ChatMessage `json:"messages"`
+	Tools    []ToolDef     `json:"tools,omitempty"`
+}
+
+// CompleteResult is the result of llm.complete.
+type CompleteResult struct {
+	Model     string         `json:"model"`
+	Content   string         `json:"content"`
+	Reasoning string         `json:"reasoning,omitempty"`
+	ToolCalls []ToolCall     `json:"toolCalls,omitempty"`
+	Usage     map[string]any `json:"usage,omitempty"` // OpenAI-style usage object; see Usage.Add
+}
+
+// LLMChunk types.
+const (
+	ChunkTextDelta      = "text.delta"
+	ChunkReasoningDelta = "reasoning.delta"
+)
+
+// LLMChunk is one stream.event payload from llm.complete.
+type LLMChunk struct {
+	Type  string `json:"type"`
+	Delta string `json:"delta"`
+}
+
+// models.list sort keys. A provider may ignore the sort.
+const (
+	SortMostPopular = "most-popular"
+	SortNewest      = "newest"
+	SortTopWeekly   = "top-weekly"
+)
+
+// ModelsListRequest is the params of models.list.
+type ModelsListRequest struct {
+	Sort    string `json:"sort,omitempty"`
+	Refresh bool   `json:"refresh,omitempty"` // bypass the provider's cache
+}
+
+// ModelInfo is one row of models.list. Only ID and Name are required.
+type ModelInfo struct {
+	ID               string   `json:"id"`
+	Name             string   `json:"name"`
+	ContextLength    int      `json:"contextLength,omitempty"`
+	Created          int64    `json:"created,omitempty"` // unix seconds
+	PromptPrice      string   `json:"promptPrice,omitempty"`
+	CompletionPrice  string   `json:"completionPrice,omitempty"`
+	InputModalities  []string `json:"inputModalities,omitempty"`
+	OutputModalities []string `json:"outputModalities,omitempty"`
+	// Categories: text, image, video, speech, decisions, embeddings, rerank,
+	// transcription, audio.
+	Categories []string `json:"categories,omitempty"`
+}
+
+// ---- tools.provider (defined by core.agent-contracts) ----
+//
+// Methods:
+//   tools.list {} -> ToolsListResult
+//   tools.call ToolCallRequest -> ToolCallResult
+//
+// Every running provider is used. When two providers offer the same tool name,
+// a runner should keep the first (providers are listed defaults first, then by id).
+
+type ToolsListResult struct {
+	Tools []ToolDef `json:"tools"`
+}
+
+type ToolCallRequest struct {
+	Name        string `json:"name"`
+	Arguments   string `json:"arguments"` // JSON-encoded object
+	ProjectRoot string `json:"projectRoot,omitempty"`
+	ProjectID   string `json:"projectId,omitempty"`
+}
+
+type ToolCallResult struct {
+	Output  string `json:"output"`
+	IsError bool   `json:"isError,omitempty"`
+}

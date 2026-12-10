@@ -5,13 +5,10 @@
   "description": "Minimal coding toolset (read_file, write_file, edit_file, list_dir, run_shell) scoped to the active project.",
   "apiVersion": "0",
   "backend": { "command": "bin/devtools" },
+  "provides": [
+    { "interface": "tools.provider", "version": 1, "description": "Local filesystem and shell tools" }
+  ],
   "contributes": {
-    "roles": [
-      {
-        "role": "tools.provider",
-        "description": "Local filesystem and shell tools"
-      }
-    ],
     "settings": [
       {
         "key": "shellTimeoutSec",
