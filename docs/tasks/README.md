@@ -11,7 +11,7 @@ Finished tasks move to [`docs/archive/tasks/`](../archive/).
 
 | Task | Status |
 |---|---|
-| [Plugin interface model](active/2026-12-10-plugin-interface-model.md) | Slices 1–2 done; slice 3 next (task 1 below) |
+| [Plugin interface model](active/2026-12-10-plugin-interface-model.md) | Slices 1–3 done; slice 4 next (task 1 below) |
 
 ## Proposed
 

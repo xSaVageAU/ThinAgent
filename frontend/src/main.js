@@ -42,12 +42,6 @@ const modeButtons = Array.from(document.querySelectorAll(".mode-btn"));
 const sessionList = document.getElementById("session-list");
 const chatTitle = document.getElementById("chat-title");
 const chatProject = document.getElementById("chat-project");
-const chatSource = document.createElement("span");
-chatSource.className = "chat-source-pill";
-chatSource.hidden = true;
-if (chatProject?.parentNode) {
-    chatProject.insertAdjacentElement("afterend", chatSource);
-}
 const thread = document.getElementById("thread");
 const messages = document.getElementById("messages");
 const composer = document.getElementById("composer");
@@ -88,9 +82,9 @@ const activeId = () => active?.id ?? null;
 const activeRun = () => (activeId() ? activeRuns.get(activeId()) ?? null : null);
 const projectById = (id) => projects.find((p) => p.id === id) ?? null;
 const isProjectSession = (s) => Boolean(s?.projectId && projectById(s.projectId));
-// Delegated A2A sessions are owned by the A2A mode, not Chats/Projects.
-const isA2ASession = (s) => Boolean(s?.meta?.["a2a.source"]);
-const isChatSession = (s) => !isProjectSession(s) && !isA2ASession(s);
+// Sessions a plugin started for itself (meta.owner) belong to that plugin, not Chats/Projects.
+const isOwnedSession = (s) => typeof s?.meta?.owner === "string" && s.meta.owner !== "";
+const isChatSession = (s) => !isProjectSession(s) && !isOwnedSession(s);
 
 function isNearBottom() {
     return messages.scrollHeight - messages.scrollTop - messages.clientHeight < 90;
@@ -102,25 +96,12 @@ function scrollToBottom() {
 
 // ----- Sidebar Rendering ---------------------------------------------------
 
-function formatDelegatedSource(meta) {
-    const raw = meta?.["a2a.source"];
-    if (!raw || typeof raw !== "string") return "";
-    const s = raw.trim().toLowerCase();
-    if (!s) return "";
-    if (s === "antigravity") return "Antigravity";
-    if (s === "claude-code" || s === "claude") return "Claude Code";
-    if (s === "a2a" || s === "mcp") return "A2A";
-    return raw.trim();
-}
-
 function makeSessionRow(s) {
     const row = document.createElement("div");
     const isLive = activeRuns.has(s.id);
-    const sourceLabel = formatDelegatedSource(s.meta);
     row.className = "session"
         + (s.id === activeId() ? " active" : "")
-        + (isLive ? " streaming" : "")
-        + (sourceLabel ? " delegated" : "");
+        + (isLive ? " streaming" : "");
 
     const main = document.createElement("button");
     main.type = "button";
@@ -133,14 +114,6 @@ function makeSessionRow(s) {
         dot.className = "session-live-dot";
         dot.setAttribute("aria-label", "Streaming");
         main.append(dot);
-    }
-
-    if (sourceLabel) {
-        const badge = document.createElement("span");
-        badge.className = "session-badge";
-        badge.textContent = "A2A";
-        badge.title = `Delegated via A2A (${sourceLabel})`;
-        main.append(badge);
     }
 
     const title = document.createElement("span");
@@ -249,7 +222,7 @@ function renderSidebar() {
         if (!collapsed) {
             const list = document.createElement("div");
             list.className = "project-sessions";
-            const items = summaries.filter((s) => s.projectId === p.id && !isA2ASession(s));
+            const items = summaries.filter((s) => s.projectId === p.id && !isOwnedSession(s));
             if (items.length === 0) {
                 const none = document.createElement("div");
                 none.className = "project-empty";
@@ -628,15 +601,6 @@ function renderChatHeader() {
     } else {
         chatProject.hidden = true;
     }
-
-    const sourceLabel = formatDelegatedSource(active?.meta);
-    if (sourceLabel) {
-        chatSource.textContent = sourceLabel === "A2A" ? "A2A" : `A2A · ${sourceLabel}`;
-        chatSource.title = `Delegated session from ${sourceLabel} (contextId: ${active.id})`;
-        chatSource.hidden = false;
-    } else {
-        chatSource.hidden = true;
-    }
 }
 
 function renderChatFull() {
@@ -644,25 +608,6 @@ function renderChatFull() {
     thread.replaceChildren();
     msgNodes.clear();
     renderedSessionId = activeId();
-
-    const sourceLabel = formatDelegatedSource(active?.meta);
-    if (sourceLabel) {
-        const banner = document.createElement("div");
-        banner.className = "session-banner";
-        const left = document.createElement("div");
-        left.className = "session-banner-text";
-        const strong = document.createElement("strong");
-        strong.textContent = sourceLabel === "A2A" ? "Delegated via A2A" : `Delegated by ${sourceLabel}`;
-        const note = document.createElement("span");
-        note.textContent = "External agent session — monitor live or jump in anytime.";
-        left.append(strong, note);
-        const idTag = document.createElement("code");
-        idTag.className = "session-banner-id";
-        idTag.textContent = active.id;
-        idTag.title = "A2A contextId / ThinAgent sessionId";
-        banner.append(left, idTag);
-        thread.append(banner);
-    }
 
     const list = active?.messages ?? [];
     if (list.length === 0) {
@@ -867,7 +812,7 @@ function setMode(next) {
     if (next !== "chats" && next !== "projects") return;
     if (next === mode) return;
     applyMode(next);
-    const inMode = (s) => (mode === "projects" ? isProjectSession(s) && !isA2ASession(s) : isChatSession(s));
+    const inMode = (s) => (mode === "projects" ? isProjectSession(s) && !isOwnedSession(s) : isChatSession(s));
     const recent = summaries.find(inMode);
     if (recent) selectSession(recent.id);
     else startNewChat(mode === "projects" ? projects[0]?.id ?? "" : "");
@@ -931,7 +876,7 @@ async function deleteProject(id) {
     await Promise.all([refreshProjects(), refreshSessions()]);
     if (mode === "projects" && !active) {
         if (!activeDetached && draftProjectId && projectById(draftProjectId)) return render();
-        const recent = summaries.find((s) => isProjectSession(s) && !isA2ASession(s));
+        const recent = summaries.find((s) => isProjectSession(s) && !isOwnedSession(s));
         if (recent) return selectSession(recent.id);
         return startNewChat(projects[0]?.id ?? "");
     }
@@ -971,7 +916,7 @@ async function sendOrStop() {
     startingRun = true;
     bufferedEvents = [];
     try {
-        const start = await Chat.StartRun(activeId() ?? "", active ? active.projectId ?? "" : draftProjectId, text);
+        const start = await Chat.StartRun(activeId() ?? "", active ? active.projectId ?? "" : draftProjectId, text, null);
         active = start.session;
         activeRuns.set(start.session.id, {runId: start.runId, sessionId: start.session.id, messageId: start.messageId});
         freshId = start.session.messages.at(-2)?.id ?? null;

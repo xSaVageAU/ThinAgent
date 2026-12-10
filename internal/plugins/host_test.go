@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/thinagent-project/thinagent/internal/procreg"
+	"github.com/thinagent-project/thinagent/pkg/contracts"
 	"github.com/thinagent-project/thinagent/pkg/sdk"
 )
 
@@ -41,6 +42,17 @@ func TestMain(m *testing.M) {
 			}
 			go func() { _ = cmd.Wait() }()
 			return map[string]any{"pid": cmd.Process.Pid}, nil
+		}
+		if method == "agent.run" {
+			// Acts as an agent.runner whose reply is its own plugin id.
+			var req contracts.RunRequest
+			if err := json.Unmarshal(params, &req); err != nil {
+				return nil, err
+			}
+			id := filepath.Base(host.PluginDir())
+			_ = host.EmitStream(req.StreamID, contracts.RunChunk{Type: contracts.ChunkPartAdded,
+				Part: &contracts.Part{ID: "p1", Type: contracts.PartText, Text: id}})
+			return contracts.RunResult{OK: true}, nil
 		}
 		if method == "hook.run" {
 			// Plugins named hook.fail* fail; others append their id to payload.seen.

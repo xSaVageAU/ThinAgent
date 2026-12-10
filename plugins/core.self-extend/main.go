@@ -345,6 +345,8 @@ Plugin -> Host requests:
 - "secrets.get" { key } -> { value, found }                (scoped to this plugin)
 - "sessions.list" / "session.get" { id } / "session.setMeta" { id, key, value }
 - "projects.list"
+- "chat.startRun" { sessionId?, projectId?, text, bindings?: { "agent.runner": "plugin.id" }, owned?, ownerLabel? } -> { runId, messageId, session }
+    (bindings stick to the session; owned sessions are left out of Chats/Projects; show them yourself)
 - "service.list" { interface } / "service.call" { interface?, pluginId?, method, params } / "service.stream" { interface?, pluginId?, method, streamId, params }
 - "hook.run" { hook, payload } -> { handled, pluginId, result }   (run a hook pipeline; failing handlers are skipped)
 - "plugins.status" (includes each plugin's interface problems) / "plugins.reload" { id }

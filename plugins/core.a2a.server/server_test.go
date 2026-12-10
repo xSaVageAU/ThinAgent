@@ -47,7 +47,7 @@ func (f *fakeBackend) CreateProject(name, rootPath string) (thinagentProject, er
 	return p, nil
 }
 
-func (f *fakeBackend) StartRun(sessionID, projectID, text string) (thinagentRunStart, error) {
+func (f *fakeBackend) StartRun(sessionID, projectID, text, _ string) (thinagentRunStart, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.seq++

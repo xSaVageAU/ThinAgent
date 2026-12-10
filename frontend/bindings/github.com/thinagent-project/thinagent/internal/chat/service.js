@@ -13,6 +13,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as contracts$0 from "../../pkg/contracts/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 /**
@@ -141,10 +145,11 @@ export function SendMessage(sessionID, text) {
  * @param {string} sessionID
  * @param {string} projectID
  * @param {string} text
+ * @param {contracts$0.StartRunOptions | null} opts
  * @returns {$CancellablePromise<$models.RunStart>}
  */
-export function StartRun(sessionID, projectID, text) {
-    return $Call.ByID(2701251174, sessionID, projectID, text).then(/** @type {($result: any) => any} */(($result) => {
+export function StartRun(sessionID, projectID, text, opts) {
+    return $Call.ByID(2701251174, sessionID, projectID, text, opts).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType7($result);
     }));
 }

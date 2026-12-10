@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/thinagent-project/thinagent/internal/procreg"
+	"github.com/thinagent-project/thinagent/pkg/contracts"
 	"github.com/thinagent-project/thinagent/pkg/rpc"
 )
 
@@ -43,7 +44,8 @@ type Deps struct {
 	// CreateProject creates a new workspace project.
 	CreateProject func(name, rootPath string) (any, error)
 	// StartRun starts an async chat run (creating a session when sessionID is empty).
-	StartRun func(sessionID, projectID, text string) (any, error)
+	// opts may be nil.
+	StartRun func(sessionID, projectID, text string, opts *contracts.StartRunOptions) (any, error)
 	// CancelRun cancels an active run by ID.
 	CancelRun func(runID string) error
 	// ActiveRuns returns the list of currently streaming runs.

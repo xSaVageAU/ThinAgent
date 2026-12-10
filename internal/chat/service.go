@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/thinagent-project/thinagent/pkg/contracts"
 )
 
 const titleMax = 48
@@ -32,6 +34,7 @@ type Service struct {
 	// Non-bound fields (Wails only binds exported methods).
 	Responder  StreamResponder
 	Commands   CommandRunner
+	Bindings   BindingChecker
 	Hooks      HookRunner
 	OnEvent    func(RunEvent)
 	PickFolder func() (string, error)
@@ -39,6 +42,11 @@ type Service struct {
 	mu        sync.Mutex
 	runs      map[string]*activeRunState // runID -> state
 	bySession map[string]*activeRunState // sessionID -> state
+}
+
+// BindingChecker validates that pluginID can serve iface for a session binding.
+type BindingChecker interface {
+	CheckBinding(iface, pluginID string) error
 }
 
 // HookRunner executes named hook pipelines contributed by plugins.
@@ -224,7 +232,7 @@ func (s *Service) CancelRun(runID string) error {
 
 // StartRun appends the user message, creates a streaming assistant message,
 // starts the responder asynchronously, and returns immediately.
-func (s *Service) StartRun(sessionID, projectID, text string) (RunStart, error) {
+func (s *Service) StartRun(sessionID, projectID, text string, opts *contracts.StartRunOptions) (RunStart, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return RunStart{}, errors.New("message is empty")
@@ -258,6 +266,9 @@ func (s *Service) StartRun(sessionID, projectID, text string) (RunStart, error) 
 		if sess, err = s.store.Get(sessionID); err != nil {
 			return RunStart{}, err
 		}
+	}
+	if err := s.applyRunOptions(&sess, opts); err != nil {
+		return RunStart{}, err
 	}
 
 	userMsgID := newID()
@@ -332,7 +343,7 @@ func (s *Service) StartRun(sessionID, projectID, text string) (RunStart, error) 
 
 // SendMessage is a synchronous convenience wrapper around StartRun (waits for the run to finish).
 func (s *Service) SendMessage(sessionID, text string) (Session, error) {
-	start, err := s.StartRun(sessionID, "", text)
+	start, err := s.StartRun(sessionID, "", text, nil)
 	if err != nil {
 		return Session{}, err
 	}
@@ -579,4 +590,78 @@ func titleFrom(text string) string {
 		return line
 	}
 	return string([]rune(line)[:titleMax-1]) + "…"
+}
+
+// applyRunOptions validates opts and records them in the session's meta.
+// Bindings merge into the session's existing ones; an empty plugin id removes one.
+func (s *Service) applyRunOptions(sess *Session, opts *contracts.StartRunOptions) error {
+	if opts == nil {
+		return nil
+	}
+	for iface, pid := range opts.Bindings {
+		if iface == "" {
+			return errors.New("binding: empty interface name")
+		}
+		if pid == "" {
+			continue
+		}
+		if s.Bindings == nil {
+			return errors.New("bindings are not available")
+		}
+		if err := s.Bindings.CheckBinding(iface, pid); err != nil {
+			return err
+		}
+	}
+	if sess.Meta == nil {
+		sess.Meta = map[string]any{}
+	}
+	if len(opts.Bindings) > 0 {
+		merged := SessionBindings(*sess)
+		for iface, pid := range opts.Bindings {
+			if pid == "" {
+				delete(merged, iface)
+			} else {
+				merged[iface] = pid
+			}
+		}
+		if len(merged) == 0 {
+			delete(sess.Meta, contracts.SessionMetaBindings)
+		} else {
+			stored := make(map[string]any, len(merged))
+			for k, v := range merged {
+				stored[k] = v
+			}
+			sess.Meta[contracts.SessionMetaBindings] = stored
+		}
+	}
+	if opts.Owner != "" {
+		sess.Meta[contracts.SessionMetaOwner] = opts.Owner
+	}
+	if opts.OwnerLabel != "" {
+		sess.Meta[contracts.SessionMetaOwnerLabel] = opts.OwnerLabel
+	}
+	if len(sess.Meta) == 0 {
+		sess.Meta = nil
+	}
+	return nil
+}
+
+// SessionBindings returns the session's interface bindings (interface -> plugin id).
+func SessionBindings(sess Session) map[string]string {
+	out := map[string]string{}
+	switch b := sess.Meta[contracts.SessionMetaBindings].(type) {
+	case map[string]any:
+		for k, v := range b {
+			if s, ok := v.(string); ok && s != "" {
+				out[k] = s
+			}
+		}
+	case map[string]string:
+		for k, v := range b {
+			if v != "" {
+				out[k] = v
+			}
+		}
+	}
+	return out
 }

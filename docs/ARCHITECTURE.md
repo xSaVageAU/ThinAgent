@@ -47,7 +47,7 @@ Go (`internal/`):
 | Settings | Flat dotted-key JSON store (`appearance.*`, `plugin.<id>.*`, `role.<interface>`, `models.*`, `plugins.disabled`) | `internal/settings` |
 | Secrets | Per-plugin credentials, DPAPI-encrypted | `internal/secrets` |
 | Ops | Data layout, child-process registry and orphan reaping, name/version constants | `internal/paths`, `internal/procreg`, `internal/appinfo` |
-| Wiring | Window, Wails services, folder dialog, delegation of runs to the active `agent.runner` | `main.go` |
+| Wiring | Window, Wails services, folder dialog; runs go to `plugins.AgentResponder` (`internal/plugins/runner.go`) | `main.go` |
 
 `pkg/rpc` is the JSON-RPC peer, `pkg/sdk` is the Go plugin SDK, and `pkg/contracts` holds the wire
 types of every interface. All three are importable by plugins.
@@ -161,7 +161,7 @@ Plugin to host, with the scope the host actually enforces:
 | `sessions.list`, `session.get` | All sessions, full content |
 | `session.setMeta` | Any session, any key |
 | `projects.list`, `projects.create` | All projects; can create any path |
-| `chat.startRun` `{sessionId, projectId, text}`, `chat.cancelRun`, `chat.activeRuns` | Any run |
+| `chat.startRun` `{sessionId, projectId, text, bindings?, owned?, ownerLabel?}`, `chat.cancelRun`, `chat.activeRuns` | Any session and run. `owned` makes the caller the session's owner; it cannot name another plugin |
 | `settings.get` | Own `plugin.<id>.*` keys only |
 | `secrets.get` | Own plugin id only |
 | `service.list` `{interface}`, `service.call`, `service.stream` `{interface?, pluginId?, method, params}` | Any running plugin and any method. With `interface` the selected provider is used (see [Resolution](#resolution)); with `pluginId` the selection is bypassed. `role` is accepted as the old name of `interface` |
@@ -281,8 +281,8 @@ without `core.agent` installed. Version 1 everywhere.
 ### Contracts
 
 **`agent.runner`** (`pkg/contracts/run.go`). For each run core calls `agent.run` `RunRequest
-{streamId, session, project}` on the selected runner. The session's last message is the user's
-new turn. The runner sends `stream.event` chunks (`RunChunk`) on `streamId` and returns when done:
+{streamId, session, project}` on the session's runner (see "Runs and sessions" below).
+The session's last message is the user's new turn. The runner sends `stream.event` chunks (`RunChunk`) on `streamId` and returns when done:
 
 | Chunk `type` | Fields | Effect |
 |---|---|---|
@@ -304,8 +304,27 @@ Data shapes written by a runner and read elsewhere:
   `completion_tokens`, `total_tokens`, `cost`, `cached_tokens`, `cache_write_tokens`,
   `cache_read_input_tokens`, summed over the run, zero fields omitted), `steps` (LLM calls).
   Read by `core.session-info`. Core itself writes `durationMs`.
+- Assistant message `meta.runner`: the plugin id of the runner that produced the reply. Written by
+  core.
 - Session `meta.systemPromptSnapshot`: the first turn's system prompt, reused byte for byte so
   provider prompt caches keep working.
+
+**Runs and sessions** (`pkg/contracts/run.go`). Core's `StartRun` (frontend) and the host method
+`chat.startRun` take optional `StartRunOptions`, stored in the session's meta and kept for later
+runs of the session:
+
+- `bindings` (session `meta.bindings`): interface → plugin id, for example
+  `{"agent.runner": "my.runner"}`. Each binding is checked when given: the plugin must be running
+  and provide that service at the defined version; hooks, events, and `many` services cannot be
+  bound. New bindings merge into the session's; an empty id removes one. Core honours
+  `agent.runner`: a bound session always runs on that runner, and if it is not running the run
+  fails with an error rather than using another loop. An unbound session uses the selected
+  runner, and the echo responder when none is running. A runner may honour other bindings itself
+  by reading the session meta and passing `pluginId`; `core.agent` does not yet.
+- `owner` and `ownerLabel` (session meta): the plugin that started the session for itself, and
+  a short name for where it came from. The default shell leaves owned sessions out of Chats
+  and Projects; the owner shows them itself (the A2A mode does). `ownerLabel` is for the owner's own
+  display and for any other view that lists sessions.
 
 **`llm.provider`** (`pkg/contracts/llm.go`).
 
@@ -393,25 +412,25 @@ Everything is under `<UserConfigDir>/ThinAgent`, or `$THINAGENT_DATA_DIR`:
 `core.a2a.server` listens on `127.0.0.1` (default port 19420) so external agents can send
 messages, stream runs, inspect tasks, and list projects. A bearer token is optional. It can create
 a project from a path (`autoCreateProject`). Its mode shows server status and delegated sessions;
-those sessions carry `meta["a2a.source"]` and are hidden from the default sidebar.
+it starts those sessions as their owner (`ownerLabel` names the delegating agent), so the
+default sidebar lists them apart. On start it claims sessions delegated before owners existed
+(those with only `meta["a2a.source"]`).
 
 ## Known gaps
 
-Where the code falls short of [`VISION.md`](VISION.md). Items 1, 2, 3, and 5 are the rest of the
+Where the code falls short of [`VISION.md`](VISION.md). Items 1, 2, and 4 are the rest of the
 [plugin interface model](tasks/active/2026-12-10-plugin-interface-model.md) task.
 
 1. **Core knows plugin vocabulary.** The model picker hardcodes the `llm.provider` contract; the
-   Hub's tool list (`Host.Tools`) calls `tools.provider` directly; `main.js` hardcodes
-   `a2a.source`.
+   Hub's tool list (`Host.Tools`) calls `tools.provider` directly.
 2. **Plugin UI cannot reach other plugins.** `api.call` is own-backend only.
-3. **Runner selection is global.** `chat.startRun` cannot choose a runner per run or session.
-4. **The host API is wider than intended.** `stream.event` has no ownership check; `hook.run` has
+3. **The host API is wider than intended.** `stream.event` has no ownership check; `hook.run` has
    no re-entrancy guard; any plugin can run any hook, not only the ones it consumes.
-5. **Core's host methods are not interfaces.** `sessions.*`, `chat.*`, `settings.*` and the rest
+4. **Core's host methods are not interfaces.** `sessions.*`, `chat.*`, `settings.*` and the rest
    are a fixed switch in `hostapi.go`, outside the registry.
-6. **Bundled plugins are not packaged.** The binary embeds only the frontend. Without a `plugins/`
+5. **Bundled plugins are not packaged.** The binary embeds only the frontend. Without a `plugins/`
    folder next to it, the app is an echo shell.
-7. **User plugins cannot override bundled ones.** Bundled directories are searched first and
+6. **User plugins cannot override bundled ones.** Bundled directories are searched first and
    duplicates are dropped without a message.
-8. **A crashed backend stays failed** until one of its files changes or it is reloaded by hand.
-9. **Self-extension cannot build compiled backends** and cannot read a plugin's logs.
+7. **A crashed backend stays failed** until one of its files changes or it is reloaded by hand.
+8. **Self-extension cannot build compiled backends** and cannot read a plugin's logs.

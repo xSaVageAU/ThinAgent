@@ -32,3 +32,4 @@
 | 28 | 2026-12-10 | The agent-domain interfaces (`llm.provider`, `tools.provider`, `agent.beforeTurn`, `tool.beforeCall`) are defined by `core.agent-contracts`, a manifest-only plugin, with Go types in `pkg/contracts`, so a second runner does not depend on `core.agent` | accepted, implemented |
 | 29 | 2026-12-10 | A failing hook handler is skipped and logged; the rest of the pipeline still runs | accepted, implemented |
 | 30 | 2026-12-10 | Keep the `core.` prefix on bundled plugin ids for now: renaming needs a data migration and nothing requires it | accepted (deferred) |
+| 31 | 2026-12-10 | Interface bindings are per session, given on `StartRun` and kept for later runs. A session bound to a runner that is not running fails instead of falling back. Sessions can have an owner plugin (`meta.owner`), which replaces core's knowledge of `a2a.source` | accepted, implemented |

@@ -86,7 +86,7 @@ func TestProjectsLifecycle(t *testing.T) {
 	if p.Name != "my-app" {
 		t.Fatalf("want default name my-app, got %q", p.Name)
 	}
-	start, err := svc.StartRun("", p.ID, "check project")
+	start, err := svc.StartRun("", p.ID, "check project", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,14 +150,14 @@ func TestStreamingAndCancel(t *testing.T) {
 		}
 	}
 
-	start, err := svc.StartRun("", "", "long task")
+	start, err := svc.StartRun("", "", "long task", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	<-br.started
 
 	// Overlapping run on same session must be rejected.
-	if _, err := svc.StartRun(start.Session.ID, "", "overlap"); err != ErrRunActive {
+	if _, err := svc.StartRun(start.Session.ID, "", "overlap", nil); err != ErrRunActive {
 		t.Fatalf("want ErrRunActive, got %v", err)
 	}
 

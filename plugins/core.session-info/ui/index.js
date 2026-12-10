@@ -186,8 +186,14 @@ export function activate(api) {
                 (m.provides ?? []).find((x) => x.interface === "agent.runner") ??
                 (m.contributes?.roles ?? []).find((r) => r.role === "agent.runner");
             const runners = (ctx.plugins ?? []).filter((p) => p.state === "running" && runnerEntry(p.manifest));
-            const selectedId = ctx.getSetting?.("role.agent.runner");
+            // The runner that produced the last reply (meta.runner), else the session's binding,
+            // else the global selection.
+            const lastRunner = [...(ctx.session?.messages ?? [])].reverse().find((m) => m.meta?.runner)?.meta?.runner;
+            const selectedId =
+                lastRunner ?? ctx.session?.meta?.bindings?.["agent.runner"] ?? ctx.getSetting?.("role.agent.runner");
+            const ranBy = (ctx.plugins ?? []).find((p) => p.manifest.id === lastRunner);
             const agent =
+                ranBy ??
                 runners.find((p) => p.manifest.id === selectedId) ??
                 runners.find((p) => runnerEntry(p.manifest).default) ??
                 runners[0];

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/thinagent-project/thinagent/internal/procreg"
+	"github.com/thinagent-project/thinagent/pkg/contracts"
 	"github.com/thinagent-project/thinagent/pkg/rpc"
 )
 
@@ -62,15 +63,15 @@ func (h *Host) handleHostCall(ctx context.Context, pluginID, method string, para
 		if h.deps.StartRun == nil {
 			return nil, errors.New("unavailable")
 		}
-		var a struct {
-			SessionID string `json:"sessionId"`
-			ProjectID string `json:"projectId"`
-			Text      string `json:"text"`
-		}
+		var a contracts.StartRunRequest
 		if err := json.Unmarshal(params, &a); err != nil {
 			return nil, err
 		}
-		return h.deps.StartRun(a.SessionID, a.ProjectID, a.Text)
+		opts := &contracts.StartRunOptions{Bindings: a.Bindings, OwnerLabel: a.OwnerLabel}
+		if a.Owned {
+			opts.Owner = pluginID
+		}
+		return h.deps.StartRun(a.SessionID, a.ProjectID, a.Text, opts)
 	case "chat.cancelRun":
 		if h.deps.CancelRun == nil {
 			return nil, errors.New("unavailable")

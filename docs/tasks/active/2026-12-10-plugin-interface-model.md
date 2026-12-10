@@ -1,6 +1,6 @@
 # Plugin interface model
 
-**Status:** Active (slices 1–2 done; slice 3 next)
+**Status:** Active (slices 1–3 done; slice 4 next)
 **Created:** 2026-12-10
 **Area:** `internal/plugins`, `pkg/sdk`, `frontend/src/plugins.js`, manifests of every bundled plugin
 **Depends on:** none
@@ -22,7 +22,17 @@
 - Decisions 27–30 in `docs/DECISIONS.md` answer the definer, naming, versioning, and prefix
   questions below.
 
-Next: slice 3 (per-run binding), then slice 4 (UI service access).
+**Slice 3 is done** (2026-12-10).
+
+- `StartRun` / `chat.startRun` take `bindings` and an owner, stored in session meta and kept for
+  later runs. Core honours the `agent.runner` binding; a bound session whose runner is not running
+  fails instead of using another loop. Each reply records its runner in `meta.runner`.
+- Runner dispatch moved from `main.go` to `internal/plugins/runner.go` (`AgentResponder`), with tests.
+- Session ownership (`meta.owner`, `meta.ownerLabel`) replaces core's `a2a.source` check. The A2A
+  server sets the owner when it starts a run and claims older sessions on start.
+- Decision 31 in `docs/DECISIONS.md`.
+
+Next: slice 4 (UI service access).
 
 ## Why this exists
 
@@ -176,8 +186,8 @@ Slices 1 to 4 are the foundation. 5 is the test that the foundation is right. 6 
 - Every interface in the inventory has a written contract and a declared definer.
 - A second runner and a mode-driven run work without touching core or `core.agent`.
 - The Hub shows unmet dependencies and hooks that nothing runs.
-- `docs/ARCHITECTURE.md` "Known gaps" items 1, 2, 3, and 5 are closed (the list was renumbered
-  when slice 2 closed the first three).
+- The interface-model items in `docs/ARCHITECTURE.md` "Known gaps" are closed (core vocabulary, UI
+  access to other plugins, core's host methods as interfaces).
 
 ## References
 

@@ -1,9 +1,7 @@
 package main
 
 import (
-	"context"
 	"embed"
-	"encoding/json"
 	"log"
 	"os"
 	"path/filepath"
@@ -71,8 +69,8 @@ func main() {
 		SetSessionMeta: store.SetSessionMeta,
 		Projects:       func() (any, error) { return chatSvc.ListProjects() },
 		CreateProject:  func(name, rootPath string) (any, error) { return chatSvc.CreateProject(name, rootPath) },
-		StartRun: func(sessionID, projectID, text string) (any, error) {
-			return chatSvc.StartRun(sessionID, projectID, text)
+		StartRun: func(sessionID, projectID, text string, opts *contracts.StartRunOptions) (any, error) {
+			return chatSvc.StartRun(sessionID, projectID, text, opts)
 		},
 		CancelRun:  chatSvc.CancelRun,
 		ActiveRuns: func() any { return chatSvc.ActiveRuns() },
@@ -83,9 +81,10 @@ func main() {
 	host.SetProcessRegistry(procs)
 	chatSvc.Commands = host
 	chatSvc.Hooks = host
-	chatSvc.Responder = pluginAgentResponder{
-		host:     host,
-		fallback: chat.EchoResponder{Delay: 45 * time.Millisecond},
+	chatSvc.Bindings = host
+	chatSvc.Responder = plugins.AgentResponder{
+		Host:     host,
+		Fallback: chat.EchoResponder{Delay: 45 * time.Millisecond},
 	}
 
 	app := application.New(application.Options{
@@ -135,49 +134,6 @@ func main() {
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
-}
-
-// pluginAgentResponder delegates RespondStream to the active "agent.runner" plugin,
-// falling back to EchoResponder when no agent plugin is installed/enabled.
-type pluginAgentResponder struct {
-	host     *plugins.Host
-	fallback chat.StreamResponder
-}
-
-func (r pluginAgentResponder) RespondStream(ctx context.Context, s chat.Session, proj *chat.Project, sink chat.RunSink) error {
-	if _, ok := r.host.ActiveProvider(contracts.AgentRunner); !ok {
-		return r.fallback.RespondStream(ctx, s, proj, sink)
-	}
-	streamID := "run-" + s.ID + "-" + time.Now().Format("150405.000000")
-	// chat.Session and chat.Project have the wire shape of contracts.Session / contracts.Project.
-	params := map[string]any{
-		"streamId": streamID,
-		"session":  s,
-		"project":  proj,
-	}
-	_, err := r.host.CallRoleStream(ctx, contracts.AgentRunner, "agent.run", streamID, params, func(raw json.RawMessage) {
-		var chunk contracts.RunChunk
-		if json.Unmarshal(raw, &chunk) != nil {
-			return
-		}
-		switch chunk.Type {
-		case contracts.ChunkPartAdded:
-			if chunk.Part != nil {
-				sink.AddPart(chat.Part(*chunk.Part))
-			}
-		case contracts.ChunkPartDelta:
-			sink.AppendText(chunk.PartID, chunk.Delta)
-		case contracts.ChunkPartUpdated:
-			if chunk.Part != nil {
-				sink.UpdatePart(chat.Part(*chunk.Part))
-			}
-		case contracts.ChunkMeta:
-			if chunk.Key != "" {
-				sink.SetMeta(chunk.Key, chunk.Value)
-			}
-		}
-	})
-	return err
 }
 
 // pluginDirs lists where plugins are discovered: $THINAGENT_PLUGIN_DIRS

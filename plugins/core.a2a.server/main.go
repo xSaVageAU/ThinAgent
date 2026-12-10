@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/thinagent-project/thinagent/pkg/contracts"
 	"github.com/thinagent-project/thinagent/pkg/sdk"
 )
 
@@ -40,12 +41,14 @@ func (b *hostBackend) CreateProject(name, rootPath string) (thinagentProject, er
 	return out, err
 }
 
-func (b *hostBackend) StartRun(sessionID, projectID, text string) (thinagentRunStart, error) {
+func (b *hostBackend) StartRun(sessionID, projectID, text, ownerLabel string) (thinagentRunStart, error) {
 	var out thinagentRunStart
-	err := b.host.Call("chat.startRun", map[string]any{
-		"sessionId": sessionID,
-		"projectId": projectID,
-		"text":      text,
+	err := b.host.Call("chat.startRun", contracts.StartRunRequest{
+		SessionID:  sessionID,
+		ProjectID:  projectID,
+		Text:       text,
+		Owned:      true,
+		OwnerLabel: ownerLabel,
 	}, &out)
 	return out, err
 }
@@ -129,6 +132,7 @@ var (
 )
 
 func startHTTPServer(host *sdk.Host) {
+	claimLegacySessions(host)
 	port := readIntSetting(host, "port", defaultPort)
 	if port < 1024 || port > 65535 {
 		port = defaultPort
@@ -284,5 +288,34 @@ func main() {
 	log.SetFlags(0)
 	if err := sdk.ServeLifecycle(startHTTPServer, stopHTTPServer, handle); err != nil {
 		log.Fatal(err)
+	}
+}
+
+// pluginID is this plugin's manifest id.
+const pluginID = "core.a2a.server"
+
+// claimLegacySessions marks sessions delegated before sessions had owners (they
+// carry only meta "a2a.source") as owned by this plugin, so the chat shell leaves
+// them out of Chats and Projects.
+func claimLegacySessions(host *sdk.Host) {
+	var list []thinagentSummary
+	if err := host.Call("sessions.list", nil, &list); err != nil {
+		log.Printf("a2a.server: list sessions: %v", err)
+		return
+	}
+	for _, s := range list {
+		source, _ := s.Meta["a2a.source"].(string)
+		owner, _ := s.Meta[contracts.SessionMetaOwner].(string)
+		if source == "" || owner != "" {
+			continue
+		}
+		for key, val := range map[string]string{
+			contracts.SessionMetaOwner:      pluginID,
+			contracts.SessionMetaOwnerLabel: sourceLabel(source),
+		} {
+			if err := host.Call("session.setMeta", map[string]any{"id": s.ID, "key": key, "value": val}, nil); err != nil {
+				log.Printf("a2a.server: claim session %s: %v", s.ID, err)
+			}
+		}
 	}
 }

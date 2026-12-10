@@ -215,6 +215,11 @@ func (h *Host) CallRoleStream(ctx context.Context, name, method, streamID string
 	if err != nil {
 		return nil, err
 	}
+	return h.callStream(ctx, pid, method, streamID, params, onChunk)
+}
+
+// callStream invokes method on plugin pid, forwarding stream events for streamID to onChunk.
+func (h *Host) callStream(ctx context.Context, pid, method, streamID string, params any, onChunk func(json.RawMessage)) (json.RawMessage, error) {
 	if streamID != "" && onChunk != nil {
 		unreg := h.RegisterStream(streamID, onChunk)
 		defer unreg()
@@ -448,4 +453,34 @@ func (h *Host) reportLocked() InterfaceReport {
 		report.Problems = []Problem{}
 	}
 	return report
+}
+
+// CheckBinding reports whether pluginID can serve the service iface for a
+// session binding: it must be running and provide iface at the defined version.
+// Hooks, events, and cardinality-many services cannot be bound.
+func (h *Host) CheckBinding(iface, pluginID string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	defs, _ := h.definitionsLocked()
+	if d, ok := defs[iface]; ok {
+		if d.Kind != KindService {
+			return fmt.Errorf("%s is a %s; only services can be bound", iface, d.Kind)
+		}
+		if d.Cardinality == CardinalityMany {
+			return fmt.Errorf("%s uses every provider; it cannot be bound to one", iface)
+		}
+	}
+	p, ok := h.plugins[pluginID]
+	if !ok || !live(p) {
+		return fmt.Errorf("plugin %q is not running", pluginID)
+	}
+	pv, ok := p.Manifest.provide(iface)
+	if !ok {
+		return fmt.Errorf("plugin %q does not provide %s", pluginID, iface)
+	}
+	if !versionOK(defs, iface, pv.Version) {
+		d := defs[iface]
+		return fmt.Errorf("plugin %q provides %s version %d, but %s defines version %d", pluginID, iface, pv.Version, d.Definer, d.Version)
+	}
+	return nil
 }

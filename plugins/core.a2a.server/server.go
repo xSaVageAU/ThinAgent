@@ -80,7 +80,8 @@ type thinagentRunEvent struct {
 type Backend interface {
 	ListProjects() ([]thinagentProject, error)
 	CreateProject(name, rootPath string) (thinagentProject, error)
-	StartRun(sessionID, projectID, text string) (thinagentRunStart, error)
+	// StartRun starts a run in a session owned by this plugin; ownerLabel names the delegating agent.
+	StartRun(sessionID, projectID, text, ownerLabel string) (thinagentRunStart, error)
 	CancelRun(runID string) error
 	ActiveRuns() ([]thinagentActiveRun, error)
 	GetSession(sessionID string) (thinagentSession, error)
@@ -405,7 +406,7 @@ func (s *Server) startTaskFromParams(params json.RawMessage) (*taskRecord, bool,
 
 	// Pre-register subscription before StartRun? StartRun returns runId immediately,
 	// and runs execute in a goroutine; we record the task right away.
-	started, err := s.backend.StartRun(sessionID, projectID, prompt)
+	started, err := s.backend.StartRun(sessionID, projectID, prompt, sourceLabel(source))
 	if err != nil {
 		return nil, false, err
 	}
@@ -889,4 +890,21 @@ func writeRPCError(w http.ResponseWriter, id json.RawMessage, code int, msg stri
 		ID:      id,
 		Error:   &rpcError{Code: code, Message: msg},
 	})
+}
+
+// sourceLabel is the display name of the agent that delegated a task, shown by
+// the chat shell as the session's owner label.
+func sourceLabel(source string) string {
+	s := strings.ToLower(strings.TrimSpace(source))
+	switch s {
+	case "":
+		return ""
+	case "antigravity":
+		return "Antigravity"
+	case "claude-code", "claude":
+		return "Claude Code"
+	case "a2a", "mcp":
+		return "A2A"
+	}
+	return strings.TrimSpace(source)
 }

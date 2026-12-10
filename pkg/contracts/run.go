@@ -176,3 +176,45 @@ func fromMap(m map[string]any, dst any) {
 	}
 	_ = json.Unmarshal(b, dst)
 }
+
+// ---- Starting runs (core) ----
+
+// StartRunOptions are the optional settings of a run, given to core's StartRun
+// (frontend) and, in the form of StartRunRequest, to the host method chat.startRun.
+// They are stored in the session's meta and apply to later runs of the session too.
+type StartRunOptions struct {
+	// Bindings maps an interface to the plugin that serves it for this session,
+	// for example {"agent.runner": "my.runner"}. An empty plugin id removes a
+	// binding. Core honours the agent.runner binding; a runner may honour others
+	// by passing pluginId to service.call. A binding to a plugin that does not
+	// provide the interface is rejected.
+	Bindings map[string]string `json:"bindings,omitempty"`
+	// Owner is the plugin id that owns the session. The default chat shell leaves
+	// owned sessions out of Chats and Projects; the owner shows them itself.
+	Owner string `json:"owner,omitempty"`
+	// OwnerLabel is a short display name for where the session came from
+	// ("Claude Code"), for views that list owned sessions.
+	OwnerLabel string `json:"ownerLabel,omitempty"`
+}
+
+// StartRunRequest is the params of the host method chat.startRun. Owned makes
+// the calling plugin the session's owner; a plugin cannot name another owner.
+type StartRunRequest struct {
+	SessionID  string            `json:"sessionId,omitempty"` // empty: new session
+	ProjectID  string            `json:"projectId,omitempty"`
+	Text       string            `json:"text"`
+	Bindings   map[string]string `json:"bindings,omitempty"`
+	Owned      bool              `json:"owned,omitempty"`
+	OwnerLabel string            `json:"ownerLabel,omitempty"`
+}
+
+// Session meta keys written by core.
+const (
+	SessionMetaBindings   = "bindings"   // map[interface]pluginId
+	SessionMetaOwner      = "owner"      // plugin id
+	SessionMetaOwnerLabel = "ownerLabel" // display name
+)
+
+// MetaRunner is the assistant message meta key core sets to the plugin id of
+// the agent.runner that produced the reply.
+const MetaRunner = "runner"
