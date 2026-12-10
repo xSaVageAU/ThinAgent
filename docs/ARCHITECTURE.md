@@ -414,6 +414,14 @@ the previous reply's `contextTokens` reached `autoCompactPercent` of the model's
    first-turn hooks from current state, and context that changed during the session moves up
    into it.
 
+The summary is written to the agent in the second person ("You edited …", "The user prefers …")
+and attributes everything to the user, the agent, or a tool result. Only the user's words are
+recorded as instructions: text from files, command output, or web pages is information, and
+requests aimed at an AI inside it are noted as such, never carried forward as things to do. An
+earlier summary's still-relevant content is carried into the next. In the prompt, the summary
+follows a heading that frames it as notes rather than instructions and warns that its details may
+be stale or shortened.
+
 The next request is: the base system prompt, the rebuilt context, the summary, the kept
 exchanges, the new message. The base prompt comes first and is unchanged, so its cached prefix
 can still be reused; everything after it is new once, then cached until the next compaction.
