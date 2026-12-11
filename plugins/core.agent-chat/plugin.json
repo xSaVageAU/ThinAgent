@@ -11,7 +11,8 @@
     {
       "interface": "agent.runner",
       "version": 1,
-      "description": "General chat with read-only tools"
+      "description": "General chat with read-only tools",
+      "tab": "chats"
     }
   ],
   "consumes": [

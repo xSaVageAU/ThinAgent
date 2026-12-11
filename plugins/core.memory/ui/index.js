@@ -6,12 +6,6 @@ export function activate(api) {
 .mem-top {
     display: flex; align-items: center; justify-content: space-between; gap: 6px;
 }
-.mem-instr {
-    display: inline-flex; align-items: center; gap: 5px;
-    padding: 2px 7px; border-radius: 6px;
-    background: rgba(76, 195, 138, 0.12); color: #4cc38a;
-    font: 11px ui-monospace, Consolas, monospace;
-}
 .mem-btn {
     border: 1px solid var(--border); background: var(--surface); color: var(--muted);
     border-radius: 6px; padding: 2px 8px; font-size: 11px; cursor: pointer;
@@ -220,18 +214,11 @@ dialog.mem-modal::backdrop {
         const top = document.createElement("div");
         top.className = "mem-top";
 
-        if (data?.instructionsFile) {
-            const badge = document.createElement("span");
-            badge.className = "mem-instr";
-            badge.textContent = data.instructionsFile;
-            badge.title = `${data.instructionsFile} is auto-loaded into the system prompt for this project`;
-            top.append(badge);
-        } else {
-            const sp = document.createElement("span");
-            sp.className = "inspector-empty";
-            sp.textContent = data ? "No AGENTS.md" : "Loading…";
-            top.append(sp);
-        }
+        const count = document.createElement("span");
+        count.className = "inspector-empty";
+        const n = (data?.global?.length ?? 0) + (data?.project?.length ?? 0);
+        count.textContent = data ? `${n} note${n === 1 ? "" : "s"}` : "Loading…";
+        top.append(count);
 
         const addBtn = document.createElement("button");
         addBtn.type = "button";
@@ -293,12 +280,11 @@ dialog.mem-modal::backdrop {
         order: 25,
         render(el, ctx) {
             const projectId = ctx.project?.id || "";
-            const projectRoot = ctx.project?.rootPath || "";
-            const cacheKey = `${projectId}|${projectRoot}`;
+            const cacheKey = projectId;
 
             const refresh = () => {
                 const mySeq = ++seq;
-                api.call("memory.list", {projectId, projectRoot})
+                api.call("memory.list", {projectId})
                     .then((res) => {
                         cache.set(cacheKey, res);
                         if (mySeq === seq && el.isConnected) {

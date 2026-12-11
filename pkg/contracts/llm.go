@@ -122,9 +122,11 @@ type ToolsListResult struct {
 
 type ToolCallRequest struct {
 	Name        string `json:"name"`
-	Arguments   string `json:"arguments"` // JSON-encoded object
-	ProjectRoot string `json:"projectRoot,omitempty"`
+	Arguments   string `json:"arguments"`             // JSON-encoded object
+	ProjectRoot string `json:"projectRoot,omitempty"` // the project's main folder
 	ProjectID   string `json:"projectId,omitempty"`
+	// ProjectFolders are the project's other folders, when it has any.
+	ProjectFolders []string `json:"projectFolders,omitempty"`
 }
 
 type ToolCallResult struct {

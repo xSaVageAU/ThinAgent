@@ -10,6 +10,7 @@ import {createNoticePart, isNoticeOnly} from "./notice.js";
 import {startInlineEdit} from "./inlineedit.js";
 import {initScrollButton} from "./scrollbutton.js";
 import {initSlashMenu} from "./slashmenu.js";
+import {openProjectDialog} from "./projectdialog.js";
 import {initInspector, renderInspector, toggleInspector} from "./inspector.js";
 import {getSetting, init as initSettings, onSettingChange, openSettings, setSetting, toggleSettings} from "./settings.js";
 import {initModes, isPluginMode, syncModesTopbar} from "./modes.js";
@@ -58,7 +59,7 @@ const input = document.getElementById("input");
 const sendBtn = document.getElementById("send");
 
 // State. The backend (Go) is the source of truth; this is a view cache.
-/** @type {{id: string, name: string, rootPath: string, updatedAt: number}[]} */
+/** @type {{id: string, name: string, rootPath: string, folders?: string[], updatedAt: number}[]} */
 let projects = [];
 /** @type {{id: string, projectId?: string, title: string, updatedAt: number, count: number}[]} */
 let summaries = [];
@@ -90,6 +91,7 @@ const timeFmt = new Intl.DateTimeFormat(undefined, {hour: "numeric", minute: "2-
 const activeId = () => active?.id ?? null;
 const activeRun = () => (activeId() ? activeRuns.get(activeId()) ?? null : null);
 const projectById = (id) => projects.find((p) => p.id === id) ?? null;
+const projectPaths = (p) => [p.rootPath, ...(p.folders ?? [])].filter(Boolean).join("\n") || p.name;
 const isProjectSession = (s) => Boolean(s?.projectId && projectById(s.projectId));
 // Sessions a plugin started for itself (meta.owner) belong to that plugin, not Chats/Projects.
 const isOwnedSession = (s) => typeof s?.meta?.owner === "string" && s.meta.owner !== "";
@@ -223,7 +225,7 @@ function renderSidebar() {
         toggle.type = "button";
         toggle.className = "project-toggle";
         toggle.dataset.toggleProject = p.id;
-        toggle.title = p.rootPath || p.name;
+        toggle.title = projectPaths(p);
         toggle.innerHTML = FOLDER_ICON;
         const name = document.createElement("span");
         name.className = "project-name";
@@ -238,6 +240,14 @@ function renderSidebar() {
         addBtn.setAttribute("aria-label", `New chat in ${p.name}`);
         addBtn.innerHTML = PLUS_ICON;
 
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "icon-btn project-action";
+        editBtn.dataset.editProject = p.id;
+        editBtn.title = `Edit ${p.name}: name and folders`;
+        editBtn.setAttribute("aria-label", `Edit project ${p.name}`);
+        editBtn.innerHTML = PENCIL_ICON;
+
         const delBtn = document.createElement("button");
         delBtn.type = "button";
         delBtn.className = "icon-btn project-action";
@@ -246,7 +256,7 @@ function renderSidebar() {
         delBtn.setAttribute("aria-label", `Remove project ${p.name}`);
         delBtn.innerHTML = TRASH_ICON;
 
-        head.append(toggle, addBtn, delBtn);
+        head.append(toggle, addBtn, editBtn, delBtn);
         group.append(head);
 
         if (!collapsed) {
@@ -646,7 +656,7 @@ function renderChatHeader() {
     const proj = pid ? projectById(pid) : null;
     if (proj) {
         chatProject.textContent = proj.name;
-        chatProject.title = proj.rootPath || proj.name;
+        chatProject.title = projectPaths(proj);
         chatProject.hidden = false;
     } else {
         chatProject.hidden = true;
@@ -919,6 +929,21 @@ async function addProject() {
     }
 }
 
+function editProject(id) {
+    const p = projectById(id);
+    if (!p) return;
+    openProjectDialog(p, {
+        pickFolder: () => Chat.PickProjectFolder(),
+        save: async (name, folders) => {
+            await Chat.UpdateProject(id, name, folders);
+            await refreshProjects();
+            renderSidebar();
+            renderChatHeader();
+            renderInspector();
+        },
+    });
+}
+
 async function deleteProject(id) {
     const activeDetached = active?.projectId === id;
     await Chat.DeleteProject(id);
@@ -990,7 +1015,7 @@ async function sendText(text) {
     try {
         const projectId = active ? active.projectId ?? "" : draftProjectId ?? "";
         // Chats and Projects each run on the agent chosen for that tab (Settings > Agents).
-        const opts = runOptionsFor(projectId ? "projects" : "chats");
+        const opts = await runOptionsFor(projectId ? "projects" : "chats");
         const start = await Chat.StartRun(activeId() ?? "", projectId, text, opts);
         active = start.session;
         activeRuns.set(start.session.id, {runId: start.runId, sessionId: start.session.id, messageId: start.messageId});
@@ -1037,7 +1062,7 @@ async function retryLast() {
     startingRun = true;
     bufferedEvents = [];
     try {
-        const opts = runOptionsFor(active.projectId ? "projects" : "chats");
+        const opts = await runOptionsFor(active.projectId ? "projects" : "chats");
         const start = await Chat.RetryRun(active.id, opts);
         active = start.session;
         activeRuns.set(start.session.id, {runId: start.runId, sessionId: start.session.id, messageId: start.messageId});
@@ -1190,6 +1215,11 @@ sessionList.addEventListener("click", (e) => {
     const delProj = e.target.closest("[data-delete-project]");
     if (delProj) {
         deleteProject(delProj.dataset.deleteProject);
+        return;
+    }
+    const editProj = e.target.closest("[data-edit-project]");
+    if (editProj) {
+        editProject(editProj.dataset.editProject);
         return;
     }
     const newInProj = e.target.closest("[data-new-in-project]");

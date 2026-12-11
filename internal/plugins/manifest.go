@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+
+	"github.com/thinagent-project/thinagent/pkg/contracts"
 )
 
 // APIVersion is the plugin API version this host speaks.
@@ -66,6 +68,10 @@ type InterfaceProvide struct {
 	Default     bool   `json:"default,omitempty"`
 	Priority    int    `json:"priority,omitempty"`
 	Description string `json:"description,omitempty"`
+	// Tab is for agent.runner: the shell tab this runner suits ("chats", without
+	// a project folder, or "projects"). It is that tab's default until the user
+	// picks a runner.
+	Tab string `json:"tab,omitempty"`
 }
 
 // InterfaceConsume declares a dependency. Version 0 means "not stated". An
@@ -218,6 +224,14 @@ func (m *Manifest) validateInterfaces() error {
 		}
 		if p.Version < 0 {
 			return fmt.Errorf("provides %s: invalid version %d", p.Interface, p.Version)
+		}
+		if p.Tab != "" {
+			if p.Interface != contracts.AgentRunner {
+				return fmt.Errorf("provides %s: tab applies to %s only", p.Interface, contracts.AgentRunner)
+			}
+			if p.Tab != "chats" && p.Tab != "projects" {
+				return fmt.Errorf("provides %s: tab must be \"chats\" or \"projects\"", p.Interface)
+			}
 		}
 	}
 	for _, c := range m.Consumes {

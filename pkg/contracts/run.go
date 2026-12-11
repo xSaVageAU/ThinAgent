@@ -64,11 +64,20 @@ type Session struct {
 	Meta      map[string]any `json:"meta,omitempty"`
 }
 
-// Project is a workspace folder.
+// Project is a workspace: a main folder and optionally more folders.
 type Project struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	RootPath string `json:"rootPath"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	RootPath string   `json:"rootPath"`          // main folder: commands start here
+	Folders  []string `json:"folders,omitempty"` // other folders
+}
+
+// AllFolders lists the project's folders, the main one first.
+func (p *Project) AllFolders() []string {
+	if p == nil || p.RootPath == "" {
+		return nil
+	}
+	return append([]string{p.RootPath}, p.Folders...)
 }
 
 // RunRequest is the params of agent.run. The runner streams RunChunk payloads

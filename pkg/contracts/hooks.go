@@ -70,6 +70,19 @@ type BeforeCallPayload struct {
 // the prompt stays byte-identical from turn to turn.
 const SessionMetaTailNotes = "tailNotes"
 
+// SessionMetaProjectState is the session meta key where a runner records what
+// it has told the model about the project (ProjectState). UIs may show it.
+const SessionMetaProjectState = "projectState"
+
+// ProjectState is the project context a session's prompt currently reflects.
+type ProjectState struct {
+	Folders      []string          `json:"folders,omitempty"`
+	Instructions map[string]string `json:"instructions,omitempty"` // instruction file path -> content hash
+}
+
+// Map converts s to the generic form stored in session meta.
+func (s ProjectState) Map() map[string]any { return toMap(s) }
+
 // SessionMetaSystemPromptSnapshot is the session meta key a runner uses to keep
 // the first turn's system prompt byte-identical across turns.
 const SessionMetaSystemPromptSnapshot = "systemPromptSnapshot"

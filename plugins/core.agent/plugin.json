@@ -12,7 +12,8 @@
       "interface": "agent.runner",
       "version": 1,
       "default": true,
-      "description": "Coding agent with every tool"
+      "description": "Coding agent with every tool",
+      "tab": "projects"
     }
   ],
   "consumes": [

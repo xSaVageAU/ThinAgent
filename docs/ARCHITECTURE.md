@@ -45,7 +45,7 @@ Go (`internal/`):
 
 | Area | Owns | Where |
 |---|---|---|
-| Chat domain | `Project`, `Session`, `Message`, `Part`; one folder per session on disk; the `Run` state machine and run events (`StartRun`, `RetryRun`, which re-runs the last user message and replaces the reply after it); slash-command routing | `internal/chat` |
+| Chat domain | `Project` (a main folder, where commands start, plus optional other folders), `Session`, `Message`, `Part`; one folder per session on disk; the `Run` state machine and run events (`StartRun`, `RetryRun`, which re-runs the last user message and replaces the reply after it); slash-command routing | `internal/chat` |
 | Plugin host | Discovery, manifest parsing, spawn/stop, hot reload (`lifecycle.go`); the host API plugins call (`hostapi.go`); the interface registry: definitions, provider resolution, hook pipeline, event fan-out, problems (`registry.go`); per-plugin state; serving `/plugins/<id>/ui/**` | `internal/plugins` |
 | Settings | Flat dotted-key JSON store (`appearance.*`, `plugin.<id>.*`, `role.<interface>`, `chats.runner` / `projects.runner`, `plugins.disabled`) | `internal/settings` |
 | Secrets | Per-plugin credentials, DPAPI-encrypted | `internal/secrets` |
@@ -61,11 +61,12 @@ Frontend (`frontend/src`):
 | File | Owns |
 |---|---|
 | `main.js` | Top bar, sidebar (projects, sessions, title search, rename), thread rendering, composer, run-event handling, Copy and Retry actions |
+| `projectdialog.js` | Edit project dialog: name, folders, which one is main |
 | `inlineedit.js`, `scrollbutton.js`, `slashmenu.js` | Inline rename field; the scroll-to-bottom button (auto-scroll follows the stream only while the view is at the bottom); the composer's slash-command menu |
 | `markdown.js`, `toolcard.js`, `notice.js` | Renderers for `text`, `tool_call`, and `notice` parts |
 | `plugins.js` | Plugin UI loader and the `api` object |
 | `modes.js` | Full-window mode registry and lifecycle |
-| `runnersettings.js` | Settings > Agents: the `agent.runner` the Chats and Projects tabs bind their sessions to |
+| `runnersettings.js` | The `agent.runner` the Chats and Projects tabs bind their sessions to: the choice in Settings > Agents, else the runner made for the tab |
 | `inspector.js` | Inspector section registry and panel |
 | `settings.js` | Appearance, themes, settings pages |
 | `hub.js` | Plugin Hub: list, enable/disable, reload, settings, secrets, each plugin's interfaces and problems |
@@ -79,12 +80,12 @@ alone is an echo chat shell.
 | Plugin | Backend | Provides | UI |
 |---|---|---|---|
 | `core.agent-contracts` | — | Defines `llm.provider`, `tools.provider`, `agent.beforeTurn`, `tool.beforeCall`. Manifest only | — |
-| `core.agent` | Go | `agent.runner`, the coding agent. Offers the tools of every `tools.provider`, runs the `agent.beforeTurn` and `tool.beforeCall` hooks, freezes the system prompt per session, and stores hook tail notes. Compacts on `/compact` or near the context limit. Loop from `pkg/agentkit` | — |
+| `core.agent` | Go | `agent.runner`, the coding agent. Puts the project's folders and each folder's `AGENTS.md` (or `CLAUDE.md`) in the prompt, along with standing rules on when to ask first and whose words are instructions. Offers the tools of every `tools.provider`, runs the `agent.beforeTurn` and `tool.beforeCall` hooks, freezes the system prompt per session, and stores hook tail notes. Compacts on `/compact` or near the context limit. Loop from `pkg/agentkit` | — |
 | `core.agent-chat` | Go | `agent.runner` for general chats. Its own prompt with today's date, only the tool plugins in its `toolPlugins` setting (`core.tools.web` by default), no hooks. Compacts like `core.agent`. Loop from `pkg/agentkit` | — |
 | `core.provider.openrouter` | Go | `llm.provider`. OpenRouter streaming, tool calls, model catalogue, usage and cost. Keeps each chat on one upstream provider (`session_id`), skips providers without cached-input pricing or below an uptime floor, and reports which upstream answered | — |
-| `core.tools.dev` | Go | `tools.provider`. `read_file`, `write_file`, `edit_file`, `list_dir`, `grep_search`, `run_shell`, scoped to the project root unless `allowOutsideProject` | — |
+| `core.tools.dev` | Go | `tools.provider`. `read_file`, `write_file`, `edit_file`, `list_dir`, `grep_search`, `run_shell`. Every tool refuses without a project; file tools stay inside its folders unless `allowOutsideProject` is on. `run_shell` only starts in the main folder: the command itself is not confined | — |
 | `core.tools.web` | Go | `tools.provider`. `web_search` (Tavily or Brave Search, API key in its settings) and `web_fetch` (a page's readable text; local and private-network addresses refused unless allowed) | — |
-| `core.memory` | Go | `tools.provider` and `agent.beforeTurn`. Global and project Markdown memories; injects `AGENTS.md` / `CLAUDE.md` | Inspector |
+| `core.memory` | Go | `tools.provider` and `agent.beforeTurn`. Global and project Markdown memories, indexed in the prompt | Inspector |
 | `core.self-extend` | Go | `tools.provider` and `agent.beforeTurn`. Plugin guide, plugin status, file access inside the user plugins directory | — |
 | `core.git` | Go | `git.status`, `git.diff` for its own UI | Inspector: branch, ahead/behind, line stats, diff viewer |
 | `core.model-picker` | — | — | Composer model picker across every `llm.provider`: catalogues, favorites, choosing the model and provider. Consumes `llm.provider` v2 |
@@ -142,7 +143,8 @@ A command takes `name`, `description`, optional `usage`, and optional `runner: t
 
 `defines` entries need `interface` and `kind` (`service`, `hook`, `event`); `cardinality` (`one`,
 `many`) applies to services and defaults to `one`; `version` defaults to 1. `provides` entries take
-an optional `version`, `default` (services), `priority` (hooks), and `description`. `consumes`
+an optional `version`, `default` (services), `priority` (hooks), `description`, and, for
+`agent.runner` only, `tab` (`chats` or `projects`: the shell tab the runner suits). `consumes`
 entries take an optional `version` and `optional`. Interface names match
 `^[A-Za-z0-9][A-Za-z0-9._-]*$`. A malformed entry fails the plugin with an error. See
 [Interfaces](#interfaces) for what they mean.
@@ -328,6 +330,10 @@ Data shapes written by a runner and read elsewhere:
   core.
 - Session `meta.systemPromptSnapshot`: the first turn's system prompt, reused byte for byte so
   provider prompt caches keep working.
+- Session `meta.projectState` (`ProjectState {folders, instructions}`): the folders and instruction
+  files (path → content hash) the prompt currently reflects. When they change mid-session the
+  runner sends the difference as a tail note instead of rewriting the frozen prompt. Shown by
+  `core.session-info`.
 - Session `meta.tailNotes`: user message id → the context note a runner appended to it (a hook's
   `tailNote`). History rebuilds replay each note, so earlier turns stay byte-identical and the
   update stays in context.
@@ -350,8 +356,10 @@ runs of the session:
   fails with an error rather than using another loop. An unbound session uses the selected
   runner, and the echo responder when none is running. A runner may honour other bindings itself
   by reading the session meta and passing `pluginId`; the bundled runners do not yet.
-  The default shell sends every message with the binding for its tab: the runner chosen in
-  Settings > Agents for Chats (no project) or Projects, or an empty id (the selected runner).
+  The default shell sends every message with the binding for its tab, Chats (no project) or
+  Projects: the runner chosen in Settings > Agents, else the first running runner whose `provides`
+  entry declares that `tab`, else an empty id (the selected runner). Runs started any other way
+  (A2A, `chat.startRun`) use the selected runner unless they pass a binding.
 - `owner` and `ownerLabel` (session meta): the plugin that started the session for itself, and
   a short name for where it came from. The default shell leaves owned sessions out of Chats
   and Projects; the owner shows them itself (the A2A mode does). `ownerLabel` is for the owner's own
@@ -378,7 +386,8 @@ runs of the session:
 background catalogue refresh lands; the picker listens for it.
 
 **`tools.provider`** (`pkg/contracts/llm.go`). `tools.list {}` → `{tools: [ToolDef]}` (OpenAI
-function tools); `tools.call ToolCallRequest {name, arguments, projectRoot, projectId}` →
+function tools); `tools.call ToolCallRequest {name, arguments, projectRoot, projectId,
+projectFolders?}` (`projectRoot` is the main folder, `projectFolders` the others) →
 `{output, isError}`. A runner merges the tools of every provider; when two offer the same name the
 first provider wins (defaults first, then by id).
 

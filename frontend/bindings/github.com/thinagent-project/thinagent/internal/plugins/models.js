@@ -595,6 +595,16 @@ export class InterfaceProvide {
              */
             this["description"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Tab is for agent.runner: the shell tab this runner suits ("chats", without
+             * a project folder, or "projects"). It is that tab's default until the user
+             * picks a runner.
+             * @member
+             * @type {string | undefined}
+             */
+            this["tab"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -959,6 +969,14 @@ export class RoleProvider {
              * @type {number | undefined}
              */
             this["version"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * agent.runner only: see InterfaceProvide.Tab
+             * @member
+             * @type {string | undefined}
+             */
+            this["tab"] = undefined;
         }
 
         Object.assign(this, $$source);

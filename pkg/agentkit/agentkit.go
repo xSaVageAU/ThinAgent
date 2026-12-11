@@ -372,14 +372,18 @@ func (l *Loop) callTool(ctx context.Context, tc contracts.ToolCall) contracts.To
 	}
 	if !handled {
 		projectID := ""
+		var folders []string
 		if l.Req.Project != nil {
 			projectID = l.Req.Project.ID
+			folders = l.Req.Project.Folders
 		}
 		res = l.Tools.Call(ctx, l.Host, contracts.ToolCallRequest{
 			Name:        tc.Function.Name,
 			Arguments:   tc.Function.Arguments,
 			ProjectRoot: l.ProjectRoot(),
 			ProjectID:   projectID,
+
+			ProjectFolders: folders,
 		})
 	}
 

@@ -220,7 +220,8 @@ export class Part {
 }
 
 /**
- * Project is a lightweight workspace folder grouping sessions.
+ * Project is a lightweight workspace grouping sessions: a main folder, where
+ * commands start, and optionally more folders.
  */
 export class Project {
     /**
@@ -244,10 +245,19 @@ export class Project {
         }
         if (!("rootPath" in $$source)) {
             /**
+             * main folder
              * @member
              * @type {string}
              */
             this["rootPath"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * other folders
+             * @member
+             * @type {string[] | undefined}
+             */
+            this["folders"] = undefined;
         }
         if (!("createdAt" in $$source)) {
             /**
@@ -280,10 +290,14 @@ export class Project {
      * @returns {Project}
      */
     static createFrom($$source = {}) {
-        const $$createField5_0 = $$createType2;
+        const $$createField3_0 = $$createType3;
+        const $$createField6_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("folders" in $$parsedSource) {
+            $$parsedSource["folders"] = $$createField3_0($$parsedSource["folders"]);
+        }
         if ("meta" in $$parsedSource) {
-            $$parsedSource["meta"] = $$createField5_0($$parsedSource["meta"]);
+            $$parsedSource["meta"] = $$createField6_0($$parsedSource["meta"]);
         }
         return new Project(/** @type {Partial<Project>} */($$parsedSource));
     }
@@ -344,7 +358,7 @@ export class RunStart {
      * @returns {RunStart}
      */
     static createFrom($$source = {}) {
-        const $$createField2_0 = $$createType3;
+        const $$createField2_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("session" in $$parsedSource) {
             $$parsedSource["session"] = $$createField2_0($$parsedSource["session"]);
@@ -418,7 +432,7 @@ export class Session {
      * @returns {Session}
      */
     static createFrom($$source = {}) {
-        const $$createField3_0 = $$createType5;
+        const $$createField3_0 = $$createType6;
         const $$createField6_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("messages" in $$parsedSource) {
@@ -505,6 +519,7 @@ export class Summary {
 const $$createType0 = Part.createFrom;
 const $$createType1 = $Create.Array($$createType0);
 const $$createType2 = $Create.Map($Create.Any, $Create.Any);
-const $$createType3 = Session.createFrom;
-const $$createType4 = Message.createFrom;
-const $$createType5 = $Create.Array($$createType4);
+const $$createType3 = $Create.Array($Create.Any);
+const $$createType4 = Session.createFrom;
+const $$createType5 = Message.createFrom;
+const $$createType6 = $Create.Array($$createType5);

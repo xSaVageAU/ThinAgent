@@ -227,12 +227,18 @@ export function activate(api) {
         render(el, ctx) {
             const proj = ctx.project;
             el.append(kv("Project", proj ? proj.name : "General", proj?.rootPath || ""));
-            if (proj?.rootPath) {
+            for (const folder of [proj?.rootPath, ...(proj?.folders ?? [])].filter(Boolean)) {
                 const p = document.createElement("div");
                 p.className = "si-path";
-                p.textContent = proj.rootPath;
-                p.title = proj.rootPath;
+                p.textContent = folder;
+                p.title = folder;
                 el.append(p);
+            }
+            // Instruction files the agent has been given in this chat (session meta, written by the runner).
+            const instr = Object.keys(ctx.session?.meta?.projectState?.instructions ?? {});
+            if (instr.length) {
+                const names = instr.map((f) => f.split(/[\\/]/).slice(-2).join("/"));
+                el.append(kv("Instructions", names.join(", "), instr.join("\n")));
             }
             const lastModel =
                 [...(ctx.session?.messages ?? [])].reverse().find((m) => m.meta?.model)?.meta?.model ||

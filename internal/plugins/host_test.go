@@ -532,7 +532,6 @@ func TestMemoryPluginHookAndTools(t *testing.T) {
 		t.Skip("core.memory not built")
 	}
 	projDir := t.TempDir()
-	_ = os.WriteFile(filepath.Join(projDir, "AGENTS.md"), []byte("Always run go test."), 0o644)
 
 	sessMeta := map[string]any{}
 	h := NewHost([]string{dir}, t.TempDir(), Deps{
@@ -555,7 +554,7 @@ func TestMemoryPluginHookAndTools(t *testing.T) {
 		t.Fatalf("memory.save: %v", err)
 	}
 
-	// Turn 1: agent.beforeTurn injects both AGENTS.md and the 1-line memory index into systemPrompt.
+	// Turn 1: agent.beforeTurn injects the 1-line memory index into systemPrompt.
 	res, handled, _, err := h.RunHook(context.Background(), "agent.beforeTurn", map[string]any{
 		"sessionId":    "s1",
 		"systemPrompt": "Base prompt.",
@@ -567,9 +566,6 @@ func TestMemoryPluginHookAndTools(t *testing.T) {
 		t.Fatalf("RunHook turn 1: handled=%v err=%v", handled, err)
 	}
 	sp, _ := res["systemPrompt"].(string)
-	if !strings.Contains(sp, "Always run go test.") {
-		t.Fatalf("expected AGENTS.md in systemPrompt, got: %s", sp)
-	}
 	if !strings.Contains(sp, "Use go run instead of server.exe") {
 		t.Fatalf("expected memory index in systemPrompt, got: %s", sp)
 	}

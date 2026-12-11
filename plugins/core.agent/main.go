@@ -1,5 +1,6 @@
 // Core plugin: the coding agent loop (provides "agent.runner").
-// Offers the tools of every tools.provider, runs the agent.beforeTurn and
+// Tells the model about the project's folders and their AGENTS.md / CLAUDE.md,
+// offers the tools of every tools.provider, runs the agent.beforeTurn and
 // tool.beforeCall hooks, and calls the selected llm.provider until done.
 // The loop itself is pkg/agentkit, shared with other runners.
 package main
@@ -7,7 +8,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log"
 	"strings"
 
@@ -47,10 +47,13 @@ func handle(ctx context.Context, host *sdk.Host, method string, params json.RawM
 	}
 }
 
-func getSystemPrompt(host *sdk.Host, proj *contracts.Project) string {
-	prompt := agentkit.SettingString(host, "systemPrompt", defaultSystemPrompt)
-	if proj != nil && proj.RootPath != "" {
-		prompt += fmt.Sprintf("\n\nActive project: %s\nProject root: %s", proj.Name, proj.RootPath)
+// systemPrompt is the first turn's prompt: the user's prompt setting, the
+// standing rules, and the project with its instruction files.
+func systemPrompt(host *sdk.Host, proj *contracts.Project, instr []agentkit.Instructions) string {
+	prompt := agentkit.SettingString(host, "systemPrompt", defaultSystemPrompt) +
+		"\n\n## How to work\n" + agentkit.ActionRules + "\n" + agentkit.SourceRules
+	if p := agentkit.ProjectPrompt(proj, instr); p != "" {
+		prompt += "\n\n" + p
 	}
 	return prompt
 }
@@ -103,8 +106,13 @@ func runAgent(ctx context.Context, host *sdk.Host, req contracts.RunRequest) (an
 	snapshot, hasSnapshot := sess.Meta[contracts.SessionMetaSystemPromptSnapshot].(string)
 	isFirstTurn := !hasSnapshot || snapshot == ""
 	sysPrompt := snapshot
+	instr := agentkit.LoadInstructions(req.Project)
+	var projectNote string
 	if isFirstTurn {
-		sysPrompt = getSystemPrompt(host, req.Project)
+		sysPrompt = systemPrompt(host, req.Project, instr)
+		agentkit.RecordProject(ctx, host, &sess, req.Project, instr)
+	} else {
+		projectNote = agentkit.ProjectNote(ctx, host, &sess, req.Project, instr)
 	}
 
 	var hookRes contracts.HookRunResult
@@ -139,7 +147,7 @@ func runAgent(ctx context.Context, host *sdk.Host, req contracts.RunRequest) (an
 		}, nil)
 	}
 	if u := agentkit.LastUser(sess); u != nil {
-		agentkit.SetTailNote(ctx, host, &sess, u.ID, tailNote)
+		agentkit.SetTailNote(ctx, host, &sess, u.ID, strings.TrimSpace(projectNote+"\n\n"+tailNote))
 	}
 
 	msgs := agentkit.History(sess, sysPrompt)

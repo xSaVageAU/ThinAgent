@@ -1,12 +1,10 @@
-// Core plugin: Scoped Markdown memory system + project AGENTS.md/CLAUDE.md loader.
+// Core plugin: Scoped Markdown memory system.
 // Stores human-readable .md files under <dataDir>/global/ and <dataDir>/projects/<projectId>/.
 package main
 
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,8 +19,6 @@ import (
 	"github.com/thinagent-project/thinagent/pkg/rpc"
 	"github.com/thinagent-project/thinagent/pkg/sdk"
 )
-
-const maxInstructionsBytes = 16 * 1024
 
 var slugRe = regexp.MustCompile(`[^a-z0-9-]+`)
 
@@ -76,11 +72,9 @@ func handle(ctx context.Context, host *sdk.Host, method string, params json.RawM
 	// UI RPC methods
 	case "memory.list":
 		var req struct {
-			ProjectID   string `json:"projectId"`
-			ProjectRoot string `json:"projectRoot"`
+			ProjectID string `json:"projectId"`
 		}
 		_ = json.Unmarshal(params, &req)
-		instrName, _ := findInstructions(req.ProjectRoot)
 		glob := listMemories(host, "global", "")
 		var proj []memoryEntry
 		if req.ProjectID != "" {
@@ -89,9 +83,8 @@ func handle(ctx context.Context, host *sdk.Host, method string, params json.RawM
 			proj = []memoryEntry{}
 		}
 		return map[string]any{
-			"instructionsFile": instrName,
-			"global":           glob,
-			"project":          proj,
+			"global":  glob,
+			"project": proj,
 		}, nil
 
 	case "memory.get":
@@ -155,32 +148,6 @@ func getBoolSetting(host *sdk.Host, key string, def bool) bool {
 	return def
 }
 
-func findInstructions(projectRoot string) (name string, content string) {
-	if strings.TrimSpace(projectRoot) == "" {
-		return "", ""
-	}
-	for _, candidate := range []string{"AGENTS.md", "CLAUDE.md"} {
-		p := filepath.Join(projectRoot, candidate)
-		b, err := os.ReadFile(p)
-		if err != nil {
-			continue
-		}
-		if len(b) > maxInstructionsBytes {
-			b = append(b[:maxInstructionsBytes], []byte("\n... [truncated]")...)
-		}
-		return candidate, strings.TrimSpace(string(b))
-	}
-	return "", ""
-}
-
-func shortHash(s string) string {
-	if s == "" {
-		return ""
-	}
-	h := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(h[:8])
-}
-
 func currentMemoryMap(glob, proj []memoryEntry) map[string]string {
 	out := make(map[string]string, len(glob)+len(proj))
 	for _, m := range glob {
@@ -192,17 +159,14 @@ func currentMemoryMap(glob, proj []memoryEntry) map[string]string {
 	return out
 }
 
-func saveSessionMemoryState(host *sdk.Host, sessionID, instrHash string, entries map[string]string) {
+func saveSessionMemoryState(host *sdk.Host, sessionID string, entries map[string]string) {
 	if sessionID == "" {
 		return
 	}
 	_ = host.Call("session.setMeta", map[string]any{
-		"id":  sessionID,
-		"key": "memoryState",
-		"value": map[string]any{
-			"instructionsHash": instrHash,
-			"entries":          entries,
-		},
+		"id":    sessionID,
+		"key":   "memoryState",
+		"value": map[string]any{"entries": entries},
 	}, nil)
 }
 
@@ -213,17 +177,10 @@ func handleBeforeTurn(host *sdk.Host, payload map[string]any) map[string]any {
 	if !okFirst {
 		isFirstTurn = true
 	}
-	var projectID, projectRoot string
+	var projectID string
 	if proj, ok := payload["project"].(map[string]any); ok && proj != nil {
 		projectID, _ = proj["id"].(string)
-		projectRoot, _ = proj["rootPath"].(string)
 	}
-
-	var instrName, instrContent string
-	if getBoolSetting(host, "loadProjectInstructions", true) && projectRoot != "" {
-		instrName, instrContent = findInstructions(projectRoot)
-	}
-	instrHash := shortHash(instrContent)
 
 	glob := listMemories(host, "global", "")
 	var proj []memoryEntry
@@ -232,13 +189,10 @@ func handleBeforeTurn(host *sdk.Host, payload map[string]any) map[string]any {
 	}
 	curEntries := currentMemoryMap(glob, proj)
 
-	// Turn 1: inject full project instructions + initial 1-line memory index into systemPrompt
+	// Turn 1: inject the initial 1-line memory index into systemPrompt
 	// and snapshot our state on the session so Turn 2+ never mutates msgs[0].
 	if isFirstTurn {
 		var extra strings.Builder
-		if instrContent != "" {
-			fmt.Fprintf(&extra, "\n\n## Project Instructions (%s)\n%s", instrName, instrContent)
-		}
 		if len(glob) > 0 || len(proj) > 0 || getBoolSetting(host, "autoSaveGuidance", true) {
 			extra.WriteString("\n\n## Persistent Memory\n")
 			if getBoolSetting(host, "autoSaveGuidance", true) {
@@ -259,7 +213,7 @@ func handleBeforeTurn(host *sdk.Host, payload map[string]any) map[string]any {
 				}
 			}
 		}
-		saveSessionMemoryState(host, sessionID, instrHash, curEntries)
+		saveSessionMemoryState(host, sessionID, curEntries)
 		if extra.Len() == 0 {
 			return map[string]any{}
 		}
@@ -272,11 +226,9 @@ func handleBeforeTurn(host *sdk.Host, payload map[string]any) map[string]any {
 
 	// Turn 2+: diff against the session's last-seen memoryState and emit ONLY an append-only
 	// tailNote if something changed, keeping the cached system prefix 100% intact.
-	prevInstrHash := ""
 	prevEntries := map[string]string{}
 	if sm, ok := payload["sessionMeta"].(map[string]any); ok {
 		if ms, ok := sm["memoryState"].(map[string]any); ok {
-			prevInstrHash, _ = ms["instructionsHash"].(string)
 			if pe, ok := ms["entries"].(map[string]any); ok {
 				for k, v := range pe {
 					if s, ok := v.(string); ok {
@@ -288,14 +240,6 @@ func handleBeforeTurn(host *sdk.Host, payload map[string]any) map[string]any {
 	}
 
 	var changes []string
-	if instrHash != prevInstrHash {
-		if instrContent != "" {
-			changes = append(changes, fmt.Sprintf("Project instructions (%s) updated:\n%s", instrName, instrContent))
-		} else if prevInstrHash != "" {
-			changes = append(changes, "Project instructions file was removed.")
-		}
-	}
-
 	curKeys := make([]string, 0, len(curEntries))
 	for k := range curEntries {
 		curKeys = append(curKeys, k)
@@ -325,7 +269,7 @@ func handleBeforeTurn(host *sdk.Host, payload map[string]any) map[string]any {
 		return map[string]any{}
 	}
 
-	saveSessionMemoryState(host, sessionID, instrHash, curEntries)
+	saveSessionMemoryState(host, sessionID, curEntries)
 	var delta strings.Builder
 	delta.WriteString("<context-update>\n")
 	for _, c := range changes {

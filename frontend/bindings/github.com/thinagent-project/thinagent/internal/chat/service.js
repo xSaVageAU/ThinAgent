@@ -169,6 +169,20 @@ export function StartRun(sessionID, projectID, text, opts) {
     }));
 }
 
+/**
+ * UpdateProject sets a project's name and complete folder list; the first
+ * folder is the main one. Newly added folders must exist.
+ * @param {string} id
+ * @param {string} name
+ * @param {string[]} folders
+ * @returns {$CancellablePromise<$models.Project>}
+ */
+export function UpdateProject(id, name, folders) {
+    return $Call.ByID(2038838987, id, name, folders).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType2($result);
+    }));
+}
+
 // Private type creation functions
 const $$createType0 = $models.ActiveRun.createFrom;
 const $$createType1 = $Create.Array($$createType0);

@@ -1,24 +1,29 @@
 {
   "id": "core.memory",
-  "name": "Memory & Instructions",
+  "name": "Memory",
   "version": "0.1.0",
-  "description": "Scoped Markdown memories (Global & Project) with compact index injection, project AGENTS.md/CLAUDE.md loading, and an Inspector manager.",
+  "description": "Scoped Markdown memories (Global & Project) with compact index injection and an Inspector manager.",
   "apiVersion": "0",
-  "backend": { "command": "bin/memory" },
-  "ui": { "entry": "ui/index.js" },
+  "backend": {
+    "command": "bin/memory"
+  },
+  "ui": {
+    "entry": "ui/index.js"
+  },
   "provides": [
-    { "interface": "tools.provider", "version": 1, "description": "Save, read, search, and delete persistent memories" },
-    { "interface": "agent.beforeTurn", "version": 1, "priority": 50 }
+    {
+      "interface": "tools.provider",
+      "version": 1,
+      "description": "Save, read, search, and delete persistent memories"
+    },
+    {
+      "interface": "agent.beforeTurn",
+      "version": 1,
+      "priority": 50
+    }
   ],
   "contributes": {
     "settings": [
-      {
-        "key": "loadProjectInstructions",
-        "type": "bool",
-        "label": "Load AGENTS.md / CLAUDE.md",
-        "description": "Auto-inject AGENTS.md or CLAUDE.md from the active project folder into the system prompt.",
-        "default": true
-      },
       {
         "key": "autoSaveGuidance",
         "type": "bool",

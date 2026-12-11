@@ -24,11 +24,13 @@ const (
 	StatusError     MessageStatus = "error"
 )
 
-// Project is a lightweight workspace folder grouping sessions.
+// Project is a lightweight workspace grouping sessions: a main folder, where
+// commands start, and optionally more folders.
 type Project struct {
 	ID        string         `json:"id"`
 	Name      string         `json:"name"`
-	RootPath  string         `json:"rootPath"`
+	RootPath  string         `json:"rootPath"`          // main folder
+	Folders   []string       `json:"folders,omitempty"` // other folders
 	CreatedAt int64          `json:"createdAt"`
 	UpdatedAt int64          `json:"updatedAt"`
 	Meta      map[string]any `json:"meta,omitempty"`

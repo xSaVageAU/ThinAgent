@@ -48,6 +48,7 @@ type RoleProvider struct {
 	Default     bool   `json:"default"`
 	Description string `json:"description,omitempty"`
 	Version     int    `json:"version,omitempty"`
+	Tab         string `json:"tab,omitempty"` // agent.runner only: see InterfaceProvide.Tab
 }
 
 // Problem is something the registry found missing or inconsistent for a plugin.
@@ -142,6 +143,7 @@ func (h *Host) providersLocked(name string, defs map[string]definition) []RolePr
 			Default:     pv.Default,
 			Description: pv.Description,
 			Version:     pv.Version,
+			Tab:         pv.Tab,
 		})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Default && !out[j].Default })

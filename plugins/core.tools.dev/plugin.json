@@ -23,8 +23,8 @@
       {
         "key": "allowOutsideProject",
         "type": "bool",
-        "label": "Allow paths outside project",
-        "description": "Permit file tools to read/write outside the active project folder.",
+        "label": "Allow paths outside the project",
+        "description": "Let file tools read and write outside the project's folders. Shell commands start in the main folder but are never limited to it.",
         "default": false
       }
     ]

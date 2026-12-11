@@ -62,7 +62,7 @@ func run(ctx context.Context, host *sdk.Host, req contracts.RunRequest) (any, er
 	// The date changes the prompt once a day; within a day it stays identical,
 	// so provider prompt caches keep working.
 	prompt := agentkit.SettingString(host, "systemPrompt", defaultSystemPrompt) +
-		"\n\nToday's date: " + time.Now().Format("Monday, 2 January 2006") + "."
+		"\n\n" + agentkit.SourceRules + "\n\nToday's date: " + time.Now().Format("Monday, 2 January 2006") + "."
 
 	var v any
 	allowedSetting := defaultToolPlugins

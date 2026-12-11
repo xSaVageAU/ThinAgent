@@ -279,7 +279,7 @@ The older contributes.roles / contributes.hooks / contributes.events lists still
   "backend": { "command": "node", "args": ["index.js"] }, // or "python", ["main.py"], or "bin/myexe"
   "ui": { "entry": "ui/index.js" },
   "provides": [                                  // interfaces this plugin implements
-    { "interface": "tools.provider", "version": 1, "description": "..." }, // or "agent.runner", "llm.provider"
+    { "interface": "tools.provider", "version": 1, "description": "..." }, // or "llm.provider", or "agent.runner" (may add "tab": "chats"|"projects")
     { "interface": "agent.beforeTurn", "version": 1, "priority": 50 },     // hook handler; or "chat.beforeSend", "tool.beforeCall"
     { "interface": "run.finished", "version": 1 }                          // event subscription
   ],
@@ -342,7 +342,7 @@ Host -> Plugin requests:
 - "shutdown" null -> null                                  (exit cleanly)
 - "command.run" { command, args, sessionId } -> { text }   (for contributes.commands)
 - "tools.list" {} -> { tools: [OpenAI function schemas] }  (when providing "tools.provider")
-- "tools.call" { name, arguments, projectRoot, projectId } -> { output, isError }
+- "tools.call" { name, arguments, projectRoot, projectId, projectFolders? } -> { output, isError }
 - "hook.run" { hook, payload } -> { payload?, handled?, result? }
 - "event" { topic, payload }                               (notification for each event interface provided)
 - Custom methods called by your own UI via api.call(method, params)

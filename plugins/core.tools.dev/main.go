@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"log"
@@ -39,11 +38,12 @@ func handle(ctx context.Context, host *sdk.Host, method string, params json.RawM
 			Name        string          `json:"name"`
 			Arguments   json.RawMessage `json:"arguments"`
 			ProjectRoot string          `json:"projectRoot"`
+			Folders     []string        `json:"projectFolders"`
 		}
 		if err := json.Unmarshal(params, &req); err != nil {
 			return nil, &rpc.Error{Code: -32602, Message: "invalid params: " + err.Error()}
 		}
-		out, isErr := execute(ctx, host, req.Name, req.Arguments, req.ProjectRoot)
+		out, isErr := execute(ctx, host, req.Name, req.Arguments, req.ProjectRoot, req.Folders)
 		return map[string]any{"output": out, "isError": isErr}, nil
 	default:
 		return nil, &rpc.Error{Code: -32601, Message: "unknown method: " + method}
@@ -65,14 +65,14 @@ func toolDefs() []map[string]any {
 			},
 		}
 	}
-	shellDesc := "Run a shell command in the active project directory and return stdout/stderr + exit code."
+	shellDesc := "Run a shell command, starting in the project's main folder, and return stdout/stderr + exit code."
 	if runtime.GOOS == "windows" {
 		shellDesc += " Shell is Windows PowerShell 5.1 (not bash): do not use '&&' or '||' (use ';' and check $LASTEXITCODE or $?), and use PowerShell cmdlets instead of POSIX flags."
 	} else {
 		shellDesc += " Shell is POSIX sh (" + runtime.GOOS + ")."
 	}
 	return []map[string]any{
-		fn("read_file", "Read a text file with line numbers. Relative paths resolve against the active project folder.",
+		fn("read_file", "Read a text file with line numbers. Relative paths resolve against the project's main folder; use absolute paths for its other folders.",
 			map[string]any{
 				"path":       map[string]any{"type": "string", "description": "File path"},
 				"start_line": map[string]any{"type": "integer", "description": "1-based start line (optional)"},
@@ -91,19 +91,19 @@ func toolDefs() []map[string]any {
 			}, []string{"path", "old_text", "new_text"}),
 		fn("list_dir", "List files and subdirectories in a directory (skips .git and node_modules).",
 			map[string]any{
-				"path":      map[string]any{"type": "string", "description": "Directory path (default: project root)"},
+				"path":      map[string]any{"type": "string", "description": "Directory path (default: the project's main folder)"},
 				"max_depth": map[string]any{"type": "integer", "description": "Maximum depth (default: 2, max: 4)"},
 			}, []string{}),
-		fn("grep_search", "Search for a text or regex pattern across files in the project (skips .git, node_modules, and binary files).",
+		fn("grep_search", "Search for a text or regex pattern across files in one project folder (skips .git, node_modules, and binary files).",
 			map[string]any{
 				"pattern": map[string]any{"type": "string", "description": "Search pattern (regex or plain text)"},
-				"path":    map[string]any{"type": "string", "description": "Optional subdirectory or file to search (default: project root)"},
+				"path":    map[string]any{"type": "string", "description": "Optional subdirectory or file to search (default: the project's main folder)"},
 				"regex":   map[string]any{"type": "boolean", "description": "Treat pattern as regex (default: false = case-insensitive substring)"},
 			}, []string{"pattern"}),
 		fn("run_shell", shellDesc,
 			map[string]any{
 				"command": map[string]any{"type": "string", "description": "Command to execute"},
-				"cwd":     map[string]any{"type": "string", "description": "Optional working directory"},
+				"cwd":     map[string]any{"type": "string", "description": "Optional working directory (default: the project's main folder)"},
 			}, []string{"command"}),
 	}
 }
@@ -128,31 +128,29 @@ func getFloatSetting(host *sdk.Host, key string, def float64) float64 {
 	return def
 }
 
-func resolvePath(host *sdk.Host, p, projectRoot string) (string, error) {
+const errNoProject = "dev tools need a project folder, and this chat has none. Ask the user to continue in a chat inside a project (Projects tab)."
+
+// resolvePath makes p absolute (relative paths start at the main folder) and
+// checks that it is in one of the project's folders, main first, unless the
+// user allowed paths outside them. folders is never empty.
+func resolvePath(host *sdk.Host, p string, folders []string) (string, error) {
 	p = strings.TrimSpace(p)
-	if p == "" {
-		if projectRoot == "" {
-			return "", errors.New("no path given and no active project folder")
-		}
-		return filepath.Clean(projectRoot), nil
-	}
-	var full string
+	full := filepath.Clean(folders[0])
 	if filepath.IsAbs(p) {
 		full = filepath.Clean(p)
-	} else {
-		if projectRoot == "" {
-			return "", errors.New("relative path requires an active project folder")
-		}
-		full = filepath.Clean(filepath.Join(projectRoot, p))
+	} else if p != "" {
+		full = filepath.Join(folders[0], p)
 	}
-	if projectRoot != "" && !getBoolSetting(host, "allowOutsideProject", false) {
-		root := filepath.Clean(projectRoot)
-		rel, err := filepath.Rel(root, full)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
-			return "", fmt.Errorf("path %q is outside the active project folder %q", p, root)
+	for _, f := range folders {
+		rel, err := filepath.Rel(filepath.Clean(f), full)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			return full, nil
 		}
 	}
-	return full, nil
+	if getBoolSetting(host, "allowOutsideProject", false) {
+		return full, nil
+	}
+	return "", fmt.Errorf("path %q is outside the project's folders (%s)", p, strings.Join(folders, ", "))
 }
 
 func truncate(s string) string {
@@ -162,7 +160,7 @@ func truncate(s string) string {
 	return s[:maxOutputBytes] + fmt.Sprintf("\n... [truncated %d bytes]", len(s)-maxOutputBytes)
 }
 
-func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawMessage, projectRoot string) (string, bool) {
+func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawMessage, projectRoot string, otherFolders []string) (string, bool) {
 	// Arguments may arrive as a JSON-encoded string or a JSON object.
 	var argStr string
 	if json.Unmarshal(rawArgs, &argStr) == nil && strings.TrimSpace(argStr) != "" {
@@ -171,6 +169,13 @@ func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawM
 	if len(bytes.TrimSpace(rawArgs)) == 0 {
 		rawArgs = json.RawMessage("{}")
 	}
+
+	// A project says where the agent works. Without one there is no sensible
+	// place to start or limit to keep to, so every tool refuses.
+	if strings.TrimSpace(projectRoot) == "" {
+		return errNoProject, true
+	}
+	folders := append([]string{projectRoot}, otherFolders...)
 
 	switch name {
 	case "read_file":
@@ -182,7 +187,7 @@ func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawM
 		if err := json.Unmarshal(rawArgs, &a); err != nil {
 			return "invalid arguments: " + err.Error(), true
 		}
-		full, err := resolvePath(host, a.Path, projectRoot)
+		full, err := resolvePath(host, a.Path, folders)
 		if err != nil {
 			return err.Error(), true
 		}
@@ -216,7 +221,7 @@ func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawM
 		if err := json.Unmarshal(rawArgs, &a); err != nil {
 			return "invalid arguments: " + err.Error(), true
 		}
-		full, err := resolvePath(host, a.Path, projectRoot)
+		full, err := resolvePath(host, a.Path, folders)
 		if err != nil {
 			return err.Error(), true
 		}
@@ -240,7 +245,7 @@ func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawM
 		if a.OldText == "" {
 			return "old_text must not be empty", true
 		}
-		full, err := resolvePath(host, a.Path, projectRoot)
+		full, err := resolvePath(host, a.Path, folders)
 		if err != nil {
 			return err.Error(), true
 		}
@@ -270,7 +275,7 @@ func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawM
 		if err := json.Unmarshal(rawArgs, &a); err != nil {
 			return "invalid arguments: " + err.Error(), true
 		}
-		full, err := resolvePath(host, a.Path, projectRoot)
+		full, err := resolvePath(host, a.Path, folders)
 		if err != nil {
 			return err.Error(), true
 		}
@@ -331,7 +336,7 @@ func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawM
 		if strings.TrimSpace(a.Pattern) == "" {
 			return "pattern must not be empty", true
 		}
-		full, err := resolvePath(host, a.Path, projectRoot)
+		full, err := resolvePath(host, a.Path, folders)
 		if err != nil {
 			return err.Error(), true
 		}
@@ -411,7 +416,7 @@ func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawM
 		dir := projectRoot
 		if strings.TrimSpace(a.Cwd) != "" {
 			var err error
-			dir, err = resolvePath(host, a.Cwd, projectRoot)
+			dir, err = resolvePath(host, a.Cwd, folders)
 			if err != nil {
 				return err.Error(), true
 			}

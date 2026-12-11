@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -123,6 +125,51 @@ func (s *Service) RenameProject(id, name string) error {
 	p.Name = name
 	p.UpdatedAt = time.Now().UnixMilli()
 	return s.store.SaveProject(p)
+}
+
+// UpdateProject sets a project's name and complete folder list; the first
+// folder is the main one. Newly added folders must exist.
+func (s *Service) UpdateProject(id, name string, folders []string) (Project, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return Project{}, errors.New("name is empty")
+	}
+	p, err := s.store.GetProject(id)
+	if err != nil {
+		return Project{}, err
+	}
+	had := map[string]bool{strings.ToLower(p.RootPath): true}
+	for _, f := range p.Folders {
+		had[strings.ToLower(f)] = true
+	}
+	seen := map[string]bool{}
+	var list []string
+	for _, f := range folders {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		f = filepath.Clean(f)
+		key := strings.ToLower(f) // Windows paths are case-insensitive
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if !filepath.IsAbs(f) {
+			return Project{}, fmt.Errorf("%s is not a full path", f)
+		}
+		// A folder already in the project may be missing for now (an unplugged drive).
+		if fi, err := os.Stat(f); !had[key] && (err != nil || !fi.IsDir()) {
+			return Project{}, fmt.Errorf("%s is not a folder", f)
+		}
+		list = append(list, f)
+	}
+	if len(list) == 0 {
+		return Project{}, errors.New("a project needs at least one folder")
+	}
+	p.Name, p.RootPath, p.Folders = name, list[0], list[1:]
+	p.UpdatedAt = time.Now().UnixMilli()
+	return p, s.store.SaveProject(p)
 }
 
 func (s *Service) DeleteProject(id string) error { return s.store.DeleteProject(id) }
