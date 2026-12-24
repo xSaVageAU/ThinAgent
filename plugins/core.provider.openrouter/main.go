@@ -81,6 +81,12 @@ func handle(ctx context.Context, host *sdk.Host, method string, params json.RawM
 		return listModels(ctx, host, params)
 	case "models.current":
 		return currentModel(host), nil
+	case "decisions.decide":
+		var req contracts.DecideRequest
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, &rpc.Error{Code: -32602, Message: "invalid params: " + err.Error()}
+		}
+		return decide(ctx, host, req)
 	case "models.select":
 		var req contracts.SelectModelRequest
 		if err := json.Unmarshal(params, &req); err != nil {

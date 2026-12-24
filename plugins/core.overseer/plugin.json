@@ -1,0 +1,52 @@
+{
+  "id": "core.overseer",
+  "name": "Overseer",
+  "version": "0.1.0",
+  "description": "Checks the agent's risky actions before they run: harmless ones pass at once, disasters are never allowed, and the rest is judged against what you asked for. Turning it off leaves shell commands unchecked and keeps file tools inside the project's folders.",
+  "apiVersion": "0",
+  "backend": { "command": "bin/overseer" },
+  "ui": { "entry": "ui/index.js" },
+  "provides": [
+    { "interface": "tool.beforeCall", "version": 1, "priority": 10, "required": true }
+  ],
+  "consumes": [
+    { "interface": "decision.provider", "version": 1, "optional": true },
+    { "interface": "llm.provider", "version": 2, "optional": true }
+  ],
+  "contributes": {
+    "settings": [
+      {
+        "key": "checker",
+        "type": "enum",
+        "label": "Who checks",
+        "description": "A decision model is built for quick yes/no judgments. A chat model is slower, but works with any LLM provider.",
+        "default": "decision",
+        "options": [
+          { "value": "decision", "label": "Decision model" },
+          { "value": "chat", "label": "Chat model" }
+        ]
+      },
+      {
+        "key": "decisionModel",
+        "type": "string",
+        "label": "Decision model",
+        "description": "Model id, used when a decision model checks.",
+        "default": "typesafe/jev-1.14"
+      },
+      {
+        "key": "chatModel",
+        "type": "string",
+        "label": "Chat model",
+        "description": "Model id, used when a chat model checks. Empty uses the model you chat with.",
+        "default": ""
+      },
+      {
+        "key": "zeroRetention",
+        "type": "bool",
+        "label": "Only servers that keep nothing",
+        "description": "Send checks only to decision-model servers that promise not to store them. Some models have none, and their checks then fail.",
+        "default": true
+      }
+    ]
+  }
+}

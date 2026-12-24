@@ -241,9 +241,9 @@ type Loop struct {
 	MaxSteps int
 	// Tools are offered to the model and called on its behalf.
 	Tools Toolset
-	// BeforeToolCall may replace a tool call (for example by running the
-	// tool.beforeCall hook). Return handled=true to skip calling the tool.
-	BeforeToolCall func(ctx context.Context, call contracts.ToolCall) (contracts.ToolCallResult, bool)
+	// BeforeToolCall may replace a tool call or adjust its request; see
+	// ToolHook. Return handled=true to skip calling the tool.
+	BeforeToolCall func(ctx context.Context, req *contracts.ToolCallRequest) (contracts.ToolCallResult, bool)
 
 	parts       int
 	usage       contracts.Usage
@@ -365,26 +365,22 @@ func (l *Loop) callTool(ctx context.Context, tc contracts.ToolCall) contracts.To
 	}
 	l.emit(contracts.RunChunk{Type: contracts.ChunkPartAdded, Part: &contracts.Part{ID: partID, Type: contracts.PartToolCall, Data: data.Map()}})
 
+	req := contracts.ToolCallRequest{
+		Name:        tc.Function.Name,
+		Arguments:   tc.Function.Arguments,
+		ProjectRoot: l.ProjectRoot(),
+	}
+	if l.Req.Project != nil {
+		req.ProjectID = l.Req.Project.ID
+		req.ProjectFolders = l.Req.Project.Folders
+	}
 	var res contracts.ToolCallResult
 	handled := false
 	if l.BeforeToolCall != nil {
-		res, handled = l.BeforeToolCall(ctx, tc)
+		res, handled = l.BeforeToolCall(ctx, &req)
 	}
 	if !handled {
-		projectID := ""
-		var folders []string
-		if l.Req.Project != nil {
-			projectID = l.Req.Project.ID
-			folders = l.Req.Project.Folders
-		}
-		res = l.Tools.Call(ctx, l.Host, contracts.ToolCallRequest{
-			Name:        tc.Function.Name,
-			Arguments:   tc.Function.Arguments,
-			ProjectRoot: l.ProjectRoot(),
-			ProjectID:   projectID,
-
-			ProjectFolders: folders,
-		})
+		res = l.Tools.Call(ctx, l.Host, req)
 	}
 
 	data.Status = contracts.ToolDone

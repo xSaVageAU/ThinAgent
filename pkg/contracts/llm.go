@@ -127,6 +127,9 @@ type ToolCallRequest struct {
 	ProjectID   string `json:"projectId,omitempty"`
 	// ProjectFolders are the project's other folders, when it has any.
 	ProjectFolders []string `json:"projectFolders,omitempty"`
+	// Approved is set when a tool.beforeCall handler checked this exact call and
+	// cleared it. A tool may then go beyond the limits it otherwise keeps to.
+	Approved bool `json:"approved,omitempty"`
 }
 
 type ToolCallResult struct {

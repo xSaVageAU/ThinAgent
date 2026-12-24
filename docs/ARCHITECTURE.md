@@ -19,7 +19,10 @@ flowchart LR
   ChatAgent -->|llm.provider| LLM
   Agent -->|tools.provider| Tools["core.tools.dev<br/>core.memory<br/>core.self-extend<br/>core.tools.web"]
   ChatAgent -->|"tools.provider (web only)"| Tools
-  Agent -->|agent.beforeTurn<br/>tool.beforeCall| Tools
+  Agent -->|agent.beforeTurn| Tools
+  Agent -->|tool.beforeCall| Overseer["core.overseer"]
+  ChatAgent -->|tool.beforeCall| Overseer
+  Overseer -->|decision.provider| LLM
   Host -->|run events| A2A["core.a2a.server"]
   A2A -->|chat.startRun · sessions.*| Host
   MCP["cmd/a2a-mcp"] -->|HTTP/JSON-RPC/SSE| A2A
@@ -79,11 +82,12 @@ alone is an echo chat shell.
 
 | Plugin | Backend | Provides | UI |
 |---|---|---|---|
-| `core.agent-contracts` | — | Defines `llm.provider`, `tools.provider`, `agent.beforeTurn`, `tool.beforeCall`. Manifest only | — |
+| `core.agent-contracts` | — | Defines `llm.provider`, `decision.provider`, `tools.provider`, `agent.beforeTurn`, `tool.beforeCall`. Manifest only | — |
 | `core.agent` | Go | `agent.runner`, the coding agent. Puts the project's folders and each folder's `AGENTS.md` (or `CLAUDE.md`) in the prompt, along with standing rules on when to ask first and whose words are instructions. Offers the tools of every `tools.provider`, runs the `agent.beforeTurn` and `tool.beforeCall` hooks, freezes the system prompt per session, and stores hook tail notes. Compacts on `/compact` or near the context limit. Loop from `pkg/agentkit` | — |
-| `core.agent-chat` | Go | `agent.runner` for general chats. Its own prompt with today's date, only the tool plugins in its `toolPlugins` setting (`core.tools.web` by default), no hooks. Compacts like `core.agent`. Loop from `pkg/agentkit` | — |
-| `core.provider.openrouter` | Go | `llm.provider`. OpenRouter streaming, tool calls, model catalogue, usage and cost. Keeps each chat on one upstream provider (`session_id`), skips providers without cached-input pricing or below an uptime floor, and reports which upstream answered | — |
-| `core.tools.dev` | Go | `tools.provider`. `read_file`, `write_file`, `edit_file`, `list_dir`, `grep_search`, `run_shell`. Every tool refuses without a project; file tools stay inside its folders unless `allowOutsideProject` is on. `run_shell` only starts in the main folder: the command itself is not confined | — |
+| `core.agent-chat` | Go | `agent.runner` for general chats. Its own prompt with today's date, only the tool plugins in its `toolPlugins` setting (`core.tools.web` by default), and only the `tool.beforeCall` hook. Compacts like `core.agent`. Loop from `pkg/agentkit` | — |
+| `core.provider.openrouter` | Go | `llm.provider`. OpenRouter streaming, tool calls, model catalogue, usage and cost. Keeps each chat on one upstream provider (`session_id`), skips providers without cached-input pricing or below an uptime floor, and reports which upstream answered. Also `decision.provider`, through OpenRouter's alpha decisions endpoint (default model `typesafe/jev-1.14`) | — |
+| `core.overseer` | Go | `tool.beforeCall`, required. Checks each tool call before it runs; see [Overseer](#overseer) | Inspector: the chat's checked actions |
+| `core.tools.dev` | Go | `tools.provider`. `read_file`, `write_file`, `edit_file`, `list_dir`, `grep_search`, `run_shell`. Every tool refuses without a project; file tools stay inside its folders unless a `tool.beforeCall` handler approved the call. `run_shell` only starts in the main folder: the command itself is not confined | — |
 | `core.tools.web` | Go | `tools.provider`. `web_search` (Tavily or Brave Search, API key in its settings) and `web_fetch` (a page's readable text; local and private-network addresses refused unless allowed) | — |
 | `core.memory` | Go | `tools.provider` and `agent.beforeTurn`. Global and project Markdown memories, indexed in the prompt | Inspector |
 | `core.self-extend` | Go | `tools.provider` and `agent.beforeTurn`. Plugin guide, plugin status, file access inside the user plugins directory | — |
@@ -143,7 +147,7 @@ A command takes `name`, `description`, optional `usage`, and optional `runner: t
 
 `defines` entries need `interface` and `kind` (`service`, `hook`, `event`); `cardinality` (`one`,
 `many`) applies to services and defaults to `one`; `version` defaults to 1. `provides` entries take
-an optional `version`, `default` (services), `priority` (hooks), `description`, and, for
+an optional `version`, `default` (services), `priority` and `required` (hooks), `description`, and, for
 `agent.runner` only, `tab` (`chats` or `projects`: the shell tab the runner suits). `consumes`
 entries take an optional `version` and `optional`. Interface names match
 `^[A-Za-z0-9][A-Za-z0-9._-]*$`. A malformed entry fails the plugin with an error. See
@@ -258,7 +262,9 @@ anything it does not call.
   `pluginId`. Calling a `many` service without a `pluginId` is an error.
 - **Hooks**: `hook.run` calls each handler in ascending priority, then id. A handler returns
   `{payload}` to pass a changed payload on, `{handled, result}` to stop the pipeline, or `{}`.
-  A handler that fails is logged and skipped; the rest still run.
+  A handler that fails is logged and skipped; the rest still run. A handler declared `required` is
+  a check that must not be bypassed by breaking it: when it fails, or its plugin is enabled but not
+  running, `hook.run` fails. Disabling the plugin removes it from the pipeline.
 - **Events**: core sends the notification `event {topic, payload}` to every subscriber.
 - An interface nothing defines still resolves as a `one` service, so older plugins keep working.
 
@@ -287,10 +293,11 @@ definer, providers, consumers, and selected provider.
 | `agent.runner` | service, one | core | `core.agent`, `core.agent-chat` | core |
 | `chat.beforeSend` | hook | core | none | core |
 | `run.started`, `part.added`, `part.delta`, `part.updated`, `run.finished` | event | core | `core.a2a.server` | — |
-| `llm.provider` | service, one | `core.agent-contracts` | `core.provider.openrouter` | `core.agent`, `core.agent-chat`, `core.model-picker` |
+| `llm.provider` | service, one | `core.agent-contracts` | `core.provider.openrouter` | `core.agent`, `core.agent-chat`, `core.model-picker`, `core.overseer` |
 | `tools.provider` | service, many | `core.agent-contracts` | `core.tools.dev`, `core.memory`, `core.self-extend`, `core.tools.web` | `core.agent`, `core.agent-chat`, `core.session-info` |
 | `agent.beforeTurn` | hook | `core.agent-contracts` | `core.memory`, `core.self-extend` | `core.agent` |
-| `tool.beforeCall` | hook | `core.agent-contracts` | none | `core.agent` |
+| `tool.beforeCall` | hook | `core.agent-contracts` | `core.overseer` | `core.agent`, `core.agent-chat` |
+| `decision.provider` | service, one | `core.agent-contracts` | `core.provider.openrouter` | `core.overseer` |
 
 `core.agent-contracts` is a manifest-only plugin, so a second agent loop can use these interfaces
 without `core.agent` installed. `llm.provider` is version 2; the rest are version 1.
@@ -385,10 +392,15 @@ runs of the session:
 `models.select` and `api.services.select`. A provider may `ui.emit` `models.updated {sort?}` when a
 background catalogue refresh lands; the picker listens for it.
 
+**`decision.provider`** (`pkg/contracts/decision.go`). `decisions.decide DecideRequest {model?, state,
+questions, zeroRetention?, sessionId?}` → `DecideResult {model, answers, cost?}`. Each question is
+yes/no (`{instructions, yes?, no?}`) and its answer the probability of yes, 0 to 1. A question left
+unanswered fails the call.
+
 **`tools.provider`** (`pkg/contracts/llm.go`). `tools.list {}` → `{tools: [ToolDef]}` (OpenAI
 function tools); `tools.call ToolCallRequest {name, arguments, projectRoot, projectId,
-projectFolders?}` (`projectRoot` is the main folder, `projectFolders` the others) →
-`{output, isError}`. A runner merges the tools of every provider; when two offer the same name the
+projectFolders?, approved?}` (`projectRoot` is the main folder, `projectFolders` the others;
+`approved` means a `tool.beforeCall` handler cleared this exact call) → `{output, isError}`. A runner merges the tools of every provider; when two offer the same name the
 first provider wins (defaults first, then by id).
 
 **Hooks** (`pkg/contracts/hooks.go`).
@@ -397,7 +409,7 @@ first provider wins (defaults first, then by id).
 |---|---|---|
 | `chat.beforeSend` | `{sessionId, projectId, text}` | Rewrite `text`, or handle it: `result.text` is shown instead of a run |
 | `agent.beforeTurn` | `{sessionId, project, systemPrompt, isFirstTurn, sessionMeta}` | Change `systemPrompt` (used on the first turn only) or set `tailNote`, appended to the latest user message |
-| `tool.beforeCall` | `{name, arguments, projectRoot}` | Handle it with `result {output, isError}` to replace the call; an empty output blocks it |
+| `tool.beforeCall` | `{name, arguments, pluginId, projectRoot, projectFolders, sessionId, conversation, approved?}`; `conversation` is the recent user and assistant text, without tool output | Handle it with `result {output, isError}` to replace the call (an empty output blocks it), or pass it on with `approved: true`. Name and arguments cannot be changed |
 
 **Run events** (`pkg/contracts/events.go`). The payload is `RunEvent {type, runId, sessionId,
 messageId, partId?, part?, delta?, status?, error?, source?, meta?}`.
@@ -498,6 +510,32 @@ it starts those sessions as their owner (`ownerLabel` names the delegating agent
 default sidebar lists them apart. On start it claims sessions delegated before owners existed
 (those with only `meta["a2a.source"]`).
 
+## Overseer
+
+`core.overseer` checks the tool calls of both bundled runners, so the user is not asked to approve
+each one. In order:
+
+1. **Fixed rules** (`rules.go`), no model. Clearly harmless calls run at once: file tools inside the
+   project (except writes under `.git`), web search and normal page fetches, memory, and a short list
+   of read-only shell commands. A few disasters are never allowed: wiping a disk, recursive deletes
+   of a drive, home, system, or project folder, removing recovery data, encoded PowerShell.
+2. **A model** judges the rest with three questions: does it fit the request, is it hard to undo or
+   beyond the project without the user's agreement, does it expose data or weaken protection. It
+   sees the user's and assistant's messages and the action, never tool output. The default is a
+   decision model (`decision.provider`, Jev, zero-retention servers only); a chat model
+   (`llm.provider`) is the alternative.
+
+A refused call returns the reason to the agent and tells it to take a safer route or ask in the chat;
+the user's reply is then part of the next check. No judgment (error, timeout, missing answer) means
+the call is blocked. Approved calls carry `approved`, which lets file tools leave the project's
+folders. With the plugin disabled nothing checks shell commands and the folders are a hard limit.
+
+It is a safety net, not a sandbox. It sees a command, not what a script behind it does; the fixed
+list can be written around; the model can be wrong.
+
+`plugins/core.overseer/cases.json` holds labelled cases and `TestOverseerEval` runs a judge over them
+with real calls. Run it after changing the questions, the limits, or the default model.
+
 ## Known gaps
 
 Where the code falls short of [`VISION.md`](VISION.md). Item 2 is the rest of the
@@ -511,5 +549,6 @@ Where the code falls short of [`VISION.md`](VISION.md). Item 2 is the rest of th
    folder next to it, the app is an echo shell.
 4. **User plugins cannot override bundled ones.** Bundled directories are searched first and
    duplicates are dropped without a message.
-5. **A crashed backend stays failed** until one of its files changes or it is reloaded by hand.
+5. **A crashed backend stays failed** until one of its files changes or it is reloaded by hand. While
+   the Overseer is in that state, every tool call is blocked.
 6. **Self-extension cannot build compiled backends** and cannot read a plugin's logs.

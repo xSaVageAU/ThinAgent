@@ -4,9 +4,15 @@
   "version": "0.1.0",
   "description": "Minimal coding toolset (read_file, write_file, edit_file, list_dir, run_shell) scoped to the active project.",
   "apiVersion": "0",
-  "backend": { "command": "bin/devtools" },
+  "backend": {
+    "command": "bin/devtools"
+  },
   "provides": [
-    { "interface": "tools.provider", "version": 1, "description": "Local filesystem and shell tools" }
+    {
+      "interface": "tools.provider",
+      "version": 1,
+      "description": "Local filesystem and shell tools"
+    }
   ],
   "contributes": {
     "settings": [
@@ -19,13 +25,6 @@
         "min": 5,
         "max": 300,
         "step": 5
-      },
-      {
-        "key": "allowOutsideProject",
-        "type": "bool",
-        "label": "Allow paths outside the project",
-        "description": "Let file tools read and write outside the project's folders. Shell commands start in the main folder but are never limited to it.",
-        "default": false
       }
     ]
   }

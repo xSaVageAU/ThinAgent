@@ -1,6 +1,6 @@
 // Core plugin: the chat agent loop (provides "agent.runner").
 // For general chats: its own prompt, only the tool plugins listed in its
-// toolPlugins setting (read-only web tools by default), and no hooks. The loop
+// toolPlugins setting (read-only web tools by default), and no prompt hook. The loop
 // is pkg/agentkit, shared with core.agent.
 package main
 
@@ -84,6 +84,7 @@ func run(ctx context.Context, host *sdk.Host, req contracts.RunRequest) (any, er
 		MaxSteps: agentkit.SettingInt(host, "maxSteps", defaultMaxSteps, 1),
 		Tools:    tools,
 	}
+	loop.BeforeToolCall = agentkit.ToolHook(host, loop) // plugins may block or approve a call
 
 	// Compaction: "/compact [focus]", or automatically when the last reply used
 	// most of the model's context window.

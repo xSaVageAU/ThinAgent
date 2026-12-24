@@ -68,6 +68,10 @@ type InterfaceProvide struct {
 	Default     bool   `json:"default,omitempty"`
 	Priority    int    `json:"priority,omitempty"`
 	Description string `json:"description,omitempty"`
+	// Required is for hooks: when this handler cannot run (it fails, or its
+	// enabled plugin is not running), the pipeline fails instead of skipping it.
+	// Meant for checks that must not be bypassed by breaking them.
+	Required bool `json:"required,omitempty"`
 	// Tab is for agent.runner: the shell tab this runner suits ("chats", without
 	// a project folder, or "projects"). It is that tab's default until the user
 	// picks a runner.

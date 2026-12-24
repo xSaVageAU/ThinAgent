@@ -24,6 +24,10 @@
       "interface": "tools.provider",
       "version": 1,
       "optional": true
+    },
+    {
+      "interface": "tool.beforeCall",
+      "version": 1
     }
   ],
   "contributes": {

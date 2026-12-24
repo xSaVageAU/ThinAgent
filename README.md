@@ -8,7 +8,8 @@ sessions, streaming runs, plugin host) with everything that makes it an agent su
 - **Plugins:** separate processes speaking JSON-RPC over stdio, plus ES-module UI, hot-reloaded
   without restarting the app.
 - **Bundled plugins:** agent loop, OpenRouter provider, dev tools, Git, memory, session stats,
-  A2A server, self-extension, and a reference mode.
+  A2A server, self-extension, an overseer that checks risky actions before they run, and a
+  reference mode.
 
 ## Status
 

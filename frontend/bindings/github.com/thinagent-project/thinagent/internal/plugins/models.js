@@ -597,6 +597,16 @@ export class InterfaceProvide {
         }
         if (/** @type {any} */(false)) {
             /**
+             * Required is for hooks: when this handler cannot run (it fails, or its
+             * enabled plugin is not running), the pipeline fails instead of skipping it.
+             * Meant for checks that must not be bypassed by breaking them.
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["required"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
              * Tab is for agent.runner: the shell tab this runner suits ("chats", without
              * a project folder, or "projects"). It is that tab's default until the user
              * picks a runner.

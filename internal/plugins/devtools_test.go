@@ -11,7 +11,7 @@ import (
 )
 
 // Dev tools refuse to do anything without a project; with one, file tools stay
-// inside its folders unless the user allowed other paths.
+// inside its folders unless a check approved the call.
 func TestDevToolsNeedAProject(t *testing.T) {
 	dir, _ := filepath.Abs("../../plugins")
 	if _, err := os.Stat(filepath.Join(dir, "core.tools.dev", "bin", "devtools.exe")); err != nil {
@@ -28,10 +28,11 @@ func TestDevToolsNeedAProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := filepath.Join(outside, "written.txt")
+	approved := false
 	call := func(name string, args map[string]any, root string, others ...string) contracts.ToolCallResult {
 		t.Helper()
 		a, _ := json.Marshal(args)
-		raw, err := h.Call("core.tools.dev", "tools.call", contracts.ToolCallRequest{Name: name, Arguments: string(a), ProjectRoot: root, ProjectFolders: others})
+		raw, err := h.Call("core.tools.dev", "tools.call", contracts.ToolCallRequest{Name: name, Arguments: string(a), ProjectRoot: root, ProjectFolders: others, Approved: approved})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -80,14 +81,14 @@ func TestDevToolsNeedAProject(t *testing.T) {
 		t.Errorf("sibling folder: %+v", res)
 	}
 
-	// The setting opens other paths inside a project only; no project still means no dev tools.
-	store["plugin.core.tools.dev.allowOutsideProject"] = true
+	// Approval opens other paths inside a project only; no project still means no dev tools.
+	approved = true
 	if res := call("read_file", map[string]any{"path": secret}, proj); res.IsError || !strings.Contains(res.Output, "top secret") {
-		t.Errorf("allowed read: %+v", res)
+		t.Errorf("approved read: %+v", res)
 	}
 	for _, name := range []string{"read_file", "run_shell"} {
 		if res := call(name, map[string]any{"path": secret, "command": "hostname"}, ""); !res.IsError || !strings.Contains(res.Output, "need a project folder") {
-			t.Errorf("%s without a project, setting on: %+v", name, res)
+			t.Errorf("%s without a project, approved: %+v", name, res)
 		}
 	}
 }

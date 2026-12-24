@@ -29,7 +29,14 @@
       "interface": "tool.beforeCall",
       "kind": "hook",
       "version": 1,
-      "description": "Intercept, rewrite, or block a tool call"
+      "description": "Block, replace, or approve a tool call before it runs"
+    },
+    {
+      "interface": "decision.provider",
+      "kind": "service",
+      "cardinality": "one",
+      "version": 1,
+      "description": "Quick yes/no judgments as probabilities, for software to branch on (decisions.decide)"
     }
   ]
 }

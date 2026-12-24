@@ -231,23 +231,31 @@ func (h *Host) callStream(ctx context.Context, pid, method, streamID string, par
 
 // RunHook runs a hook pipeline: every running provider in ascending priority,
 // then id. A provider may pass on a changed payload ({payload}) or stop the
-// pipeline ({handled, result}). A provider that fails is logged and skipped;
-// err is reserved for the caller's context ending.
+// pipeline ({handled, result}). A provider that fails is logged and skipped,
+// unless it declares itself required: then err is set. err is also set when the
+// caller's context ends.
 func (h *Host) RunHook(ctx context.Context, hook string, payload map[string]any) (result map[string]any, handled bool, pluginID string, err error) {
 	type entry struct {
 		pluginID string
 		priority int
+		required bool
 	}
 	h.mu.Lock()
 	defs, _ := h.definitionsLocked()
 	var list []entry
 	for _, p := range h.sortedLocked() {
-		if !live(p) {
+		pv, ok := p.Manifest.provide(hook)
+		if !ok || !versionOK(defs, hook, pv.Version) {
 			continue
 		}
-		if pv, ok := p.Manifest.provide(hook); ok && versionOK(defs, hook, pv.Version) {
-			list = append(list, entry{pluginID: p.Manifest.ID, priority: pv.Priority})
+		if !live(p) {
+			if pv.Required && p.Enabled {
+				h.mu.Unlock()
+				return nil, false, p.Manifest.ID, fmt.Errorf("%s is enabled but not running", p.Manifest.Name)
+			}
+			continue
 		}
+		list = append(list, entry{pluginID: p.Manifest.ID, priority: pv.Priority, required: pv.Required})
 	}
 	h.mu.Unlock()
 	sort.SliceStable(list, func(i, j int) bool { return list[i].priority < list[j].priority })
@@ -262,6 +270,9 @@ func (h *Host) RunHook(ctx context.Context, hook string, payload map[string]any)
 			if ctx.Err() != nil {
 				return nil, false, e.pluginID, ctx.Err()
 			}
+			if e.required {
+				return nil, false, e.pluginID, fmt.Errorf("%s: %w", e.pluginID, cerr)
+			}
 			log.Printf("[plugin %s] hook %s failed, skipped: %v", e.pluginID, hook, cerr)
 			continue
 		}
@@ -270,7 +281,11 @@ func (h *Host) RunHook(ctx context.Context, hook string, payload map[string]any)
 			Result  map[string]any `json:"result"`
 			Payload map[string]any `json:"payload"`
 		}
-		if len(raw) > 0 && json.Unmarshal(raw, &resp) == nil {
+		perr := json.Unmarshal(raw, &resp)
+		if perr != nil && e.required {
+			return nil, false, e.pluginID, fmt.Errorf("%s: unreadable hook response: %w", e.pluginID, perr)
+		}
+		if perr == nil {
 			if resp.Handled {
 				return resp.Result, true, e.pluginID, nil
 			}

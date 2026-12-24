@@ -152,28 +152,7 @@ func runAgent(ctx context.Context, host *sdk.Host, req contracts.RunRequest) (an
 
 	msgs := agentkit.History(sess, sysPrompt)
 	loop.Tools = agentkit.DiscoverTools(ctx, host, nil)
-	// Plugins on "tool.beforeCall" may intercept or block a tool call.
-	loop.BeforeToolCall = func(ctx context.Context, tc contracts.ToolCall) (contracts.ToolCallResult, bool) {
-		var res contracts.HookRunResult
-		_ = host.CallContext(ctx, "hook.run", contracts.HookRunRequest{
-			Hook: contracts.ToolBeforeCall,
-			Payload: contracts.BeforeCallPayload{
-				Name:        tc.Function.Name,
-				Arguments:   tc.Function.Arguments,
-				ProjectRoot: loop.ProjectRoot(),
-			},
-		}, &res)
-		if !res.Handled {
-			return contracts.ToolCallResult{}, false
-		}
-		out := contracts.ToolCallResult{}
-		out.Output, _ = res.Result["output"].(string)
-		out.IsError, _ = res.Result["isError"].(bool)
-		if out.Output == "" {
-			out = contracts.ToolCallResult{Output: "Tool call blocked by hook.", IsError: true}
-		}
-		return out, true
-	}
+	loop.BeforeToolCall = agentkit.ToolHook(host, loop) // plugins may block or approve a call
 
 	if err := loop.Run(ctx, msgs); err != nil {
 		return nil, err

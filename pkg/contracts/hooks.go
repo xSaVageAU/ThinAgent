@@ -58,11 +58,26 @@ type BeforeTurnPayload struct {
 
 // tool.beforeCall (defined by core.agent-contracts, run by a runner before each
 // tool call) payload. A provider that handles it replaces the call: Result is a
-// ToolCallResult; an empty output means "blocked".
+// ToolCallResult; an empty output means "blocked". A provider that has checked
+// the call may pass the payload on with Approved set, which lets the tool act
+// beyond its usual limits (ToolCallRequest.Approved).
 type BeforeCallPayload struct {
-	Name        string `json:"name"`
-	Arguments   string `json:"arguments"`
-	ProjectRoot string `json:"projectRoot,omitempty"`
+	Name           string   `json:"name"`
+	Arguments      string   `json:"arguments"`
+	PluginID       string   `json:"pluginId,omitempty"` // the tool's provider
+	ProjectRoot    string   `json:"projectRoot,omitempty"`
+	ProjectFolders []string `json:"projectFolders,omitempty"`
+	SessionID      string   `json:"sessionId,omitempty"`
+	// Conversation is what the user and the assistant recently said, without
+	// tool calls or output. Only user turns carry the user's wishes.
+	Conversation []ConversationTurn `json:"conversation,omitempty"`
+	Approved     bool               `json:"approved,omitempty"`
+}
+
+// ConversationTurn is one message's text.
+type ConversationTurn struct {
+	Role string `json:"role"` // "user" | "assistant"
+	Text string `json:"text"`
 }
 
 // SessionMetaTailNotes maps a user message id to the context note a runner

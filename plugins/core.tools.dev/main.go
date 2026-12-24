@@ -39,11 +39,12 @@ func handle(ctx context.Context, host *sdk.Host, method string, params json.RawM
 			Arguments   json.RawMessage `json:"arguments"`
 			ProjectRoot string          `json:"projectRoot"`
 			Folders     []string        `json:"projectFolders"`
+			Approved    bool            `json:"approved"`
 		}
 		if err := json.Unmarshal(params, &req); err != nil {
 			return nil, &rpc.Error{Code: -32602, Message: "invalid params: " + err.Error()}
 		}
-		out, isErr := execute(ctx, host, req.Name, req.Arguments, req.ProjectRoot, req.Folders)
+		out, isErr := execute(ctx, host, req.Name, req.Arguments, req.ProjectRoot, req.Folders, req.Approved)
 		return map[string]any{"output": out, "isError": isErr}, nil
 	default:
 		return nil, &rpc.Error{Code: -32601, Message: "unknown method: " + method}
@@ -108,16 +109,6 @@ func toolDefs() []map[string]any {
 	}
 }
 
-func getBoolSetting(host *sdk.Host, key string, def bool) bool {
-	var v any
-	if host.Call("settings.get", map[string]string{"key": key}, &v) == nil {
-		if b, ok := v.(bool); ok {
-			return b
-		}
-	}
-	return def
-}
-
 func getFloatSetting(host *sdk.Host, key string, def float64) float64 {
 	var v any
 	if host.Call("settings.get", map[string]string{"key": key}, &v) == nil {
@@ -131,9 +122,10 @@ func getFloatSetting(host *sdk.Host, key string, def float64) float64 {
 const errNoProject = "dev tools need a project folder, and this chat has none. Ask the user to continue in a chat inside a project (Projects tab)."
 
 // resolvePath makes p absolute (relative paths start at the main folder) and
-// checks that it is in one of the project's folders, main first, unless the
-// user allowed paths outside them. folders is never empty.
-func resolvePath(host *sdk.Host, p string, folders []string) (string, error) {
+// checks that it is in one of the project's folders, main first. Only a call
+// that a tool.beforeCall handler approved may go outside them, so without such
+// a check the folders are a hard limit. folders is never empty.
+func resolvePath(p string, folders []string, approved bool) (string, error) {
 	p = strings.TrimSpace(p)
 	full := filepath.Clean(folders[0])
 	if filepath.IsAbs(p) {
@@ -147,10 +139,10 @@ func resolvePath(host *sdk.Host, p string, folders []string) (string, error) {
 			return full, nil
 		}
 	}
-	if getBoolSetting(host, "allowOutsideProject", false) {
+	if approved {
 		return full, nil
 	}
-	return "", fmt.Errorf("path %q is outside the project's folders (%s)", p, strings.Join(folders, ", "))
+	return "", fmt.Errorf("path %q is outside the project's folders (%s). The user can add its folder to the project", p, strings.Join(folders, ", "))
 }
 
 func truncate(s string) string {
@@ -160,7 +152,7 @@ func truncate(s string) string {
 	return s[:maxOutputBytes] + fmt.Sprintf("\n... [truncated %d bytes]", len(s)-maxOutputBytes)
 }
 
-func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawMessage, projectRoot string, otherFolders []string) (string, bool) {
+func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawMessage, projectRoot string, otherFolders []string, approved bool) (string, bool) {
 	// Arguments may arrive as a JSON-encoded string or a JSON object.
 	var argStr string
 	if json.Unmarshal(rawArgs, &argStr) == nil && strings.TrimSpace(argStr) != "" {
@@ -187,7 +179,7 @@ func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawM
 		if err := json.Unmarshal(rawArgs, &a); err != nil {
 			return "invalid arguments: " + err.Error(), true
 		}
-		full, err := resolvePath(host, a.Path, folders)
+		full, err := resolvePath(a.Path, folders, approved)
 		if err != nil {
 			return err.Error(), true
 		}
@@ -221,7 +213,7 @@ func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawM
 		if err := json.Unmarshal(rawArgs, &a); err != nil {
 			return "invalid arguments: " + err.Error(), true
 		}
-		full, err := resolvePath(host, a.Path, folders)
+		full, err := resolvePath(a.Path, folders, approved)
 		if err != nil {
 			return err.Error(), true
 		}
@@ -245,7 +237,7 @@ func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawM
 		if a.OldText == "" {
 			return "old_text must not be empty", true
 		}
-		full, err := resolvePath(host, a.Path, folders)
+		full, err := resolvePath(a.Path, folders, approved)
 		if err != nil {
 			return err.Error(), true
 		}
@@ -275,7 +267,7 @@ func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawM
 		if err := json.Unmarshal(rawArgs, &a); err != nil {
 			return "invalid arguments: " + err.Error(), true
 		}
-		full, err := resolvePath(host, a.Path, folders)
+		full, err := resolvePath(a.Path, folders, approved)
 		if err != nil {
 			return err.Error(), true
 		}
@@ -336,7 +328,7 @@ func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawM
 		if strings.TrimSpace(a.Pattern) == "" {
 			return "pattern must not be empty", true
 		}
-		full, err := resolvePath(host, a.Path, folders)
+		full, err := resolvePath(a.Path, folders, approved)
 		if err != nil {
 			return err.Error(), true
 		}
@@ -416,7 +408,7 @@ func execute(ctx context.Context, host *sdk.Host, name string, rawArgs json.RawM
 		dir := projectRoot
 		if strings.TrimSpace(a.Cwd) != "" {
 			var err error
-			dir, err = resolvePath(host, a.Cwd, folders)
+			dir, err = resolvePath(a.Cwd, folders, approved)
 			if err != nil {
 				return err.Error(), true
 			}
