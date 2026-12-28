@@ -38,7 +38,7 @@ There are two kinds of thing:
   neither (a theme pack is only a manifest).
 
 A plugin's **origin** is either *bundled* (in the repo's `plugins/`, `core.*` ids, built with the
-app) or *user* (in `%AppData%\ThinAgent\plugins`, written by the user or by the agent through
+app) or *user* (in the data folder's `plugins/`, written by the user or by the agent through
 `core.self-extend`, `user.*` ids by convention). The host does not distinguish them: it never
 inspects the id prefix or the directory, and every plugin gets the same host API.
 
@@ -76,7 +76,7 @@ Frontend (`frontend/src`):
 | `views.js`, `widgets.js`, `menu.js` | View switching, DOM helpers, app menu and About |
 
 When no `agent.runner` plugin is running, core falls back to `chat.EchoResponder`. The executable
-alone is an echo chat shell.
+alone is an echo chat shell, so the [installer](#installer) ships the plugins with it.
 
 ## Bundled plugins
 
@@ -110,7 +110,7 @@ Directories are searched in this order and the first occurrence of an id wins, s
 2. `<cwd>/plugins`
 3. `<exe dir>/plugins`
 4. `<exe dir>/../plugins`
-5. `<user config>/ThinAgent/plugins` (the user plugins directory)
+5. `<data folder>/plugins` (the user plugins directory)
 
 ### Manifest
 
@@ -481,7 +481,13 @@ re-imports the UI module with `?v=rev` after disposing the old registrations.
 
 ## Storage layout
 
-Everything is under `<UserConfigDir>/ThinAgent`, or `$THINAGENT_DATA_DIR`:
+Everything is under one data folder, the first of these that is set (`internal/paths`):
+
+1. `$THINAGENT_DATA_DIR`
+2. the folder named in `data-location.txt` next to the exe, which the installer writes. A relative
+   path is relative to the exe. If the folder is missing (a drive that is not connected), the app
+   shows an error and exits instead of starting empty
+3. `<UserConfigDir>/ThinAgent`
 
 | Path | Contents | Written by |
 |---|---|---|
@@ -491,6 +497,25 @@ Everything is under `<UserConfigDir>/ThinAgent`, or `$THINAGENT_DATA_DIR`:
 | `plugins/` | User plugins | user, `core.self-extend` |
 | `plugin-data/<id>/` | Plugin data dir, `cache/`, `state.json` | that plugin |
 | `processes.json` | Tracked backend and child PIDs | core |
+| `webview2/` | WebView2 profile and cache; not user data | WebView2 |
+
+DPAPI ties `secrets.json` to one Windows account on one PC. Data moved to another PC keeps everything
+except the API keys, which must be entered again.
+
+## Installer
+
+`go run ./cmd/build -installer` builds the plugins and the app, copies them without Go sources to
+`bin/package`, and compiles `build/windows/nsis/project.nsi` into
+`bin/ThinAgent-<arch>-installer.exe`. It installs per user, without administrator rights, and
+installs WebView2 if it is missing.
+
+- The user picks the app folder and, on a separate page, the data folder: the default, `data` inside
+  the app folder (portable), or any other folder. A folder that already holds other files gets a
+  subfolder. Changing the data folder on a later run offers to copy the existing data.
+- An update replaces the app's `plugins/` folder and keeps the data folder. User plugins live in the
+  data folder, so they are not touched.
+- Uninstalling asks before deleting data and removes only files the app or installer created.
+- Silent switches are listed at the top of `project.nsi`.
 
 ## Processes and security
 
@@ -545,10 +570,8 @@ Where the code falls short of [`VISION.md`](VISION.md). Item 2 is the rest of th
    no re-entrancy guard; any plugin can run any hook, not only the ones it consumes.
 2. **Core's host methods are not interfaces.** `sessions.*`, `chat.*`, `settings.*` and the rest
    are a fixed switch in `hostapi.go`, outside the registry.
-3. **Bundled plugins are not packaged.** The binary embeds only the frontend. Without a `plugins/`
-   folder next to it, the app is an echo shell.
-4. **User plugins cannot override bundled ones.** Bundled directories are searched first and
+3. **User plugins cannot override bundled ones.** Bundled directories are searched first and
    duplicates are dropped without a message.
-5. **A crashed backend stays failed** until one of its files changes or it is reloaded by hand. While
+4. **A crashed backend stays failed** until one of its files changes or it is reloaded by hand. While
    the Overseer is in that state, every tool call is blocked.
-6. **Self-extension cannot build compiled backends** and cannot read a plugin's logs.
+5. **Self-extension cannot build compiled backends** and cannot read a plugin's logs.

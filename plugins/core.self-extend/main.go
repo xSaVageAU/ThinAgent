@@ -93,7 +93,7 @@ func toolDefs() []map[string]any {
 			}, []string{}),
 		fn("thinagent_plugins_status", "Inspect all discovered ThinAgent plugins (id, dir, state: running/disabled/failed, error message) and the userPluginsDir path.",
 			map[string]any{}, []string{}),
-		fn("thinagent_plugin_file", "Create, read, list, delete, or reload files inside ThinAgent's user plugins directory (%AppData%/ThinAgent/plugins/<pluginId>/). Changes hot-reload automatically.",
+		fn("thinagent_plugin_file", "Create, read, list, delete, or reload files inside ThinAgent's user plugins directory (<userPluginsDir>/<pluginId>/). Changes hot-reload automatically.",
 			map[string]any{
 				"action":   map[string]any{"type": "string", "enum": []string{"list", "read", "write", "delete", "reload"}, "description": "Operation to perform"},
 				"pluginId": map[string]any{"type": "string", "description": "Plugin ID folder name (lowercase alphanumeric + . _ -, e.g. user.pomodoro)"},
@@ -415,7 +415,7 @@ rl.on("line", (line) => {
 
 	default:
 		return `# ThinAgent Self-Extension Overview
-ThinAgent discovers plugins in its userPluginsDir (%AppData%/ThinAgent/plugins) and hot-reloads changes automatically (~0.7s).
+ThinAgent discovers plugins in its userPluginsDir (by default %AppData%/ThinAgent/plugins) and hot-reloads changes automatically (~0.7s).
 Workflow to build or edit a ThinAgent plugin:
 1. Call thinagent_plugin_guide with topics: "manifest", "ui-api", "backend-rpc", "themes", or "examples" as needed.
 2. Call thinagent_plugins_status to see existing plugins, errors, and userPluginsDir.

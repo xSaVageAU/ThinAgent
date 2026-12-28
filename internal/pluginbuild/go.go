@@ -25,7 +25,7 @@ func buildGo(root string, p Plugin, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command("go", "build", "-o", p.Out, "./"+filepath.ToSlash(relDir))
+	cmd := exec.Command("go", "build", "-trimpath", "-ldflags=-s -w", "-o", p.Out, "./"+filepath.ToSlash(relDir))
 	cmd.Dir = root
 	cmd.Stdout, cmd.Stderr = w, w
 	return cmd.Run()

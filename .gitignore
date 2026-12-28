@@ -13,3 +13,6 @@ frontend/node_modules
 plugins/*/bin/
 /*.exe
 
+# written by the installer build
+build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
+

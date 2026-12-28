@@ -16,6 +16,7 @@ import (
 	"github.com/thinagent-project/thinagent/internal/settings"
 	"github.com/thinagent-project/thinagent/pkg/contracts"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"golang.org/x/sys/windows"
 )
 
 // Frontend files in frontend/dist are embedded into the binary.
@@ -27,21 +28,21 @@ var assets embed.FS
 func main() {
 	dirs, err := paths.Resolve(appinfo.Name)
 	if err != nil {
-		log.Fatal(err)
+		fatal(err)
 	}
 	store, err := chat.NewStore(dirs.SessionsDir())
 	if err != nil {
-		log.Fatal(err)
+		fatal(err)
 	}
 
 	prefs, err := settings.NewService(dirs.SettingsFile())
 	if err != nil {
-		log.Fatal(err)
+		fatal(err)
 	}
 
 	secretStore, err := secrets.NewStore(dirs.SecretsFile())
 	if err != nil {
-		log.Fatal(err)
+		fatal(err)
 	}
 
 	procs, err := procreg.Open(dirs.ProcessesFile())
@@ -100,6 +101,7 @@ func main() {
 			Handler:    application.AssetFileServerFS(assets),
 			Middleware: host.AssetMiddleware,
 		},
+		Windows: application.WindowsOptions{WebviewUserDataPath: dirs.WebviewDir()},
 	})
 
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
@@ -133,8 +135,16 @@ func main() {
 	defer host.Stop()
 
 	if err := app.Run(); err != nil {
-		log.Fatal(err)
+		fatal(err)
 	}
+}
+
+// fatal reports a startup error in a dialog, since the app has no console, and exits.
+func fatal(err error) {
+	text, _ := windows.UTF16PtrFromString(err.Error())
+	title, _ := windows.UTF16PtrFromString(appinfo.Name + " could not start")
+	_, _ = windows.MessageBox(0, text, title, windows.MB_OK|windows.MB_ICONERROR|windows.MB_SETFOREGROUND)
+	log.Fatal(err)
 }
 
 // pluginDirs lists where plugins are discovered: $THINAGENT_PLUGIN_DIRS

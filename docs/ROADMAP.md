@@ -34,7 +34,6 @@ Direction, not yet tasks.
 
 - Core's own host methods become interfaces it provides, on the same path plugins use.
 - The default chat shell becomes a mode like any other.
-- Packaging: ship bundled plugins with the executable.
 - Capability enforcement, hung off the interfaces a plugin declares it needs.
 
 ## Done
@@ -43,6 +42,7 @@ Direction, not yet tasks.
 - Projects and sessions with typed message parts, streaming runs, cancellation.
 - Plugin host: process lifecycle, hot reload, JSON-RPC, roles, hooks, events, settings, secrets,
   per-plugin storage, UI slots, full-window modes.
+- Installer that ships the bundled plugins and lets the user choose the app and data folders.
 - Bundled plugins: agent loop, OpenRouter provider with a provider-agnostic model picker, dev
   tools, Git, memory, session stats, A2A server with the `cmd/a2a-mcp` bridge, self-extension.
 - Cleanup: Windows-only, demo plugins removed, Markdown/tool cards/Copy in core, rename to

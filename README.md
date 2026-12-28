@@ -29,6 +29,7 @@ wails3 dev                          # hot-reloading dev mode
 wails3 build                        # production build into bin/ThinAgent.exe
 go build -o build.exe ./cmd/build   # compile the all-in-one builder
 go run ./cmd/build                  # same thing without a binary: plugins + app
+go run ./cmd/build -installer       # plugins + app + installer in bin/ (winget install NSIS.NSIS)
 ./build.exe -clean                  # wipe built binaries, rebuild everything
 go build -o test.exe ./cmd/test     # compile the test runner
 ./test.exe                          # plugin backends + full go test suite

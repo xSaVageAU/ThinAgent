@@ -3,6 +3,7 @@
 //	go build -o build.exe ./cmd/build
 //	./build.exe
 //	./build.exe -clean
+//	./build.exe -installer
 package main
 
 import (
@@ -21,13 +22,14 @@ func main() {
 	clean := flag.Bool("clean", false, "delete built binaries before building")
 	skipPlugins := flag.Bool("skip-plugins", false, "skip plugin backend builds")
 	skipApp := flag.Bool("skip-app", false, "skip the app build (wails3 build)")
+	installer := flag.Bool("installer", false, "also build the Windows installer (needs NSIS)")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "Builds every Go plugin backend and the app itself.\n\nUsage: %s [flags]\n\n", filepath.Base(os.Args[0]))
 		flag.PrintDefaults()
 	}
 	flag.Parse()
 
-	if *skipPlugins && *skipApp {
+	if *skipPlugins && *skipApp && !*installer {
 		fail("nothing to build: -skip-plugins and -skip-app are both set")
 	}
 	root, err := pluginbuild.FindRoot(".")
@@ -66,6 +68,10 @@ func main() {
 
 	if !*skipApp {
 		buildApp(root, appExe)
+	}
+
+	if *installer {
+		buildInstaller(root, appExe)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,7 +80,7 @@ func (s *Store) Get(pluginID, key string) (string, bool, error) {
 	}
 	plain, err := unprotect(raw)
 	if err != nil {
-		return "", false, err
+		return "", false, fmt.Errorf("the saved %q can only be read on the PC and Windows account it was entered on; enter it again: %w", key, err)
 	}
 	return string(plain), true, nil
 }

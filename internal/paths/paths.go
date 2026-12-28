@@ -1,5 +1,6 @@
 // Package paths defines ThinAgent's canonical on-disk storage layout.
-// Set THINAGENT_DATA_DIR to run an isolated/portable instance in any folder.
+// The installer can place the data elsewhere through LocationFile; THINAGENT_DATA_DIR
+// runs an isolated instance in any folder.
 package paths
 
 import (
@@ -19,7 +20,8 @@ const (
 	legacyDataDirEnv = "HEARTH_DATA_DIR"
 )
 
-// Resolve returns the standard data root ($THINAGENT_DATA_DIR if set, else <UserConfigDir>/<appName>).
+// Resolve returns the data root: $THINAGENT_DATA_DIR, else the folder named by LocationFile
+// next to the executable, else <UserConfigDir>/<appName>.
 // A pre-rename <UserConfigDir>/Hearth root is moved into place when the new root does not exist yet.
 func Resolve(appName string) (Dirs, error) {
 	if root, ok, err := envRoot("THINAGENT_DATA_DIR"); err != nil {
@@ -31,6 +33,13 @@ func Resolve(appName string) (Dirs, error) {
 		return Dirs{}, err
 	} else if ok {
 		return Dirs{Root: root}, nil
+	}
+	if exe, err := os.Executable(); err == nil {
+		if root, ok, err := locationRoot(filepath.Dir(exe)); err != nil {
+			return Dirs{}, err
+		} else if ok {
+			return Dirs{Root: root}, nil
+		}
 	}
 	cfg, err := os.UserConfigDir()
 	if err != nil {
@@ -75,6 +84,9 @@ func (d Dirs) SecretsFile() string    { return filepath.Join(d.Root, "secrets.js
 func (d Dirs) SessionsDir() string    { return filepath.Join(d.Root, "sessions") }
 func (d Dirs) UserPluginsDir() string { return filepath.Join(d.Root, "plugins") }
 func (d Dirs) PluginDataRoot() string { return filepath.Join(d.Root, "plugin-data") }
+
+// WebviewDir is WebView2's own profile and cache. Nothing in it is user data.
+func (d Dirs) WebviewDir() string { return filepath.Join(d.Root, "webview2") }
 
 // ProcessesFile is the child-process registry used to stop orphans left by a crash.
 func (d Dirs) ProcessesFile() string { return filepath.Join(d.Root, "processes.json") }

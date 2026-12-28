@@ -34,6 +34,7 @@ in the frontend. Plugins can still override renderers through `api.messages.regi
 wails3 dev                          # dev mode with hot reload (frontend + Go)
 wails3 build                        # builds frontend + bin/ThinAgent.exe
 go build -o build.exe ./cmd/build   # compile the all-in-one builder: plugins + app
+go run ./cmd/build -installer       # plugins + app + bin/ThinAgent-amd64-installer.exe (needs NSIS)
 go build -o test.exe ./cmd/test     # compile the test runner: plugin backends + go test
 go run ./scripts/build-plugins      # compile Go plugin backends (plugins/*/bin is gitignored)
 go test ./internal/... ./pkg/...    # focused tests; plugin integration tests need built backends
@@ -55,7 +56,7 @@ A bare `go build` has no frontend assets and gives a blank "no index.html" error
 |`internal/procreg`|child-process registry: records backend and plugin child PIDs, reaps orphans on launch, clears on shutdown|
 | `internal/settings` | flat dotted-key JSON store (`appearance.*`, `plugin.<id>.*`, `plugins.disabled`) |
 | `internal/secrets` | per-plugin secrets store, DPAPI-encrypted on Windows |
-| `internal/paths` | canonical data layout; `THINAGENT_DATA_DIR` for isolated instances |
+| `internal/paths` | canonical data layout; `data-location.txt` next to the exe (written by the installer), `THINAGENT_DATA_DIR` for isolated instances |
 | `internal/appinfo` | name/version/license constants + About data |
 | `pkg/rpc`, `pkg/sdk`, `pkg/contracts`, `pkg/agentkit` | JSON-RPC peer; Go plugin SDK; wire types of every interface; shared agent-runner loop |
 | `frontend/src/main.js` | chat/session rendering, streaming events, Copy/Retry, sidebar search and rename, window controls |
@@ -71,9 +72,9 @@ A bare `go build` has no frontend assets and gives a blank "no index.html" error
 | `frontend/public/style.css` | all styling, built-in themes, core renderer styles |
 | `plugins/` | 14 bundled plugins (see `docs/ARCHITECTURE.md`) |
 | `cmd/a2a-mcp` | MCP→A2A bridge for external agents |
-| `cmd/build` | `build.exe`: compiles plugin backends (per-language builders; Go today), then runs `wails3 build` |
+| `cmd/build` | `build.exe`: compiles plugin backends (per-language builders; Go today), then runs `wails3 build`; `-installer` also packages both with NSIS |
 | `cmd/test` | `test.exe`: rebuilds plugin backends, then runs `go test` (`./...` by default) |
-| `build/windows` | Windows icon, manifest, NSIS/MSIX assets |
+| `build/windows` | Windows icon, manifest, NSIS installer script (`nsis/project.nsi`); the MSIX assets are unused |
 | `docs/tasks/` | `proposed/` ideas and `active/` work, with an index in `README.md` |
 | `docs/archive/` | archive of completed tasks |
 | `scripts/build-plugins` | compile Go plugin backends |
