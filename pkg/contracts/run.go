@@ -42,6 +42,10 @@ type Part struct {
 	Data map[string]any `json:"data,omitempty"`
 }
 
+// StatusInterrupted is the Status of a reply that ended because the app closed or
+// crashed. What it had done until then is kept.
+const StatusInterrupted = "interrupted"
+
 // Message is a stored chat message, as core sends it to a runner.
 type Message struct {
 	ID     string         `json:"id"`

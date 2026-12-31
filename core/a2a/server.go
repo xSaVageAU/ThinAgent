@@ -851,7 +851,7 @@ func mapThinAgentStatus(s string) string {
 	switch s {
 	case "done":
 		return "completed"
-	case "error":
+	case "error", "interrupted":
 		return "failed"
 	case "cancelled", "canceled":
 		return "canceled"

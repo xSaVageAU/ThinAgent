@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +29,7 @@ type activeRunState struct {
 	msg       Message
 	cancel    context.CancelFunc
 	done      chan struct{}
+	unsaved   bool // msg changed since it was last written to the store
 }
 
 // Service is registered with Wails; its exported methods become frontend bindings.
@@ -41,7 +44,14 @@ type Service struct {
 	OnEvent    func(RunEvent)
 	PickFolder func() (string, error)
 
+	// editMu is held while a stored session is read, changed, and written back, so
+	// that saving a running reply and, say, a rename do not undo each other. Take it
+	// before mu, never while holding mu.
+	editMu    sync.Mutex
+	saveEvery time.Duration // how often a running reply is saved
+
 	mu        sync.Mutex
+	closing   bool
 	runs      map[string]*activeRunState // runID -> state
 	bySession map[string]*activeRunState // sessionID -> state
 }
@@ -94,6 +104,7 @@ func NewService(store Storage, r Responder) *Service {
 	return &Service{
 		store:     store,
 		Responder: sr,
+		saveEvery: 3 * time.Second,
 		runs:      map[string]*activeRunState{},
 		bySession: map[string]*activeRunState{},
 	}
@@ -185,7 +196,11 @@ func (s *Service) UpdateProject(id, name string, folders []string) (Project, err
 	return p, s.store.SaveProject(p)
 }
 
-func (s *Service) DeleteProject(id string) error { return s.store.DeleteProject(id) }
+func (s *Service) DeleteProject(id string) error {
+	s.editMu.Lock() // it also changes the project's sessions
+	defer s.editMu.Unlock()
+	return s.store.DeleteProject(id)
+}
 
 func (s *Service) PickProjectFolder() (string, error) {
 	if s.PickFolder == nil {
@@ -199,7 +214,7 @@ func (s *Service) PickProjectFolder() (string, error) {
 func (s *Service) ListSessions() ([]Summary, error) { return s.store.List() }
 
 func (s *Service) GetSession(id string) (Session, error) {
-	sess, err := s.store.Get(id)
+	sess, err := s.load(id)
 	if err != nil {
 		return Session{}, err
 	}
@@ -227,6 +242,45 @@ func (s *Service) GetSession(id string) (Session, error) {
 	return sess, nil
 }
 
+// load reads a stored session. A reply that is stored as streaming while no run is
+// writing it was cut off by the app closing or crashing.
+func (s *Service) load(id string) (Session, error) {
+	sess, err := s.store.Get(id)
+	if err != nil {
+		return sess, err
+	}
+	s.mu.Lock()
+	run := s.bySession[id]
+	s.mu.Unlock()
+	for i := range sess.Messages {
+		if m := &sess.Messages[i]; m.Status == StatusStreaming && (run == nil || run.msg.ID != m.ID) {
+			m.Status, m.Error = StatusInterrupted, interruptedError
+			settleParts(m)
+		}
+	}
+	return sess, nil
+}
+
+const interruptedError = "the app closed before the reply was finished"
+
+// settleParts ends what a reply left running: nothing will update it any more.
+func settleParts(m *Message) {
+	for i, p := range m.Parts {
+		if p.Data["status"] != contracts.ToolRunning {
+			continue
+		}
+		data := make(map[string]any, len(p.Data)+1)
+		for k, v := range p.Data {
+			data[k] = v
+		}
+		data["status"] = contracts.ToolError
+		if out, _ := data["output"].(string); p.Type == contracts.PartToolCall && out == "" {
+			data["output"] = "No result: the run ended during this call. It may or may not have taken effect."
+		}
+		m.Parts[i].Data = data
+	}
+}
+
 func (s *Service) DeleteSession(id string) error {
 	s.mu.Lock()
 	run := s.bySession[id]
@@ -235,6 +289,8 @@ func (s *Service) DeleteSession(id string) error {
 		run.cancel()
 		<-run.done
 	}
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
 	return s.store.Delete(id)
 }
 
@@ -243,6 +299,8 @@ func (s *Service) RenameSession(id, title string) error {
 	if title == "" {
 		return errors.New("title is empty")
 	}
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
 	sess, err := s.store.Get(id)
 	if err != nil {
 		return err
@@ -253,6 +311,8 @@ func (s *Service) RenameSession(id, title string) error {
 
 // SetSessionMeta stores one value with a session, or removes it when val is nil.
 func (s *Service) SetSessionMeta(id, key string, val any) error {
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
 	return s.store.SetSessionMeta(id, key, val)
 }
 
@@ -262,6 +322,8 @@ func (s *Service) MoveSession(id, projectID string) error {
 			return err
 		}
 	}
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
 	sess, err := s.store.Get(id)
 	if err != nil {
 		return err
@@ -311,6 +373,8 @@ func (s *Service) StartRun(sessionID, projectID, text string, opts *contracts.St
 		}
 	}
 
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
 	now := time.Now().UnixMilli()
 	var sess Session
 	if sessionID == "" {
@@ -328,7 +392,7 @@ func (s *Service) StartRun(sessionID, projectID, text string, opts *contracts.St
 		}
 	} else {
 		var err error
-		if sess, err = s.store.Get(sessionID); err != nil {
+		if sess, err = s.load(sessionID); err != nil {
 			return RunStart{}, err
 		}
 	}
@@ -360,7 +424,9 @@ func (s *Service) RetryRun(sessionID string, opts *contracts.StartRunOptions) (R
 	if busy {
 		return RunStart{}, ErrRunActive
 	}
-	sess, err := s.store.Get(sessionID)
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
+	sess, err := s.load(sessionID)
 	if err != nil {
 		return RunStart{}, err
 	}
@@ -386,7 +452,8 @@ func (s *Service) RetryRun(sessionID string, opts *contracts.StartRunOptions) (R
 }
 
 // begin appends a streaming assistant message to sess (whose last message is
-// the user's request), saves it, and starts the responder asynchronously.
+// the user's request), saves it, and starts the responder asynchronously. Called
+// with editMu held.
 func (s *Service) begin(sess Session, text string, now int64) (RunStart, error) {
 	assistantMsg := Message{
 		ID:     newID(),
@@ -397,9 +464,6 @@ func (s *Service) begin(sess Session, text string, now int64) (RunStart, error) 
 	}
 	sess.Messages = append(sess.Messages, assistantMsg)
 	sess.UpdatedAt = now
-	if err := s.store.Save(sess); err != nil {
-		return RunStart{}, err
-	}
 
 	// Snapshot session up to the user message for the responder.
 	reqSess := sess
@@ -422,15 +486,25 @@ func (s *Service) begin(sess Session, text string, now int64) (RunStart, error) 
 		done:      make(chan struct{}),
 	}
 
+	// Known as running before it is stored as streaming: see load.
 	s.mu.Lock()
-	if _, busy := s.bySession[sess.ID]; busy {
+	_, busy := s.bySession[sess.ID]
+	if busy || s.closing {
 		s.mu.Unlock()
 		cancel()
-		return RunStart{}, ErrRunActive
+		if busy {
+			return RunStart{}, ErrRunActive
+		}
+		return RunStart{}, errors.New("the app is closing")
 	}
 	s.runs[run.runID] = run
 	s.bySession[sess.ID] = run
 	s.mu.Unlock()
+	if err := s.store.Save(sess); err != nil {
+		cancel()
+		s.forget(run)
+		return RunStart{}, err
+	}
 
 	s.emit(RunEvent{
 		Type:      "run.started",
@@ -477,6 +551,7 @@ func (s *Service) SendMessage(sessionID, text string) (Session, error) {
 func (s *Service) executeRun(ctx context.Context, run *activeRunState, reqSess Session, proj *Project, text string) {
 	defer close(run.done)
 	sink := &serviceSink{svc: s, run: run}
+	stopSaving := s.saveWhileRunning(run)
 
 	var (
 		source string
@@ -522,6 +597,8 @@ func (s *Service) executeRun(ctx context.Context, run *activeRunState, reqSess S
 		err = s.Responder.RespondStream(ctx, reqSess, proj, sink)
 	}
 
+	stopSaving()
+
 	status := StatusDone
 	errMsg := ""
 	if err != nil {
@@ -535,6 +612,10 @@ func (s *Service) executeRun(ctx context.Context, run *activeRunState, reqSess S
 
 	now := time.Now().UnixMilli()
 	s.mu.Lock()
+	closing := s.closing
+	if closing && status == StatusCancelled {
+		status, errMsg = StatusInterrupted, interruptedError
+	}
 	run.msg.Source = source
 	run.msg.Status = status
 	run.msg.Error = errMsg
@@ -546,27 +627,17 @@ func (s *Service) executeRun(ctx context.Context, run *activeRunState, reqSess S
 		run.msg.Meta["durationMs"] = now - run.startedAt
 	}
 	normalizeMessage(&run.msg)
+	run.msg.Parts = append([]Part(nil), run.msg.Parts...)
+	settleParts(&run.msg)
 	finalMsg := cloneMessage(run.msg)
-	delete(s.runs, run.runID)
-	if s.bySession[run.sessionID] == run {
-		delete(s.bySession, run.sessionID)
-	}
 	s.mu.Unlock()
 
-	if sess, gerr := s.store.Get(run.sessionID); gerr == nil {
-		updated := false
-		for i := range sess.Messages {
-			if sess.Messages[i].ID == finalMsg.ID {
-				sess.Messages[i] = finalMsg
-				updated = true
-				break
-			}
-		}
-		if !updated {
-			sess.Messages = append(sess.Messages, finalMsg)
-		}
-		sess.UpdatedAt = now
-		_ = s.store.Save(sess)
+	if err := s.saveReply(run.sessionID, finalMsg, now); err != nil && !errors.Is(err, ErrNotFound) {
+		log.Printf("chat %s: could not save the reply: %v", run.sessionID, err)
+	}
+	s.forget(run)
+	if closing {
+		return // the window that would show it is gone
 	}
 
 	s.emit(RunEvent{
@@ -579,6 +650,99 @@ func (s *Service) executeRun(ctx context.Context, run *activeRunState, reqSess S
 		Source:    source,
 		Meta:      finalMsg.Meta,
 	})
+}
+
+// forget takes a run off the list of active ones.
+func (s *Service) forget(run *activeRunState) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.runs, run.runID)
+	if s.bySession[run.sessionID] == run {
+		delete(s.bySession, run.sessionID)
+	}
+}
+
+// saveReply writes a reply into its stored session, leaving the rest as it is
+// there. finishedAt is 0 while the reply is still being written.
+func (s *Service) saveReply(sessionID string, msg Message, finishedAt int64) error {
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
+	sess, err := s.store.Get(sessionID)
+	if err != nil {
+		return err
+	}
+	at := slices.IndexFunc(sess.Messages, func(m Message) bool { return m.ID == msg.ID })
+	if at >= 0 {
+		sess.Messages[at] = msg
+	} else {
+		sess.Messages = append(sess.Messages, msg)
+	}
+	if finishedAt > 0 {
+		sess.UpdatedAt = finishedAt
+	}
+	return s.store.Save(sess)
+}
+
+// saveWhileRunning saves a run's reply every few seconds while it changes, so that
+// a crash loses little of a long run. The returned function stops that and waits
+// for a save in progress.
+func (s *Service) saveWhileRunning(run *activeRunState) (stop func()) {
+	quit, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		wait := s.saveEvery
+		for {
+			select {
+			case <-quit:
+				return
+			case <-time.After(wait):
+			}
+			s.mu.Lock()
+			changed := run.unsaved
+			run.unsaved = false
+			msg := cloneMessage(run.msg)
+			s.mu.Unlock()
+			if !changed {
+				continue
+			}
+			began := time.Now()
+			if err := s.saveReply(run.sessionID, msg, 0); err != nil {
+				log.Printf("chat %s: could not save the running reply: %v", run.sessionID, err)
+				s.mu.Lock()
+				run.unsaved = true // try again
+				s.mu.Unlock()
+			}
+			// A chat so large that saving takes long is saved less often.
+			wait = max(s.saveEvery, 20*time.Since(began))
+		}
+	}()
+	return func() {
+		close(quit)
+		<-stopped
+	}
+}
+
+// Close ends all runs because the app is closing and saves their replies as
+// interrupted. It waits a few seconds at most: what was saved last stays.
+func (s *Service) Close() {
+	s.mu.Lock()
+	s.closing = true
+	var open []*activeRunState
+	for _, r := range s.runs {
+		open = append(open, r)
+	}
+	s.mu.Unlock()
+	for _, r := range open {
+		r.cancel()
+	}
+	timeout := time.After(3 * time.Second)
+	for _, r := range open {
+		select {
+		case <-r.done:
+		case <-timeout:
+			return
+		}
+	}
 }
 
 func (s *Service) emit(ev RunEvent) {
@@ -600,6 +764,7 @@ func (k *serviceSink) AddPart(p Part) string {
 		p.Type = "text"
 	}
 	k.svc.mu.Lock()
+	k.run.unsaved = true
 	k.run.msg.Parts = append(k.run.msg.Parts, p)
 	k.run.msg.Text = k.run.msg.PlainText()
 	cp := p
@@ -621,6 +786,7 @@ func (k *serviceSink) AppendText(partID, delta string) {
 		return
 	}
 	k.svc.mu.Lock()
+	k.run.unsaved = true
 	for i := range k.run.msg.Parts {
 		if k.run.msg.Parts[i].ID == partID {
 			k.run.msg.Parts[i].Text += delta
@@ -642,6 +808,7 @@ func (k *serviceSink) AppendText(partID, delta string) {
 
 func (k *serviceSink) UpdatePart(p Part) {
 	k.svc.mu.Lock()
+	k.run.unsaved = true
 	for i := range k.run.msg.Parts {
 		if k.run.msg.Parts[i].ID == p.ID {
 			k.run.msg.Parts[i] = p
@@ -668,6 +835,7 @@ func (k *serviceSink) SetMeta(key string, val any) {
 		k.run.msg.Meta = map[string]any{}
 	}
 	k.run.msg.Meta[key] = val
+	k.run.unsaved = true
 	k.svc.mu.Unlock()
 }
 

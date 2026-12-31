@@ -5,6 +5,8 @@ import (
 	"context"
 	"strings"
 	"time"
+
+	"github.com/thinagent-project/thinagent/pkg/contracts"
 )
 
 type Role string
@@ -22,6 +24,8 @@ const (
 	StatusStreaming MessageStatus = "streaming"
 	StatusCancelled MessageStatus = "cancelled"
 	StatusError     MessageStatus = "error"
+	// StatusInterrupted is a reply whose run ended because the app did.
+	StatusInterrupted MessageStatus = contracts.StatusInterrupted
 )
 
 // Project is a lightweight workspace grouping sessions: a main folder, where

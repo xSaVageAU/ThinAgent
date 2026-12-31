@@ -117,6 +117,7 @@ func main() {
 	}
 	host.Start()
 	defer host.Stop()
+	defer chatSvc.Close() // runs before host.Stop: ending a reply still needs the plugins
 
 	if err := app.Run(); err != nil {
 		fatal(err)

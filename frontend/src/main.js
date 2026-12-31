@@ -496,6 +496,9 @@ function updateMessageStatus(entry, m) {
     if (m.status === "cancelled") {
         entry.status.textContent = "Stopped";
         entry.status.hidden = false;
+    } else if (m.status === "interrupted") {
+        entry.status.textContent = "Interrupted: the app closed before the response was complete";
+        entry.status.hidden = false;
     } else if (m.status === "error") {
         entry.status.textContent = m.error || "Error";
         entry.status.className = "message-status error";

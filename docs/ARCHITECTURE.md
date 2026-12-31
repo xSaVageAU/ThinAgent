@@ -519,6 +519,18 @@ first provider wins (defaults first, then by id).
 **Run events** (`pkg/contracts/events.go`). The payload is `RunEvent {type, runId, sessionId,
 messageId, partId?, part?, delta?, status?, error?, source?, meta?}`.
 
+### Saving a running reply
+
+A reply is written to its session every three seconds while it changes (less often when a chat is so large
+that saving is slow), and once more when it ends. Closing the app ends its runs and saves them as
+`interrupted`. After a crash the stored reply still says `streaming`; a session is read with such a reply,
+which no run is writing, as `interrupted`. Tool calls left open get an error result that says the outcome
+is unknown, and `agentkit.History` tells the agent that the reply was cut off.
+
+Changes to a stored session read it, change it, and write it back under one lock (`editMu` in
+`internal/chat/service.go`). A plugin that overrides a `storage.*` operation is called with that lock held,
+so it must not wait for `session.*` or `chat.*` operations there; other `storage.*` operations are fine.
+
 ### Slash commands
 
 After `chat.beforeSend`, text starting with `/` is matched against `contributes.commands` and sent

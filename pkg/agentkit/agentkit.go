@@ -53,6 +53,9 @@ func (s *Streams) Handle(params json.RawMessage) {
 // MaxHistoryToolOutput caps a past tool result replayed into the prompt.
 const MaxHistoryToolOutput = 12 * 1024
 
+// interruptedNote follows a reply that ended with the app.
+const interruptedNote = "The app closed or crashed while you were working on this reply, so it ends here. Anything not shown above did not reach you; check before relying on it."
+
 // History rebuilds OpenAI-format messages from a session: the system prompt,
 // then each user message and each assistant message with its interleaved text,
 // tool calls, and tool results. Tool calls made by any runner are replayed, so a
@@ -83,11 +86,8 @@ func History(sess contracts.Session, systemPrompt string) []contracts.ChatMessag
 		if m.Role != "assistant" {
 			continue
 		}
-		if len(m.Parts) == 0 {
-			if strings.TrimSpace(m.Text) != "" {
-				out = append(out, contracts.ChatMessage{Role: "assistant", Content: m.Text})
-			}
-			continue
+		if len(m.Parts) == 0 && strings.TrimSpace(m.Text) != "" {
+			out = append(out, contracts.ChatMessage{Role: "assistant", Content: m.Text})
 		}
 
 		var (
@@ -149,6 +149,9 @@ func History(sess contracts.Session, systemPrompt string) []contracts.ChatMessag
 			}
 		}
 		flush()
+		if m.Status == contracts.StatusInterrupted {
+			out = append(out, appMessage(interruptedNote))
+		}
 	}
 	return out
 }

@@ -41,6 +41,18 @@ func TestHistoryReplaysToolCalls(t *testing.T) {
 	}
 }
 
+func TestHistoryTellsAboutAnInterruptedReply(t *testing.T) {
+	for name, parts := range map[string][]contracts.Part{"with work": {{Type: "text", Text: "Looking."}}, "empty": nil} {
+		msgs := History(contracts.Session{Messages: []contracts.Message{
+			{Role: "user", Text: "go"}, {Role: "assistant", Parts: parts, Status: contracts.StatusInterrupted}, {Role: "user", Text: "continue"},
+		}}, "SYS")
+		n := len(msgs)
+		if msgs[n-1].Content != "continue" || !strings.Contains(msgs[n-2].Content.(string), "closed or crashed") {
+			t.Errorf("%s: %+v", name, msgs)
+		}
+	}
+}
+
 func TestStreamsRouteByID(t *testing.T) {
 	var s Streams
 	var got []string
