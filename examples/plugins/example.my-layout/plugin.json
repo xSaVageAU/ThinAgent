@@ -1,0 +1,10 @@
+{
+  "id": "example.my-layout",
+  "name": "My layout",
+  "version": "0.1.0",
+  "description": "A sidebar of its own, a different look for your messages, and :shrug: as you send it.",
+  "apiVersion": "0",
+  "ui": {
+    "entry": "ui/index.js"
+  }
+}

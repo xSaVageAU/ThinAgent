@@ -8,22 +8,19 @@
 package contracts
 
 // Interface names. A plugin declares them in its manifest under
-// defines / provides / consumes.
+// defines / provides / consumes. Core defines these; plugins may define more.
 const (
-	// Defined by core.
-	AgentRunner      = "agent.runner"    // service, one: agent.run
-	ChatBeforeSend   = "chat.beforeSend" // hook, run by core before commands and the runner
-	EventRunStarted  = "run.started"     // event
-	EventPartAdded   = "part.added"      // event
-	EventPartDelta   = "part.delta"      // event
-	EventPartUpdated = "part.updated"    // event
-	EventRunFinished = "run.finished"    // event
-
-	// Defined by core.agent-contracts.
-	LLMProvider     = "llm.provider"     // service, one: llm.complete, models.list, models.current, models.select
-	ToolsProvider   = "tools.provider"   // service, many: tools.list, tools.call
-	AgentBeforeTurn = "agent.beforeTurn" // hook, run by an agent runner
-	ToolBeforeCall  = "tool.beforeCall"  // hook, run by an agent runner
+	AgentRunner      = "agent.runner"     // service, one: agent.run
+	LLMProvider      = "llm.provider"     // service, one: llm.complete, models.list, models.current, models.select
+	ToolsProvider    = "tools.provider"   // service, many: tools.list, tools.call
+	ChatBeforeSend   = "chat.beforeSend"  // hook, run by core before commands and the agent
+	AgentBeforeTurn  = "agent.beforeTurn" // hook, run by an agent engine
+	ToolBeforeCall   = "tool.beforeCall"  // hook, run by an agent engine
+	EventRunStarted  = "run.started"      // event
+	EventPartAdded   = "part.added"       // event
+	EventPartDelta   = "part.delta"       // event
+	EventPartUpdated = "part.updated"     // event
+	EventRunFinished = "run.finished"     // event
 )
 
 // Version of each interface described in this package.

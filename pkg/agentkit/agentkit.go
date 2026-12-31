@@ -1,10 +1,7 @@
-// Package agentkit is the shared code of agent.runner plugins: rebuilding chat
-// history from a session, discovering and calling tools, and running the
-// stream-LLM / call-tools loop while streaming message parts back to core.
-//
-// It is a library compiled into each runner, not a runtime interface: runners
-// differ in their prompt, which tools they offer, and which hooks they run, and
-// share this code. See core.agent and core.agent-chat.
+// Package agentkit is for writing agent engines (agent.runner plugins) in Go:
+// rebuilding chat history from a session, discovering and calling tools, and
+// running the stream-LLM / call-tools loop while streaming message parts back to
+// core. The built-in engine, core/agent, is written with it.
 package agentkit
 
 import (
@@ -169,26 +166,26 @@ func joinTextParts(parts []contracts.Part) string {
 type Toolset struct {
 	Defs   []contracts.ToolDef
 	owners map[string]string // tool name -> plugin id
+	// Unused lists the tool plugins none of whose tools the agent may use.
+	Unused []string
 }
 
 // Owner returns the plugin that provides the named tool.
 func (t Toolset) Owner(name string) string { return t.owners[name] }
 
-// DiscoverTools lists the tools of every running tools.provider that allow
-// accepts (nil accepts all). When two providers offer the same name, the first
-// wins (defaults first, then by id).
-func DiscoverTools(ctx context.Context, host *sdk.Host, allow func(pluginID string) bool) Toolset {
+// DiscoverTools lists the tools of every running tools.provider that agent may
+// use (nil allows all). When two providers offer the same name, the first wins
+// (defaults first, then by id).
+func DiscoverTools(ctx context.Context, host *sdk.Host, agent *contracts.Agent) Toolset {
 	ts := Toolset{owners: map[string]string{}}
 	var providers []struct {
-		PluginID string `json:"pluginId"`
+		PluginID string   `json:"pluginId"`
+		Replaces []string `json:"replaces"`
 	}
 	if err := host.CallContext(ctx, "service.list", map[string]string{"interface": contracts.ToolsProvider}, &providers); err != nil {
 		return ts
 	}
 	for _, p := range providers {
-		if allow != nil && !allow(p.PluginID) {
-			continue
-		}
 		var res contracts.ToolsListResult
 		if err := host.CallContext(ctx, "service.call", map[string]any{
 			"pluginId": p.PluginID,
@@ -197,15 +194,20 @@ func DiscoverTools(ctx context.Context, host *sdk.Host, allow func(pluginID stri
 		}, &res); err != nil {
 			continue
 		}
+		used := false
 		for _, t := range res.Tools {
 			name := t.Function.Name
-			if name == "" {
+			if name == "" || !agent.AllowsTool(p.PluginID, p.Replaces, name) {
 				continue
 			}
+			used = true
 			if _, exists := ts.owners[name]; !exists {
 				ts.owners[name] = p.PluginID
 				ts.Defs = append(ts.Defs, t)
 			}
+		}
+		if !used {
+			ts.Unused = append(ts.Unused, p.PluginID)
 		}
 	}
 	return ts
@@ -239,6 +241,9 @@ type Loop struct {
 
 	// MaxSteps bounds the LLM calls of one run (default 15).
 	MaxSteps int
+	// Provider and Model choose the llm.provider plugin and its model. Empty uses
+	// the selected provider and its current model.
+	Provider, Model string
 	// Tools are offered to the model and called on its behalf.
 	Tools Toolset
 	// BeforeToolCall may replace a tool call or adjust its request; see
@@ -347,9 +352,10 @@ func (l *Loop) complete(ctx context.Context, msgs []contracts.ChatMessage) (cont
 	var resp contracts.CompleteResult
 	err := l.Host.CallContext(ctx, "service.stream", map[string]any{
 		"interface": contracts.LLMProvider,
+		"pluginId":  l.Provider,
 		"method":    "llm.complete",
 		"streamId":  subID,
-		"params":    contracts.CompleteRequest{StreamID: subID, Messages: msgs, Tools: l.Tools.Defs, SessionID: l.Req.Session.ID},
+		"params":    contracts.CompleteRequest{StreamID: subID, Model: l.Model, Messages: msgs, Tools: l.Tools.Defs, SessionID: l.Req.Session.ID},
 	}, &resp)
 	return resp, err
 }

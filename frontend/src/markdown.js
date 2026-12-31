@@ -1,6 +1,8 @@
 // Core Markdown renderer for assistant text parts. Streaming-friendly and safe:
 // all source text is escaped before the small supported Markdown subset is applied.
 
+import {view} from "./parts.js";
+
 function esc(s) {
     return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
@@ -28,7 +30,7 @@ function renderInline(text) {
     return s;
 }
 
-export function renderMarkdown(src) {
+export const renderMarkdown = view("markdown", "Markdown to HTML", (src) => {
     const text = (src ?? "").replace(/\r\n/g, "\n");
     const lines = text.split("\n");
     const out = [];
@@ -131,7 +133,7 @@ export function renderMarkdown(src) {
     }
 
     return out.join("");
-}
+});
 
 /**
  * Create a Markdown part node for assistant text. Returns null for user or
@@ -139,7 +141,7 @@ export function renderMarkdown(src) {
  * @param {{id: string, text?: string}} part
  * @param {{role?: string, source?: string}} message
  */
-export function createMarkdownPart(part, message) {
+export const createMarkdownPart = view("chat.text", "Text of a reply", (part, message) => {
     if (message.role !== "assistant" || message.source) return null;
 
     const el = document.createElement("div");
@@ -175,4 +177,4 @@ export function createMarkdownPart(part, message) {
 
     paint();
     return el;
-}
+});

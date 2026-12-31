@@ -31,12 +31,12 @@ type activeRunState struct {
 
 // Service is registered with Wails; its exported methods become frontend bindings.
 type Service struct {
-	store *Store
+	store Storage
 
 	// Non-bound fields (Wails only binds exported methods).
 	Responder  StreamResponder
 	Commands   CommandRunner
-	Bindings   BindingChecker
+	Agents     AgentChecker
 	Hooks      HookRunner
 	OnEvent    func(RunEvent)
 	PickFolder func() (string, error)
@@ -46,9 +46,22 @@ type Service struct {
 	bySession map[string]*activeRunState // sessionID -> state
 }
 
-// BindingChecker validates that pluginID can serve iface for a session binding.
-type BindingChecker interface {
-	CheckBinding(iface, pluginID string) error
+// Storage keeps projects and sessions. Store is the one on disk.
+type Storage interface {
+	List() ([]Summary, error)
+	Get(id string) (Session, error)
+	Save(Session) error
+	SetSessionMeta(id, key string, val any) error
+	Delete(id string) error
+	ListProjects() ([]Project, error)
+	GetProject(id string) (Project, error)
+	SaveProject(Project) error
+	DeleteProject(id string) error
+}
+
+// AgentChecker reports whether an agent exists and can run.
+type AgentChecker interface {
+	CheckAgent(id string) error
 }
 
 // HookRunner executes named hook pipelines contributed by plugins.
@@ -69,7 +82,7 @@ func (a responderAdapter) RespondStream(ctx context.Context, s Session, _ *Proje
 	return nil
 }
 
-func NewService(store *Store, r Responder) *Service {
+func NewService(store Storage, r Responder) *Service {
 	var sr StreamResponder
 	if r == nil {
 		sr = EchoResponder{Delay: 45 * time.Millisecond}
@@ -236,6 +249,11 @@ func (s *Service) RenameSession(id, title string) error {
 	}
 	sess.Title = title
 	return s.store.Save(sess)
+}
+
+// SetSessionMeta stores one value with a session, or removes it when val is nil.
+func (s *Service) SetSessionMeta(id, key string, val any) error {
+	return s.store.SetSessionMeta(id, key, val)
 }
 
 func (s *Service) MoveSession(id, projectID string) error {
@@ -683,45 +701,25 @@ func titleFrom(text string) string {
 }
 
 // applyRunOptions validates opts and records them in the session's meta.
-// Bindings merge into the session's existing ones; an empty plugin id removes one.
 func (s *Service) applyRunOptions(sess *Session, opts *contracts.StartRunOptions) error {
 	if opts == nil {
 		return nil
 	}
-	for iface, pid := range opts.Bindings {
-		if iface == "" {
-			return errors.New("binding: empty interface name")
-		}
-		if pid == "" {
-			continue
-		}
-		if s.Bindings == nil {
-			return errors.New("bindings are not available")
-		}
-		if err := s.Bindings.CheckBinding(iface, pid); err != nil {
-			return err
-		}
-	}
 	if sess.Meta == nil {
 		sess.Meta = map[string]any{}
 	}
-	if len(opts.Bindings) > 0 {
-		merged := SessionBindings(*sess)
-		for iface, pid := range opts.Bindings {
-			if pid == "" {
-				delete(merged, iface)
-			} else {
-				merged[iface] = pid
-			}
-		}
-		if len(merged) == 0 {
-			delete(sess.Meta, contracts.SessionMetaBindings)
+	if opts.Agent != nil {
+		delete(sess.Meta, "bindings") // how earlier versions stored the choice
+		if *opts.Agent == "" {
+			delete(sess.Meta, contracts.SessionMetaAgent)
 		} else {
-			stored := make(map[string]any, len(merged))
-			for k, v := range merged {
-				stored[k] = v
+			if s.Agents == nil {
+				return errors.New("agents are not available")
 			}
-			sess.Meta[contracts.SessionMetaBindings] = stored
+			if err := s.Agents.CheckAgent(*opts.Agent); err != nil {
+				return err
+			}
+			sess.Meta[contracts.SessionMetaAgent] = *opts.Agent
 		}
 	}
 	if opts.Owner != "" {
@@ -734,24 +732,4 @@ func (s *Service) applyRunOptions(sess *Session, opts *contracts.StartRunOptions
 		sess.Meta = nil
 	}
 	return nil
-}
-
-// SessionBindings returns the session's interface bindings (interface -> plugin id).
-func SessionBindings(sess Session) map[string]string {
-	out := map[string]string{}
-	switch b := sess.Meta[contracts.SessionMetaBindings].(type) {
-	case map[string]any:
-		for k, v := range b {
-			if s, ok := v.(string); ok && s != "" {
-				out[k] = s
-			}
-		}
-	case map[string]string:
-		for k, v := range b {
-			if v != "" {
-				out[k] = v
-			}
-		}
-	}
-	return out
 }

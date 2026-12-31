@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -14,14 +14,16 @@ import (
 	"time"
 
 	"github.com/thinagent-project/thinagent/internal/procreg"
-	"github.com/thinagent-project/thinagent/pkg/contracts"
 	"github.com/thinagent-project/thinagent/pkg/rpc"
+	"github.com/thinagent-project/thinagent/pkg/sdk"
 )
 
 const (
 	StateRunning  = "running"
 	StateDisabled = "disabled"
 	StateFailed   = "failed"
+	StateStarting = "starting"
+	StateReplaced = "replaced" // another plugin stands in for it
 )
 
 // SecretStore is the per-plugin OS-protected secret store interface.
@@ -31,25 +33,10 @@ type SecretStore interface {
 	Has(pluginID, key string) bool
 }
 
-// Deps are the services the host exposes to plugin backends.
+// Deps are the services the host itself needs before any plugin runs. They are
+// used directly, never through an override, so that a plugin cannot keep the
+// host from finding out that it was turned off.
 type Deps struct {
-	// Sessions returns any JSON-serialisable list of chat sessions.
-	Sessions func() (any, error)
-	// GetSession returns a single session by ID.
-	GetSession func(id string) (any, error)
-	// SetSessionMeta persists one metadata key on a session (used for frozen prompt snapshots, etc.).
-	SetSessionMeta func(id, key string, val any) error
-	// Projects returns the list of projects.
-	Projects func() (any, error)
-	// CreateProject creates a new workspace project.
-	CreateProject func(name, rootPath string) (any, error)
-	// StartRun starts an async chat run (creating a session when sessionID is empty).
-	// opts may be nil.
-	StartRun func(sessionID, projectID, text string, opts *contracts.StartRunOptions) (any, error)
-	// CancelRun cancels an active run by ID.
-	CancelRun func(runID string) error
-	// ActiveRuns returns the list of currently streaming runs.
-	ActiveRuns func() any
 	// Settings returns all stored settings.
 	Settings func() map[string]any
 	// SetSetting persists a setting.
@@ -61,26 +48,39 @@ type Deps struct {
 // Plugin is one discovered plugin and its runtime state.
 type Plugin struct {
 	Manifest Manifest
-	Dir      string
+	Core     bool   // compiled into the app
+	Dir      string // plugin folder; empty for a core plugin
 	State    string
 	Err      string
 	Rev      int // bumped on every (re)start; the frontend reloads UI when it changes
 	Enabled  bool
+	// ReplacedBy is the running plugin that stands in for this one (StateReplaced).
+	ReplacedBy string
 
-	sig  string
-	proc *process
+	files   fs.FS
+	backend *sdk.Plugin // core plugins only
+	sig     string
+	proc    *process
 }
 
+// process is a live connection to a plugin backend: a child process, or a core
+// plugin served over an in-memory pipe.
 type process struct {
-	cmd  *exec.Cmd
 	peer *rpc.Peer
-	done chan struct{}
+	done chan struct{} // closed when the backend has ended
+	kill func()
+	pid  int // whose children the backend's processes are
 }
 
+// Host runs plugins and connects them to core and to each other.
 type Host struct {
 	dirs     []string
+	core     []sdk.Core
 	dataRoot string
 	deps     Deps
+	// SafeMode leaves third-party plugins off, whatever the settings say. Set it
+	// before Start.
+	SafeMode bool
 	// OnChange is called (from any goroutine) when plugin state changes.
 	OnChange func()
 	// OnEvent is called (from any goroutine) when a backend emits a UI event via "ui.emit".
@@ -89,26 +89,36 @@ type Host struct {
 	// settings.set, or SelectProvider), so the frontend can reload settings.
 	OnSettingChange func(key string)
 
+	// lifeMu serialises everything that starts, stops, enables, or removes
+	// plugins. Take it before mu, never while holding mu.
+	lifeMu sync.Mutex
+
+	// mu guards the maps and the Plugin fields. It is never held while waiting for
+	// a plugin: streaming replies need it for every chunk.
 	mu      sync.Mutex
 	plugins map[string]*Plugin
 	streams map[string]func(json.RawMessage)
-	stop    chan struct{}
-	procs   *procreg.Registry
+	ops     map[string]operation
 
-	// scanMu serialises scan with SetEnabled's read-modify-write of the disabled
-	// list, so a poll tick can never apply a stale snapshot over a fresh toggle.
-	scanMu sync.Mutex
+	stop  chan struct{}
+	procs *procreg.Registry
 }
 
-func NewHost(dirs []string, dataRoot string, deps Deps) *Host {
-	return &Host{
+// NewHost makes a host for the core plugins and for the plugin folders in dirs.
+// The last of dirs is the user's plugins folder.
+func NewHost(dirs []string, core []sdk.Core, dataRoot string, deps Deps) *Host {
+	h := &Host{
 		dirs:     dirs,
+		core:     core,
 		dataRoot: dataRoot,
 		deps:     deps,
 		plugins:  map[string]*Plugin{},
 		streams:  map[string]func(json.RawMessage){},
+		ops:      map[string]operation{},
 		stop:     make(chan struct{}),
 	}
+	h.registerHostOperations()
+	return h
 }
 
 // SetProcessRegistry records backend PIDs so a later launch can stop orphans
@@ -118,6 +128,7 @@ func (h *Host) SetProcessRegistry(reg *procreg.Registry) { h.procs = reg }
 // Start performs the first scan and begins watching for changes.
 func (h *Host) Start() {
 	h.scan()
+	h.carryOverAgentSettings()
 	go func() {
 		t := time.NewTicker(700 * time.Millisecond)
 		defer t.Stop()
@@ -134,11 +145,17 @@ func (h *Host) Start() {
 
 func (h *Host) Stop() {
 	close(h.stop)
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, p := range h.plugins {
-		h.stopProc(p)
+	h.lifeMu.Lock()
+	defer h.lifeMu.Unlock()
+	var wg sync.WaitGroup
+	for _, p := range h.snapshot() {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			h.stopBackend(p)
+		}()
 	}
+	wg.Wait()
 }
 
 func (h *Host) changed() {
@@ -163,18 +180,26 @@ func (h *Host) RegisterStream(streamID string, fn func(json.RawMessage)) func() 
 
 type Info struct {
 	Manifest Manifest `json:"manifest"`
+	Core     bool     `json:"core"` // compiled into the app, as opposed to third-party
+	Dir      string   `json:"dir,omitempty"`
 	State    string   `json:"state"`
 	Error    string   `json:"error"`
 	Rev      int      `json:"rev"`
-	Enabled  bool     `json:"enabled"`
+	// Enabled is the user's choice; in safe mode a plugin can be enabled and not run.
+	Enabled    bool   `json:"enabled"`
+	ReplacedBy string `json:"replacedBy,omitempty"`
 }
 
 func (h *Host) List() []Info {
+	disabled := h.disabledSet()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	out := make([]Info, 0, len(h.plugins))
 	for _, p := range h.plugins {
-		out = append(out, Info{p.Manifest, p.State, p.Err, p.Rev, p.Enabled})
+		out = append(out, Info{
+			Manifest: p.Manifest, Core: p.Core, Dir: p.Dir, State: p.State, Error: p.Err,
+			Rev: p.Rev, Enabled: !disabled[p.Manifest.ID], ReplacedBy: p.ReplacedBy,
+		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Manifest.Name < out[j].Manifest.Name })
 	return out
@@ -184,6 +209,9 @@ func (h *Host) peerFor(id string) (*rpc.Peer, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	p, ok := h.plugins[id]
+	if ok && p.State == StateReplaced {
+		p, ok = h.plugins[p.ReplacedBy]
+	}
 	if !ok || p.proc == nil {
 		return nil, fmt.Errorf("plugin %q has no running backend", id)
 	}
@@ -246,22 +274,6 @@ func (h *Host) RunCommand(name, args, sessionID string) (text, pluginID string, 
 		return res.Text, c.Plugin, true, nil
 	}
 	return "", "", false, nil
-}
-
-// SetSecret persists a secret scoped to pluginID.
-func (h *Host) SetSecret(pluginID, key, value string) error {
-	if h.deps.Secrets == nil {
-		return errors.New("secrets store unavailable")
-	}
-	return h.deps.Secrets.Set(pluginID, key, value)
-}
-
-// HasSecret reports whether a secret is set for pluginID without returning its value.
-func (h *Host) HasSecret(pluginID, key string) bool {
-	if h.deps.Secrets == nil {
-		return false
-	}
-	return h.deps.Secrets.Has(pluginID, key)
 }
 
 func (h *Host) stateFile(pluginID string) string {

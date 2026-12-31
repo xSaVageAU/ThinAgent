@@ -1,6 +1,6 @@
 package contracts
 
-// ---- llm.provider (defined by core.agent-contracts) ----
+// ---- llm.provider (defined by core) ----
 //
 // Version 2. Methods:
 //   llm.complete   CompleteRequest -> CompleteResult, streaming LLMChunk on StreamID
@@ -107,7 +107,7 @@ type ModelInfo struct {
 	Categories []string `json:"categories,omitempty"`
 }
 
-// ---- tools.provider (defined by core.agent-contracts) ----
+// ---- tools.provider (defined by core) ----
 //
 // Methods:
 //   tools.list {} -> ToolsListResult

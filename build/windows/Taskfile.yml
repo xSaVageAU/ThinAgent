@@ -55,7 +55,7 @@ tasks:
       GOARCH: '{{.ARCH | default ARCH}}'
 
   package:
-    summary: Builds the installer, with the bundled plugins
+    summary: Builds the installer
     cmds:
       - task: create:nsis:installer
 
@@ -68,13 +68,13 @@ tasks:
       ARCH: '{{.ARCH | default ARCH}}'
 
   create:nsis:installer:
-    summary: Creates the NSIS installer (app and plugins; see cmd/build)
+    summary: Creates the NSIS installer (see cmd/build)
     dir: '{{.ROOT_DIR}}'
     cmds:
       - go run ./cmd/build -installer
 
   create:msix:package:
-    summary: Creates an MSIX package (not maintained - it does not include the plugins)
+    summary: Creates an MSIX package (not maintained)
     deps:
       - task: build
     cmds:

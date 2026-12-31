@@ -1,8 +1,11 @@
 import {Events} from "@wailsio/runtime";
+import {operation} from "./operation.js";
+import {callPart, listParts, onPartChange, override} from "./parts.js";
 import * as PluginSvc from "../bindings/github.com/thinagent-project/thinagent/internal/plugins/service.js";
 import {getSetting, onSettingChange, pluginSettings, registerSettingsSection, setPluginInfos, setSetting} from "./settings.js";
 import {refreshHub} from "./hub.js";
-import {registerInspectorSection, renderInspector} from "./inspector.js";
+import {refreshTopics} from "./topics.js";
+import {registerInspectorSection} from "./inspector.js";
 import {MODE_UI, registerMode} from "./modes.js";
 
 // Plugin loader. Runs each plugin's UI module (ES module exporting activate(api)),
@@ -17,6 +20,7 @@ const loaded = new Map();
 let infos = [];
 let commands = [];
 let rerender = () => {};
+let synced = async () => {};
 let chain = Promise.resolve();
 
 /** @type {{pluginId: string, fn: (el: HTMLElement, message: object) => void}[]} */
@@ -37,6 +41,44 @@ export function setChatSender(fn) {
     chatSender = fn;
 }
 export const getPlugins = () => infos;
+
+/** @type {() => object} set by the chat view: what api.core.state() returns */
+let appState = () => ({});
+const stateListeners = new Set();
+export function setAppState(fn) {
+    appState = fn;
+}
+
+/** Called by the chat view whenever something in appState changed. */
+export function notifyState() {
+    if (stateListeners.size === 0) return;
+    const state = appState();
+    for (const cb of stateListeners) {
+        try {
+            cb(state);
+        } catch (e) {
+            console.error("[plugins] state listener failed", e);
+        }
+    }
+}
+
+// Plugins often change several parts at once; draw the result once.
+let renderQueued = false;
+onPartChange((p) => {
+    if (p.kind !== "view" || renderQueued) return;
+    renderQueued = true;
+    queueMicrotask(() => {
+        renderQueued = false;
+        rerender();
+    });
+});
+
+// Kept as elements: a plugin may move or replace the regions around them.
+const SLOTS = {
+    left: document.getElementById("topbar-left"),
+    right: document.getElementById("topbar-right"),
+    composer: document.getElementById("composer-bar"),
+};
 
 /** Called by main.js whenever the active session changes or a run finishes. */
 export function notifySessionChange(session) {
@@ -76,8 +118,9 @@ export function decorateMessage(el, message) {
     }
 }
 
-export function initPlugins({onChange}) {
+export function initPlugins({onChange, onSync}) {
     rerender = onChange;
+    synced = onSync;
     Events.On("plugins:changed", () => sync());
     return sync();
 }
@@ -100,9 +143,10 @@ async function doSync() {
         if (!loaded.has(id)) await load(info);
     }
     setPluginInfos(infos);
+    await refreshTopics(infos);
     refreshHub(infos);
     rerender();
-    renderInspector();
+    await synced();
     for (const cb of serviceListeners) {
         try {
             cb();
@@ -145,12 +189,40 @@ function makeApi(info, entry) {
     const id = info.manifest.id;
     const key = (k) => `plugin.${id}.${k}`;
     const all = () => pluginSettings(infos.find((i) => i.manifest.id === id) ?? info);
+    const op = (name, params) => operation(name, params, id);
     return {
         id,
+        /**
+         * Core itself. Whatever core does or shows, a plugin can do or show instead:
+         *   parts()                       every part of the interface: {name, kind, description, overrides}
+         *   override(name, fn)            wrap or replace one; fn(next, ...args), where next is core's own
+         *                                 (or the next plugin's). For a region: fn(next, root, ctx) => cleanup
+         *   call(name, ...args)           run an action or view, e.g. call("chat.open", id)
+         *   operation(name, params)       a core operation, e.g. operation("sessions.list")
+         *   state() / onState(cb)         what the app shows now: projects, sessions, session, tab, ...
+         * To override an operation for every caller, name it under "overrides" in plugin.json.
+         */
+        core: {
+            parts: listParts,
+            override(name, fn) {
+                const off = override(id, name, fn);
+                entry.disposers.push(off);
+                return off;
+            },
+            call: (name, ...args) => callPart(id, name, args),
+            operation: op,
+            state: () => appState(),
+            onState(cb) {
+                stateListeners.add(cb);
+                const off = () => stateListeners.delete(cb);
+                entry.disposers.push(off);
+                return off;
+            },
+        },
         /** Add an element to the top bar. side: "left" | "right". */
         topbar: {
             add(el, {side = "right", order = 0} = {}) {
-                const slot = document.getElementById(side === "left" ? "topbar-left" : "topbar-right");
+                const slot = SLOTS[side] ?? SLOTS.right;
                 el.dataset.order = String(order);
                 slot.append(el);
                 [...slot.children].sort((a, b) => Number(a.dataset.order ?? 0) - Number(b.dataset.order ?? 0)).forEach((c) => slot.append(c));
@@ -162,8 +234,7 @@ function makeApi(info, entry) {
         /** Add a compact control to the bar beneath the composer. */
         composer: {
             add(el, {order = 0} = {}) {
-                const slot = document.getElementById("composer-bar");
-                if (!slot) return () => {};
+                const slot = SLOTS.composer;
                 el.dataset.order = String(order);
                 slot.append(el);
                 [...slot.children].sort((a, b) => Number(a.dataset.order ?? 0) - Number(b.dataset.order ?? 0)).forEach((c) => slot.append(c));
@@ -180,6 +251,12 @@ function makeApi(info, entry) {
              * and runs on the tab's agent). Rejects when no chat is open or a reply is running.
              */
             send: (text) => (chatSender ? chatSender(text) : Promise.reject(new Error("chat view not ready"))),
+            /** cb(event) for every step of every reply: run.started, part.added, part.delta, part.updated, run.finished. */
+            onEvent(cb) {
+                const off = Events.On("chat:event", (ev) => cb(Array.isArray(ev?.data) ? ev.data[0] : (ev?.data ?? ev)));
+                entry.disposers.push(off);
+                return off;
+            },
             onSessionChange(cb) {
                 sessionListeners.add(cb);
                 const off = () => sessionListeners.delete(cb);
@@ -204,9 +281,9 @@ function makeApi(info, entry) {
                 entry.disposers.push(off);
                 return off;
             },
-            /** Register a custom Settings page in the Settings sidebar. */
+            /** Add a page to Settings: {id?, label, subtitle?, order?, render(container)}. An id of core's replaces that page. */
             addPage(sec) {
-                const off = registerSettingsSection({...sec, id: sec.id || id});
+                const off = registerSettingsSection({group: "Plugins", ...sec, id: sec.id || id, order: sec.order ?? 200});
                 entry.disposers.push(off);
                 return off;
             },
@@ -270,9 +347,9 @@ function makeApi(info, entry) {
         },
         /** Lightweight per-plugin persistent JSON store (backed by plugin-data/<id>/state.json). */
         storage: {
-            get: (k) => PluginSvc.GetState(id, k),
-            set: (k, v) => PluginSvc.SetState(id, k, v),
-            delete: (k) => PluginSvc.SetState(id, k, null),
+            get: (k) => op("state.get", {key: k}),
+            set: (k, v) => op("state.set", {key: k, value: v}),
+            delete: (k) => op("state.set", {key: k, value: null}),
         },
         /** Call a method on this plugin's own backend process. */
         call: (method, params) => PluginSvc.Call(id, method, params),
@@ -283,15 +360,15 @@ function makeApi(info, entry) {
          */
         services: {
             /** Running providers of an interface: [{pluginId, name, default, description, version}]. */
-            list: async (iface) => (await PluginSvc.ProvidersFor(iface)) ?? [],
+            list: async (iface) => (await op("service.list", {interface: iface})) ?? [],
             /** The selected provider of a cardinality-one service, or "". */
-            active: async (iface) => (await PluginSvc.ActiveProvider(iface)) || "",
+            active: async (iface) => (await op("service.active", {interface: iface})) || "",
             call(target, method, params = {}) {
                 const t = typeof target === "string" ? {interface: target} : (target ?? {});
-                return PluginSvc.CallService(t.interface ?? "", t.pluginId ?? "", method, params);
+                return op("service.call", {interface: t.interface, pluginId: t.pluginId, method, params});
             },
             /** Make pluginId the selected provider of a cardinality-one service. */
-            select: (iface, pluginId) => PluginSvc.SelectProvider(iface, pluginId),
+            select: (iface, pluginId) => op("service.select", {interface: iface, pluginId}),
             /** cb() when providers may have changed: plugins started, stopped, reloaded, a provider
              *  was selected, or a plugin's settings changed. */
             onChange(cb) {

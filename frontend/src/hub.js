@@ -1,437 +1,220 @@
+// The Plugins page: the plugins you added, what each one changes, and what a
+// plugin can change at all. The app's own parts are under Settings by topic.
+
 import * as PluginSvc from "../bindings/github.com/thinagent-project/thinagent/internal/plugins/service.js";
-import {getSetting, setSetting} from "./settings.js";
+import {operation} from "./operation.js";
+import {listParts, view} from "./parts.js";
+import {confirmDialog, settingControl} from "./pluginsettings.js";
+import {getReport, pluginName, problemsOf} from "./topics.js";
 import {backToChat, currentView, registerView, showView, toggleView} from "./views.js";
-import {backButton, el, field, row, seg, slider, toggle} from "./widgets.js";
+import {backButton, el, toggle} from "./widgets.js";
 
-// Plugin Hub: full-page workspace to browse, filter, enable/disable, reload, and configure plugins.
-// Master-detail: searchable/filterable list in the left rail, selected plugin detail on the right.
-
-const page = () => document.getElementById("hub-page");
-
-const STATUS = {running: "Running", disabled: "Disabled", failed: "Failed"};
+const page = document.getElementById("hub-page");
+const STATUS = {running: "On", disabled: "Off", failed: "Not working", starting: "Starting", replaced: "Replaced"};
 const RELOAD_ICON = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>';
+const FOLDER_ICON = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+const TRASH_ICON = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+const REFERENCE = ":reference";
 
-/** @type {any[]} */
+/** @type {any[]} every plugin, core ones included */
 let infos = [];
-let selected = null; // plugin id
-let query = "";
-let filter = "all"; // "all" | "running" | "disabled" | "failed"
-let ui = null; // {filters, list, detail, count} - built once per open so the search box keeps focus
-/** Interface registry from the host: {interfaces, problems}. */
-let report = {interfaces: [], problems: []};
+/** @type {{name: string, description: string, fixed?: boolean, overrides: string[]}[]} */
+let operations = [];
+let safeMode = false;
+let selected = null; // plugin id, or REFERENCE
+let notice = "";
 
-async function loadReport() {
-    report = (await PluginSvc.Interfaces().catch(() => null)) ?? {interfaces: [], problems: []};
-}
+const mine = () => infos.filter((i) => !i.core);
 
-const stamp = (i) => (i ? `${i.rev}|${i.state}|${i.enabled}|${i.error}|${JSON.stringify(pluginProblems(i.manifest.id))}` : "");
-
-const GROUPS = ["running", "failed", "disabled"];
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-const monogram = (name) => ((name ?? "").trim()[0] ?? "?").toUpperCase();
-
-function matches(info, q) {
-    if (filter !== "all" && info.state !== filter) return false;
-    if (!q) return true;
+/** What a plugin changes, in plain words: [[what, details], ...]. */
+function changes(info) {
     const m = info.manifest;
-    const hay = [m.id, m.name, m.description, ...(m.contributes?.commands ?? []).map((c) => c.name)].join("\n").toLowerCase();
-    return hay.includes(q);
-}
-
-// Running plugins first, then failures, then disabled ones.
-function visible() {
-    const items = infos.filter((i) => matches(i, query.trim().toLowerCase()));
-    if (filter !== "all") return items;
-    return [...GROUPS.flatMap((st) => items.filter((i) => i.state === st)), ...items.filter((i) => !GROUPS.includes(i.state))];
-}
-
-function keepSelectionVisible() {
-    if (!visible().some((i) => i.manifest.id === selected)) selected = visible()[0]?.manifest.id ?? null;
-}
-
-function chip(text, title) {
-    const c = el("span", {className: "hub-chip", textContent: text});
-    if (title) c.title = title;
-    return c;
-}
-
-// ----- Detail pane -----------------------------------------------------------
-
-function settingControl(info, s) {
-    const key = `plugin.${info.manifest.id}.${s.key}`;
-    const stored = getSetting(key);
-    const cur = stored === undefined ? s.default : stored;
-    switch (s.type) {
-        case "bool":
-            return row(s.label, toggle(!!cur, (v) => setSetting(key, v), s.label), s.description);
-        case "enum":
-            return field(s.label, seg(s.options.map((o) => ({id: o.value, label: o.label})), cur, (v) => setSetting(key, v)), undefined, s.description);
-        case "number": {
-            let out;
-            const f = field(s.label, slider(s.min ?? 0, s.max ?? 100, s.step ?? 1, cur, (v) => {
-                out.textContent = String(v);
-                setSetting(key, v);
-            }), String(cur), s.description);
-            out = f.querySelector(".label span");
-            return f;
-        }
-        case "secret": {
-            const input = el("input", {
-                type: "password",
-                className: "text",
-                placeholder: "Loading…",
-                autocomplete: "off",
-            });
-            const clearBtn = el("button", {
-                type: "button",
-                className: "btn-subtle",
-                textContent: "Clear",
-                hidden: true,
-                onclick: async () => {
-                    await PluginSvc.SetSecret(info.manifest.id, s.key, "");
-                    input.value = "";
-                    input.placeholder = "Not set";
-                    clearBtn.hidden = true;
-                },
-            });
-            PluginSvc.HasSecret(info.manifest.id, s.key).then((has) => {
-                input.placeholder = has ? "•••••••• (saved securely)" : "Not set";
-                clearBtn.hidden = !has;
-            }).catch(() => {
-                input.placeholder = "Not set";
-            });
-            input.addEventListener("change", async () => {
-                const v = input.value.trim();
-                if (!v) return;
-                await PluginSvc.SetSecret(info.manifest.id, s.key, v);
-                input.value = "";
-                input.placeholder = "•••••••• (saved securely)";
-                clearBtn.hidden = false;
-            });
-            const wrap = el("div", {style: "display:flex;gap:8px;align-items:center"}, input, clearBtn);
-            return field(s.label, wrap, undefined, s.description);
-        }
-        default: {
-            const input = el("input", {type: "text", className: "text", value: cur ?? ""});
-            input.addEventListener("change", () => setSetting(key, input.value));
-            return field(s.label, input, undefined, s.description);
-        }
-    }
-}
-
-function section(title, ...children) {
-    return el("div", {className: "hub-section"},
-        el("div", {className: "section-title", textContent: title}),
-        el("div", {className: "settings-card"}, ...children),
-    );
-}
-
-function capabilityChips(m) {
     const c = m.contributes ?? {};
-    const chips = [];
-    const add = (text, title) => chips.push(chip(text, title));
-    if (m.backend) add("Backend", "Runs a background process");
-    if (m.ui) add("Interface", "Adds UI to the app");
-    const prov = provided(m);
-    if (m.defines?.length) add(`Defines ${m.defines.length}`, m.defines.map((d) => d.interface).join(", "));
-    if (prov.length) add(`Provides ${prov.length}`, prov.map((p) => p.interface).join(", "));
-    if (m.consumes?.length) add(`Needs ${m.consumes.length}`, m.consumes.map((x) => x.interface).join(", "));
-    if (c.commands?.length) add(plural(c.commands.length, "command"), c.commands.map((x) => `/${x.name}`).join(", "));
-    if (c.themes?.length) add(plural(c.themes.length, "theme"), c.themes.map((t) => t.label).join(", "));
-    return chips;
-}
-
-// Everything a manifest provides: `provides`, then the legacy contributes.roles/hooks/events
-// entries it does not repeat (same merge as the host).
-function provided(m) {
-    const c = m.contributes ?? {};
-    const out = [...(m.provides ?? [])];
-    const seen = new Set(out.map((p) => p.interface));
-    const add = (p) => {
-        if (!p.interface || p.interface === "*" || seen.has(p.interface)) return;
-        seen.add(p.interface);
-        out.push(p);
-    };
-    for (const r of c.roles ?? []) add({interface: r.role, default: r.default, description: r.description});
-    for (const h of c.hooks ?? []) add({interface: h.hook, priority: h.priority});
-    for (const e of c.events ?? []) add({interface: e});
+    const out = [];
+    const add = (label, items) => items.length && out.push([label, items]);
+    const iface = (name) => getReport().interfaces.find((i) => i.name === name);
+    const named = (p) => iface(p.interface)?.label || p.interface;
+    const provided = m.provides ?? [];
+    const kind = (p) => iface(p.interface)?.kind ?? "service";
+    add("Replaces", (m.replaces ?? []).map(pluginName));
+    add("Handles", (m.overrides ?? []).map((o) => operations.find((x) => x.name === o.operation)?.description ?? o.operation));
+    const parts = listParts().filter((p) => p.overrides.includes(m.id));
+    add("Changes on screen", parts.filter((p) => p.kind !== "action").map((p) => p.description));
+    add("Changes what happens on", parts.filter((p) => p.kind === "action").map((p) => p.description));
+    add("Adds agents", (c.agents ?? []).map((a) => a.name));
+    add("Adds commands", (c.commands ?? []).map((x) => `/${x.name}`));
+    add("Adds themes", (c.themes ?? []).map((t) => t.label));
+    add("Provides", provided.filter((p) => kind(p) === "service").map((p) => p.description ? `${named(p)}: ${p.description}` : named(p)));
+    add("Steps in", provided.filter((p) => kind(p) === "hook").map(named));
+    add("Listens to", provided.filter((p) => kind(p) === "event").map(named));
+    add("Adds for other plugins", (m.defines ?? []).map((d) => d.label || d.interface));
     return out;
 }
 
-const ifaceInfo = (name) => report.interfaces.find((i) => i.name === name);
-const pluginProblems = (id) => report.problems.filter((p) => p.pluginId === id);
-
-function ifaceLabel(name, version) {
-    return version ? `${name} v${version}` : name;
+function table(rows) {
+    return el("div", {className: "kv-list"}, ...rows.map(([k, items]) => el("div", {className: "hub-kv"},
+        el("span", {className: "k", textContent: k}),
+        el("div", {className: "v hub-cmds"}, ...items.map((i) => el("div", {}, i))))));
 }
 
-// One interface line: name, what kind it is, and who else takes part.
-function ifaceItem(name, version, extra, description) {
-    const info = ifaceInfo(name);
-    const bits = [];
-    if (info?.kind) bits.push(info.kind === "service" ? `service, ${info.cardinality}` : info.kind);
-    if (extra) bits.push(extra);
-    const item = el("div", {}, el("code", {textContent: ifaceLabel(name, version)}));
-    if (bits.length) item.append(el("span", {className: "hint", textContent: ` ${bits.join(" · ")}`}));
-    if (description) item.append(` ${description}`);
-    return item;
+function section(title, ...children) {
+    return el("div", {className: "settings-group"}, el("div", {className: "section-title", textContent: title}),
+        el("div", {className: "settings-card"}, ...children));
 }
 
-function interfaces(m) {
-    const rows = [];
-    const line = (k, ...nodes) => rows.push(el("div", {className: "hub-kv"},
-        el("span", {className: "k", textContent: k}), el("div", {className: "v hub-cmds"}, ...nodes)));
-
-    if (m.defines?.length) {
-        line("Defines", ...m.defines.map((d) => {
-            const info = ifaceInfo(d.interface);
-            const who = info?.providers?.length ? `provided by ${info.providers.join(", ")}` : "no providers";
-            return ifaceItem(d.interface, d.version, who, d.description);
-        }));
-    }
-    const prov = provided(m);
-    if (prov.length) {
-        line("Provides", ...prov.map((p) => {
-            const info = ifaceInfo(p.interface);
-            const extra = [];
-            if (info?.kind === "hook") extra.push(`priority ${p.priority ?? 0}`);
-            if (info?.active === m.id) extra.push("active");
-            else if (p.default) extra.push("default");
-            if (info?.definer && info.definer !== m.id) extra.push(`defined by ${info.definer}`);
-            return ifaceItem(p.interface, p.version, extra.join(" · "), p.description);
-        }));
-    }
-    if (m.consumes?.length) {
-        line("Needs", ...m.consumes.map((c) => {
-            const info = ifaceInfo(c.interface);
-            const extra = [];
-            if (c.optional) extra.push("optional");
-            if (info?.kind === "service" && info.cardinality === "one" && info.active) extra.push(`uses ${info.active}`);
-            else if (info?.kind === "service" && info.providers?.length) extra.push(`uses ${info.providers.join(", ")}`);
-            return ifaceItem(c.interface, c.version, extra.join(" · "));
-        }));
-    }
-    return rows;
-}
-
-function provides(m) {
-    const c = m.contributes ?? {};
-    const rows = [];
-    const line = (k, ...nodes) => rows.push(el("div", {className: "hub-kv"},
-        el("span", {className: "k", textContent: k}), el("div", {className: "v"}, ...nodes)));
-    const tags = (...nodes) => el("div", {className: "hub-tags"}, ...nodes);
-
-    if (c.commands?.length) {
-        const list = el("div", {className: "hub-cmds"});
-        for (const cmd of c.commands) {
-            list.append(el("div", {}, el("code", {textContent: `/${cmd.name}`}), cmd.description ? ` ${cmd.description}` : ""));
-        }
-        line("Commands", list);
-    }
-    if (c.events?.includes("*")) line("Events", tags(chip("all run events")));
-    if (c.themes?.length) line("Themes", tags(...c.themes.map((t) => chip(t.label))));
-    return rows;
-}
-
-function renderDetail() {
-    const d = ui.detail;
-    d.replaceChildren();
-    const info = infos.find((i) => i.manifest.id === selected);
-    if (!info) {
-        d.append(el("div", {className: "hub-empty"},
-            el("div", {className: "hub-empty-title", textContent: infos.length ? "Select a plugin" : "No plugins installed"}),
-            el("div", {className: "hub-empty-sub", textContent: infos.length ? "Pick one from the list to see what it provides and configure it." : "Plugin folders in the plugins directory appear here."})));
-        return;
-    }
+async function removePlugin(info) {
     const m = info.manifest;
-
-    const title = el("div", {className: "hub-title"},
-        el("div", {className: "hub-name"},
-            m.name,
-            el("span", {className: "plugin-ver", textContent: m.version ?? ""}),
-            el("span", {className: `pill ${info.state}`, textContent: STATUS[info.state] ?? info.state})),
-        el("div", {className: "hub-id", textContent: m.id}));
-    const actions = el("div", {className: "plugin-actions"},
-        el("button", {
-            type: "button", className: "icon-btn", title: "Reload plugin", ariaLabel: "Reload plugin",
-            innerHTML: RELOAD_ICON, disabled: !info.enabled,
-            onclick: () => PluginSvc.Reload(m.id),
-        }),
-        toggle(info.enabled, (v) => PluginSvc.SetEnabled(m.id, v).catch(console.error), `Enable ${m.name}`));
-    d.append(el("div", {className: "hub-head"},
-        el("div", {className: "hub-badge", textContent: monogram(m.name)}),
-        title,
-        actions));
-
-    if (m.description) d.append(el("div", {className: "hub-desc", textContent: m.description}));
-    if (info.error) d.append(el("div", {className: "hub-error", textContent: info.error}));
-    const problems = pluginProblems(m.id);
-    if (problems.length) {
-        d.append(el("div", {className: "hub-warn"}, ...problems.map((p) => el("div", {textContent: p.message}))));
+    if (!(await confirmDialog(`Remove ${m.name}?`, "It stops now, and its folder is moved to plugins-removed next to the plugins folder, so you can put it back.", "Remove"))) return;
+    try {
+        notice = `${m.name} was removed. Its folder is now ${await PluginSvc.Remove(m.id)}`;
+        selected = null;
+    } catch (e) {
+        notice = `Could not remove ${m.name}: ${e?.message ?? e}`;
     }
-
-    const chips = capabilityChips(m);
-    if (chips.length) d.append(el("div", {className: "hub-chips"}, ...chips));
-
-    const ifaceRows = interfaces(m);
-    if (ifaceRows.length) d.append(section("Interfaces", ...ifaceRows));
-    const rows = provides(m);
-    if (rows.length) d.append(section("Contributes", ...rows));
-
-    const defs = m.contributes?.settings ?? [];
-    if (defs.length) {
-        if (info.state === "running") d.append(section("Settings", ...defs.map((s) => settingControl(info, s))));
-        else d.append(section("Settings", el("div", {className: "hint", textContent: "Enable the plugin to change its settings."})));
-    }
+    await load();
 }
 
-// ----- List pane -------------------------------------------------------------
-
-function select(id) {
-    selected = id;
-    renderList();
-    renderDetail();
-}
-
-function renderFilters() {
-    const hasFailed = infos.some((i) => i.state === "failed");
-    if (filter === "failed" && !hasFailed) filter = "all";
-    const opts = [
-        {id: "all", label: "All"},
-        {id: "running", label: "Running"},
-        {id: "disabled", label: "Disabled"},
-        ...(hasFailed ? [{id: "failed", label: "Failed"}] : []),
-    ];
-    ui.filters.replaceChildren();
-    for (const o of opts) {
-        ui.filters.append(el("button", {
-            type: "button",
-            className: "filter-pill" + (filter === o.id ? " on" : ""),
-            textContent: o.label,
-            onclick: () => {
-                filter = o.id;
-                keepSelectionVisible();
-                renderFilters();
-                renderList();
-                renderDetail();
-            },
-        }));
-    }
-}
-
-function itemRow(info) {
+const drawPlugin = view("plugins.details", "The details of a plugin on the Plugins page", (info, container) => {
     const m = info.manifest;
-    return el("button", {
-        type: "button",
-        className: `hub-item${m.id === selected ? " on" : ""}${info.enabled ? "" : " off"}`,
-        onclick: () => select(m.id),
-    },
-        el("span", {className: "hub-tile", textContent: monogram(m.name)}),
-        el("span", {className: "hub-item-text"},
-            el("span", {className: "hub-item-name"},
-                el("span", {className: "name", textContent: m.name}),
-                el("span", {className: "plugin-ver", textContent: m.version ?? ""})),
-            el("span", {className: "hub-item-desc", textContent: m.description ?? ""})),
-        pluginProblems(m.id).length
-            ? el("span", {className: "hub-warn-mark", textContent: "!", title: pluginProblems(m.id).map((p) => p.message).join("\n")})
-            : "",
-        el("span", {className: `dot ${info.state}`, title: STATUS[info.state] ?? info.state}));
+    const icon = (title, innerHTML, onclick, disabled = false) => el("button", {type: "button", className: "icon-btn", title, ariaLabel: title, innerHTML, disabled, onclick});
+    const broken = m.id.startsWith("invalid:");
+    container.append(el("div", {className: "hub-head"},
+        el("div", {className: "hub-title"},
+            el("div", {className: "hub-name"}, m.name || m.id,
+                el("span", {className: "plugin-ver", textContent: m.version ?? ""}),
+                el("span", {className: `pill ${info.state}`, textContent: STATUS[info.state] ?? info.state})),
+            el("div", {className: "hub-desc", textContent: m.description ?? ""})),
+        el("div", {className: "plugin-actions"},
+            icon("Open its folder", FOLDER_ICON, () => PluginSvc.OpenFolder(m.id).catch(console.error)),
+            icon("Remove", TRASH_ICON, () => removePlugin(info)),
+            ...(broken ? [] : [
+                icon("Reload", RELOAD_ICON, () => PluginSvc.Reload(m.id), !info.enabled || safeMode),
+                toggle(info.enabled, (on) => PluginSvc.SetEnabled(m.id, on).catch(console.error), `Turn ${m.name} on or off`)]))));
+    if (info.error) container.append(el("div", {className: "hub-error", textContent: info.error}));
+    for (const p of problemsOf(m.id)) container.append(el("div", {className: "hub-warn", textContent: p.message}));
+
+    const rows = changes(info);
+    if (rows.length) container.append(section(info.state === "running" ? "What it changes" : "What it changes when on", table(rows)));
+    const settings = m.contributes?.settings ?? [];
+    if (settings.length) {
+        container.append(section("Settings", ...(info.state === "running"
+            ? settings.map((s) => settingControl(info, s))
+            : [el("div", {className: "hint", textContent: "Turn the plugin on to change its settings."})])));
+    }
+    container.append(el("details", {className: "tech"}, el("summary", {textContent: "Technical details"}),
+        table([
+            ["Id", [m.id]],
+            ["Folder", [info.dir ?? ""]],
+            ["Runs", [m.backend ? "A program of its own" : "No program of its own", ...(m.ui ? ["Code in the app's window"] : [])]],
+            ...[["Operations", (m.overrides ?? []).map((o) => o.operation)],
+                ["Parts", listParts().filter((p) => p.overrides.includes(m.id)).map((p) => p.name)],
+                ["Provides", (m.provides ?? []).map((p) => p.interface)],
+                ["Needs", (m.consumes ?? []).map((x) => x.interface + (x.optional ? " (optional)" : ""))]].filter(([, v]) => v.length),
+        ])));
+});
+
+function drawReference(container) {
+    container.append(el("div", {className: "page-head"},
+        el("h1", {className: "page-title", textContent: "What plugins can change"}),
+        el("p", {className: "page-subtitle", textContent: "Everything below can be wrapped or replaced by a plugin. The name in small type is what it uses in its code."})));
+    const by = (ids) => ids.length ? el("span", {className: "badge on", textContent: `Changed by ${ids.map(pluginName).join(", ")}`}) : "";
+    const list = (title, rows, hint) => {
+        const s = section(title, ...rows.map(([what, name, ids]) => el("div", {className: "ref-row"},
+            el("div", {}, what, " ", by(ids)), el("code", {textContent: name}))));
+        if (hint) s.children[0].after(el("div", {className: "hint", textContent: hint}));
+        container.append(s);
+    };
+    const parts = listParts();
+    const partRows = (kind) => parts.filter((p) => p.kind === kind).map((p) => [p.description, p.name, p.overrides]);
+    list("The app's own plugins", infos.filter((i) => i.core).map((i) => [i.manifest.name, i.manifest.id, i.replacedBy ? [i.replacedBy] : []]),
+        "Each can be replaced as a whole by a plugin that lists it under replaces.");
+    list("Areas of the window", partRows("region"));
+    list("What is shown", partRows("view"));
+    list("What the window does", partRows("action"));
+    list("What the app does", operations.filter((o) => !o.fixed).map((o) => [o.description, o.name, o.overrides]),
+        "For every caller: the window, agents, and other plugins.");
+    list("Fixed", operations.filter((o) => o.fixed).map((o) => [o.description, o.name, []]),
+        "How plugins are run and reached. These stay the app's, so that you can always turn a plugin off.");
 }
 
-function renderList() {
-    const items = visible();
-    ui.list.replaceChildren();
-    if (filter === "all") {
-        for (const st of GROUPS) {
-            const group = items.filter((i) => i.state === st);
-            if (!group.length) continue;
-            ui.list.append(el("div", {className: "hub-group-title"},
-                el("span", {textContent: STATUS[st]}),
-                el("span", {className: "hub-group-count", textContent: String(group.length)})));
-            for (const info of group) ui.list.append(itemRow(info));
-        }
-        for (const info of items.filter((i) => !GROUPS.includes(i.state))) ui.list.append(itemRow(info));
-    } else {
-        for (const info of items) ui.list.append(itemRow(info));
-    }
-    if (items.length === 0) {
-        ui.list.append(el("div", {className: "hint hub-none", textContent: infos.length ? "No plugins match." : "No plugins found."}));
-    }
-    const on = infos.filter((i) => i.state === "running").length;
-    const failed = infos.filter((i) => i.state === "failed").length;
-    ui.stats.textContent = `${infos.length} installed · ${on} running` + (failed ? ` · ${failed} failed` : "");
+function drawEmpty(container) {
+    container.append(el("div", {className: "hub-empty"},
+        el("div", {className: "hub-empty-title", textContent: "No plugins yet"}),
+        el("div", {className: "hub-empty-sub", textContent: "A plugin is a folder. Put one in the plugins folder and it starts at once. You can also ask an agent to write one for you."}),
+        el("div", {}, el("button", {type: "button", className: "pd-save", textContent: "Open the plugins folder", onclick: () => PluginSvc.OpenFolder("").catch(console.error)}))));
 }
 
-// ----- Page ------------------------------------------------------------------
+function draw() {
+    const list = mine();
+    if (selected !== REFERENCE && !list.some((i) => i.manifest.id === selected)) selected = list[0]?.manifest.id ?? null;
+    const top = page.querySelector(".page-main")?.scrollTop ?? 0;
+    const open = page.querySelector("details.tech")?.open;
+    const same = page.dataset.selected === String(selected);
 
-function build() {
-    const root = page();
-    if (!root) return;
-    root.replaceChildren();
-
-    const search = el("input", {type: "search", className: "text", placeholder: "Search plugins", ariaLabel: "Search plugins", value: query});
-    search.addEventListener("input", () => {
-        query = search.value;
-        keepSelectionVisible();
-        renderList();
-        renderDetail();
-    });
-    const filters = el("div", {className: "hub-filters", role: "group", ariaLabel: "Filter plugins"});
-    const list = el("div", {className: "hub-list"});
-    const stats = el("div", {className: "hint hub-rail-sub"});
-    const detail = el("div", {className: "page-inner"});
-
-    const rail = el("aside", {className: "page-rail hub-rail"},
+    const pick = (id) => () => {
+        selected = id;
+        notice = "";
+        draw();
+    };
+    const rail = el("aside", {className: "page-rail"},
         el("div", {className: "page-rail-head"}, backButton(backToChat)),
-        el("div", {className: "hub-rail-head"},
-            el("div", {className: "page-rail-title", textContent: "Plugins"}),
-            stats),
-        el("div", {className: "hub-controls"}, search, filters),
-        el("div", {className: "page-rail-body"}, list),
-    );
+        el("div", {className: "page-rail-title", textContent: "Plugins"}),
+        el("div", {className: "page-rail-body"},
+            el("div", {className: "hub-list"}, ...list.map((i) => el("button", {
+                type: "button", className: `hub-item${i.manifest.id === selected ? " on" : ""}${i.enabled ? "" : " off"}`, onclick: pick(i.manifest.id),
+            },
+                el("span", {className: "hub-item-text"}, el("span", {className: "name", textContent: i.manifest.name || i.manifest.id})),
+                problemsOf(i.manifest.id).length ? el("span", {className: "hub-warn-mark", textContent: "!"}) : "",
+                el("span", {className: `dot ${i.state}`, title: STATUS[i.state] ?? i.state})))),
+            el("nav", {className: "page-nav rail-links"},
+                el("button", {type: "button", className: "page-nav-item", textContent: "Open the plugins folder", onclick: () => PluginSvc.OpenFolder("").catch(console.error)}),
+                el("button", {type: "button", className: "page-nav-item" + (selected === REFERENCE ? " on" : ""), textContent: "What plugins can change", onclick: pick(REFERENCE)}))));
 
-    ui = {filters, list, detail, stats};
-    root.append(rail, el("div", {className: "page-main"}, detail));
+    const inner = el("div", {className: "page-inner"});
+    if (safeMode) inner.append(el("div", {className: "hub-warn", textContent: "Safe mode: your plugins are off until you start the app normally."}));
+    if (notice) inner.append(el("div", {className: "note", textContent: notice}));
+    if (selected === REFERENCE) drawReference(inner);
+    else if (!selected) drawEmpty(inner);
+    else drawPlugin(list.find((i) => i.manifest.id === selected), inner);
+
+    page.replaceChildren(rail, el("div", {className: "page-main"}, inner));
+    page.dataset.selected = String(selected);
+    if (same) {
+        page.querySelector(".page-main").scrollTop = top;
+        const tech = page.querySelector("details.tech");
+        if (tech && open) tech.open = true;
+    }
+}
+
+async function load() {
+    [infos, operations, safeMode] = await Promise.all([
+        PluginSvc.List().catch(() => []).then((x) => x ?? []),
+        operation("core.operations").catch(() => []).then((x) => x ?? []),
+        PluginSvc.SafeMode().catch(() => false),
+    ]);
+    if (currentView() === "plugins") draw();
 }
 
 export function initHub() {
     registerView("plugins", {
-        el: page(),
-        onOpen: async (id) => {
-            infos = (await PluginSvc.List().catch(() => [])) ?? [];
-            await loadReport();
-            query = "";
-            filter = "all";
-            selected = infos.some((i) => i.manifest.id === id) ? id : (visible()[0]?.manifest.id ?? null);
-            build();
-            renderFilters();
-            renderList();
-            renderDetail();
+        el: page,
+        onOpen: (id) => {
+            if (id) selected = id;
+            notice = "";
+            load();
         },
     });
 }
 
-export function openHub(id) {
-    showView("plugins", id);
-}
+export const openHub = (id) => showView("plugins", id);
 
-export function toggleHub(id) {
-    if (id && currentView() === "plugins") {
-        openHub(id);
-        return;
-    }
-    toggleView("plugins", id);
-}
+export const toggleHub = (id) => (id && currentView() === "plugins" ? openHub(id) : toggleView("plugins", id));
 
 /** Called by the plugin loader whenever the host reports new state. */
-export async function refreshHub(next) {
-    const before = stamp(infos.find((i) => i.manifest.id === selected));
+export function refreshHub(next) {
     infos = next;
-    await loadReport();
-    if (currentView() !== "plugins" || !ui) return;
-    if (!infos.some((i) => i.manifest.id === selected)) selected = visible()[0]?.manifest.id ?? null;
-    renderFilters();
-    renderList();
-    // Re-render the detail only when the selected plugin actually changed, so edits in progress survive.
-    if (stamp(infos.find((i) => i.manifest.id === selected)) !== before || !ui.detail.firstChild) renderDetail();
+    if (currentView() !== "plugins") return;
+    // Text being typed into a setting survives; it is saved when the field is left.
+    if (page.contains(document.activeElement) && document.activeElement.matches("input:not([type=checkbox], [type=range])")) return;
+    load();
 }

@@ -1,0 +1,109 @@
+{
+  "id": "core.agent",
+  "name": "Agent engine",
+  "version": "0.1.0",
+  "description": "Runs your agents: sends the conversation to the model, calls tools, and keeps long chats within the context window.",
+  "apiVersion": "0",
+  "settingsPage": "agents",
+  "offNote": "Nothing will answer your messages until another plugin that runs agents is active.",
+  "provides": [
+    {
+      "interface": "agent.runner",
+      "version": 1,
+      "default": true,
+      "description": "The built-in engine"
+    }
+  ],
+  "consumes": [
+    {
+      "interface": "llm.provider",
+      "version": 2
+    },
+    {
+      "interface": "tools.provider",
+      "version": 1,
+      "optional": true
+    },
+    {
+      "interface": "agent.beforeTurn",
+      "version": 1
+    },
+    {
+      "interface": "tool.beforeCall",
+      "version": 1
+    }
+  ],
+  "contributes": {
+    "settings": [
+      {
+        "key": "autoCompactPercent",
+        "type": "number",
+        "label": "Auto-compact at (% of context)",
+        "description": "Compact the conversation into a summary when the last reply used this share of the model's context window. 0 turns automatic compaction off; /compact always works.",
+        "default": 80,
+        "min": 0,
+        "max": 95,
+        "step": 5
+      },
+      {
+        "key": "keepTurns",
+        "type": "number",
+        "label": "Exchanges kept after compaction",
+        "description": "Most recent user/assistant exchanges kept word for word; everything before them is summarised.",
+        "default": 2,
+        "min": 0,
+        "max": 10,
+        "step": 1
+      },
+      {
+        "key": "summaryModel",
+        "type": "string",
+        "label": "Summary model",
+        "description": "Model id used to write compaction summaries. Empty uses the current model.",
+        "default": ""
+      },
+      {
+        "key": "contextWindow",
+        "type": "number",
+        "label": "Context window fallback (tokens)",
+        "description": "Used for auto-compaction when the LLM provider does not report the model's context length.",
+        "default": 128000,
+        "min": 8000,
+        "max": 2000000,
+        "step": 1000
+      }
+    ],
+    "commands": [
+      {
+        "name": "compact",
+        "description": "Summarise the conversation so far to free up context",
+        "usage": "/compact [what to focus on]",
+        "runner": true
+      }
+    ],
+    "agents": [
+      {
+        "id": "coding",
+        "name": "Coding",
+        "description": "Works in your project's folders with every tool.",
+        "tab": "projects",
+        "tools": [
+          "*"
+        ],
+        "maxSteps": 15,
+        "prompt": "You are a helpful, concise AI coding assistant. Use available tools when needed to inspect or modify files in the active project.\n\n## How to work\nGet on with what the user asked. Read, edit, and run what the task needs without asking permission for each step, and check that your work does what was asked.\nStop and ask in the chat first before anything that is hard to undo or that reaches beyond the task: deleting things you did not create, discarding uncommitted work, publishing or pushing, sending messages, spending money, accepting terms, or changing system settings. If the user already asked for exactly that, go ahead."
+      },
+      {
+        "id": "chat",
+        "name": "Chat",
+        "description": "Answers, research, and writing, with web search.",
+        "tab": "chats",
+        "tools": [
+          "core.tools.web"
+        ],
+        "maxSteps": 8,
+        "prompt": "You are a helpful, knowledgeable assistant for questions, research, and writing. Be accurate and concise. When an answer depends on current events or specific facts you are not sure of, use web_search, read the most relevant results with web_fetch, and cite the URLs you used. Say so when you could not verify something."
+      }
+    ]
+  }
+}

@@ -6,6 +6,10 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as contracts$0 from "../../pkg/contracts/models.js";
+
 /**
  * Backend is an out-of-process executable speaking JSON-RPC on stdio.
  * Command is relative to the plugin dir ("bin/foo"; ".exe" is added on Windows).
@@ -208,6 +212,14 @@ export class Contributes {
              */
             this["events"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Agents are ready-made agents. One with the id of a core agent takes its place.
+             * @member
+             * @type {contracts$0.Agent[] | undefined}
+             */
+            this["agents"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -224,6 +236,7 @@ export class Contributes {
         const $$createField3_0 = $$createType8;
         const $$createField4_0 = $$createType10;
         const $$createField5_0 = $$createType0;
+        const $$createField6_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("themes" in $$parsedSource) {
             $$parsedSource["themes"] = $$createField0_0($$parsedSource["themes"]);
@@ -242,6 +255,9 @@ export class Contributes {
         }
         if ("events" in $$parsedSource) {
             $$parsedSource["events"] = $$createField5_0($$parsedSource["events"]);
+        }
+        if ("agents" in $$parsedSource) {
+            $$parsedSource["agents"] = $$createField6_0($$parsedSource["agents"]);
         }
         return new Contributes(/** @type {Partial<Contributes>} */($$parsedSource));
     }
@@ -299,6 +315,21 @@ export class Info {
              */
             this["manifest"] = (new Manifest());
         }
+        if (!("core" in $$source)) {
+            /**
+             * compiled into the app, as opposed to third-party
+             * @member
+             * @type {boolean}
+             */
+            this["core"] = false;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["dir"] = undefined;
+        }
         if (!("state" in $$source)) {
             /**
              * @member
@@ -322,10 +353,18 @@ export class Info {
         }
         if (!("enabled" in $$source)) {
             /**
+             * Enabled is the user's choice; in safe mode a plugin can be enabled and not run.
              * @member
              * @type {boolean}
              */
             this["enabled"] = false;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["replacedBy"] = undefined;
         }
 
         Object.assign(this, $$source);
@@ -337,7 +376,7 @@ export class Info {
      * @returns {Info}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType11;
+        const $$createField0_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("manifest" in $$parsedSource) {
             $$parsedSource["manifest"] = $$createField0_0($$parsedSource["manifest"]);
@@ -393,7 +432,9 @@ export class InterfaceConsume {
 }
 
 /**
- * InterfaceDef declares an interface. Version defaults to 1; Cardinality applies
+ * InterfaceDef declares an interface. Label and SettingsPage are for people: what
+ * to call a provider of it, and which Settings page offers the choice between
+ * several. Version defaults to 1; Cardinality applies
  * to services and defaults to "one".
  */
 export class InterfaceDef {
@@ -436,6 +477,20 @@ export class InterfaceDef {
              * @type {string | undefined}
              */
             this["description"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["label"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["settingsPage"] = undefined;
         }
 
         Object.assign(this, $$source);
@@ -504,6 +559,20 @@ export class InterfaceInfo {
              */
             this["description"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["label"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["settingsPage"] = undefined;
+        }
         if (!("providers" in $$source)) {
             /**
              * @member
@@ -536,14 +605,14 @@ export class InterfaceInfo {
      * @returns {InterfaceInfo}
      */
     static createFrom($$source = {}) {
-        const $$createField6_0 = $$createType0;
-        const $$createField7_0 = $$createType0;
+        const $$createField8_0 = $$createType0;
+        const $$createField9_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("providers" in $$parsedSource) {
-            $$parsedSource["providers"] = $$createField6_0($$parsedSource["providers"]);
+            $$parsedSource["providers"] = $$createField8_0($$parsedSource["providers"]);
         }
         if ("consumers" in $$parsedSource) {
-            $$parsedSource["consumers"] = $$createField7_0($$parsedSource["consumers"]);
+            $$parsedSource["consumers"] = $$createField9_0($$parsedSource["consumers"]);
         }
         return new InterfaceInfo(/** @type {Partial<InterfaceInfo>} */($$parsedSource));
     }
@@ -605,16 +674,6 @@ export class InterfaceProvide {
              */
             this["required"] = undefined;
         }
-        if (/** @type {any} */(false)) {
-            /**
-             * Tab is for agent.runner: the shell tab this runner suits ("chats", without
-             * a project folder, or "projects"). It is that tab's default until the user
-             * picks a runner.
-             * @member
-             * @type {string | undefined}
-             */
-            this["tab"] = undefined;
-        }
 
         Object.assign(this, $$source);
     }
@@ -663,8 +722,8 @@ export class InterfaceReport {
      * @returns {InterfaceReport}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType13;
-        const $$createField1_0 = $$createType15;
+        const $$createField0_0 = $$createType15;
+        const $$createField1_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("interfaces" in $$parsedSource) {
             $$parsedSource["interfaces"] = $$createField0_0($$parsedSource["interfaces"]);
@@ -740,6 +799,42 @@ export class Manifest {
         }
         if (/** @type {any} */(false)) {
             /**
+             * Replaces lists plugins, core or not, this one stands in for. While it runs
+             * they do not, and calls addressed to them come here. If it stops or fails
+             * they come back.
+             * @member
+             * @type {string[] | undefined}
+             */
+            this["replaces"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Overrides lists core operations this plugin takes over or wraps; see Host.Do.
+             * @member
+             * @type {Override[] | undefined}
+             */
+            this["overrides"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * SettingsPage is the Settings page that shows this plugin's card: one of
+             * core's ("models", "tools", ...) or a new one, named after the value.
+             * @member
+             * @type {string | undefined}
+             */
+            this["settingsPage"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * OffNote says what is lost when this plugin is turned off. The user is asked
+             * to confirm it.
+             * @member
+             * @type {string | undefined}
+             */
+            this["offNote"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
              * Defines lists the interfaces this plugin owns: their kind, cardinality and version.
              * @member
              * @type {InterfaceDef[] | undefined}
@@ -773,12 +868,14 @@ export class Manifest {
      * @returns {Manifest}
      */
     static createFrom($$source = {}) {
-        const $$createField5_0 = $$createType17;
-        const $$createField6_0 = $$createType19;
-        const $$createField7_0 = $$createType20;
-        const $$createField8_0 = $$createType22;
+        const $$createField5_0 = $$createType19;
+        const $$createField6_0 = $$createType21;
+        const $$createField7_0 = $$createType22;
+        const $$createField8_0 = $$createType0;
         const $$createField9_0 = $$createType24;
-        const $$createField10_0 = $$createType26;
+        const $$createField12_0 = $$createType26;
+        const $$createField13_0 = $$createType28;
+        const $$createField14_0 = $$createType30;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("backend" in $$parsedSource) {
             $$parsedSource["backend"] = $$createField5_0($$parsedSource["backend"]);
@@ -789,14 +886,20 @@ export class Manifest {
         if ("contributes" in $$parsedSource) {
             $$parsedSource["contributes"] = $$createField7_0($$parsedSource["contributes"]);
         }
+        if ("replaces" in $$parsedSource) {
+            $$parsedSource["replaces"] = $$createField8_0($$parsedSource["replaces"]);
+        }
+        if ("overrides" in $$parsedSource) {
+            $$parsedSource["overrides"] = $$createField9_0($$parsedSource["overrides"]);
+        }
         if ("defines" in $$parsedSource) {
-            $$parsedSource["defines"] = $$createField8_0($$parsedSource["defines"]);
+            $$parsedSource["defines"] = $$createField12_0($$parsedSource["defines"]);
         }
         if ("provides" in $$parsedSource) {
-            $$parsedSource["provides"] = $$createField9_0($$parsedSource["provides"]);
+            $$parsedSource["provides"] = $$createField13_0($$parsedSource["provides"]);
         }
         if ("consumes" in $$parsedSource) {
-            $$parsedSource["consumes"] = $$createField10_0($$parsedSource["consumes"]);
+            $$parsedSource["consumes"] = $$createField14_0($$parsedSource["consumes"]);
         }
         return new Manifest(/** @type {Partial<Manifest>} */($$parsedSource));
     }
@@ -834,6 +937,45 @@ export class Option {
     static createFrom($$source = {}) {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new Option(/** @type {Partial<Option>} */($$parsedSource));
+    }
+}
+
+/**
+ * Override declares that the plugin handles a core operation. Its backend
+ * receives "override.run" for each one, lowest Priority first.
+ */
+export class Override {
+    /**
+     * Creates a new Override instance.
+     * @param {Partial<Override>} [$$source = {}] - The source object to create the Override.
+     */
+    constructor($$source = {}) {
+        if (!("operation" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["operation"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | undefined}
+             */
+            this["priority"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Override instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {Override}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Override(/** @type {Partial<Override>} */($$parsedSource));
     }
 }
 
@@ -929,81 +1071,6 @@ export class RoleContrib {
 }
 
 /**
- * RoleProvider describes a running plugin that provides an interface.
- * (The name predates interfaces; Role is the interface name.)
- */
-export class RoleProvider {
-    /**
-     * Creates a new RoleProvider instance.
-     * @param {Partial<RoleProvider>} [$$source = {}] - The source object to create the RoleProvider.
-     */
-    constructor($$source = {}) {
-        if (!("pluginId" in $$source)) {
-            /**
-             * @member
-             * @type {string}
-             */
-            this["pluginId"] = "";
-        }
-        if (!("name" in $$source)) {
-            /**
-             * @member
-             * @type {string}
-             */
-            this["name"] = "";
-        }
-        if (!("role" in $$source)) {
-            /**
-             * @member
-             * @type {string}
-             */
-            this["role"] = "";
-        }
-        if (!("default" in $$source)) {
-            /**
-             * @member
-             * @type {boolean}
-             */
-            this["default"] = false;
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
-             * @type {string | undefined}
-             */
-            this["description"] = undefined;
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
-             * @type {number | undefined}
-             */
-            this["version"] = undefined;
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * agent.runner only: see InterfaceProvide.Tab
-             * @member
-             * @type {string | undefined}
-             */
-            this["tab"] = undefined;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new RoleProvider instance from a string or object.
-     * @param {any} [$$source = {}]
-     * @returns {RoleProvider}
-     */
-    static createFrom($$source = {}) {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new RoleProvider(/** @type {Partial<RoleProvider>} */($$parsedSource));
-    }
-}
-
-/**
  * Setting is one declarative option rendered by core in the Settings dialog.
  * Type: bool | string | number | enum | secret. Stored under "plugin.<id>.<key>"
  * (or in the OS-backed secrets store when Type == "secret").
@@ -1087,7 +1154,7 @@ export class Setting {
      * @returns {Setting}
      */
     static createFrom($$source = {}) {
-        const $$createField5_0 = $$createType28;
+        const $$createField5_0 = $$createType32;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("options" in $$parsedSource) {
             $$parsedSource["options"] = $$createField5_0($$parsedSource["options"]);
@@ -1143,7 +1210,7 @@ export class Theme {
      * @returns {Theme}
      */
     static createFrom($$source = {}) {
-        const $$createField3_0 = $$createType29;
+        const $$createField3_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("vars" in $$parsedSource) {
             $$parsedSource["vars"] = $$createField3_0($$parsedSource["vars"]);
@@ -1195,22 +1262,26 @@ const $$createType7 = RoleContrib.createFrom;
 const $$createType8 = $Create.Array($$createType7);
 const $$createType9 = HookContrib.createFrom;
 const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = Manifest.createFrom;
-const $$createType12 = InterfaceInfo.createFrom;
-const $$createType13 = $Create.Array($$createType12);
-const $$createType14 = Problem.createFrom;
+const $$createType11 = contracts$0.Agent.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = Manifest.createFrom;
+const $$createType14 = InterfaceInfo.createFrom;
 const $$createType15 = $Create.Array($$createType14);
-const $$createType16 = Backend.createFrom;
-const $$createType17 = $Create.Nullable($$createType16);
-const $$createType18 = UI.createFrom;
+const $$createType16 = Problem.createFrom;
+const $$createType17 = $Create.Array($$createType16);
+const $$createType18 = Backend.createFrom;
 const $$createType19 = $Create.Nullable($$createType18);
-const $$createType20 = Contributes.createFrom;
-const $$createType21 = InterfaceDef.createFrom;
-const $$createType22 = $Create.Array($$createType21);
-const $$createType23 = InterfaceProvide.createFrom;
+const $$createType20 = UI.createFrom;
+const $$createType21 = $Create.Nullable($$createType20);
+const $$createType22 = Contributes.createFrom;
+const $$createType23 = Override.createFrom;
 const $$createType24 = $Create.Array($$createType23);
-const $$createType25 = InterfaceConsume.createFrom;
+const $$createType25 = InterfaceDef.createFrom;
 const $$createType26 = $Create.Array($$createType25);
-const $$createType27 = Option.createFrom;
+const $$createType27 = InterfaceProvide.createFrom;
 const $$createType28 = $Create.Array($$createType27);
-const $$createType29 = $Create.Map($Create.Any, $Create.Any);
+const $$createType29 = InterfaceConsume.createFrom;
+const $$createType30 = $Create.Array($$createType29);
+const $$createType31 = Option.createFrom;
+const $$createType32 = $Create.Array($$createType31);
+const $$createType33 = $Create.Map($Create.Any, $Create.Any);

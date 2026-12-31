@@ -5,6 +5,7 @@
 //   part.data = {title, status: "running" | "done" | "error", detailLabel?}
 
 import {renderMarkdown} from "./markdown.js";
+import {view} from "./parts.js";
 
 const ICONS = {
     done: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -17,7 +18,7 @@ export function isNoticeOnly(message) {
     return parts.length > 0 && parts.every((p) => p.type === "notice");
 }
 
-export function createNoticePart(part) {
+export const createNoticePart = view("chat.notice", "Notice about the conversation, such as a compaction", (part) => {
     const el = document.createElement("div");
     el.className = "part notice";
     el.dataset.partId = part.id;
@@ -76,4 +77,4 @@ export function createNoticePart(part) {
     };
     render();
     return el;
-}
+});

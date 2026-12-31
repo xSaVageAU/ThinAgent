@@ -1,0 +1,31 @@
+{
+  "id": "example.trash",
+  "name": "Trash",
+  "version": "0.1.0",
+  "description": "Deleted chats go to a trash you can restore them from. Core deletes for good; this plugin says otherwise.",
+  "apiVersion": "0",
+  "backend": {
+    "command": "node",
+    "args": [
+      "main.js"
+    ]
+  },
+  "overrides": [
+    {
+      "operation": "session.delete"
+    }
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "name": "trash",
+        "description": "List deleted chats"
+      },
+      {
+        "name": "restore",
+        "description": "Bring a deleted chat back",
+        "usage": "/restore <number>"
+      }
+    ]
+  }
+}

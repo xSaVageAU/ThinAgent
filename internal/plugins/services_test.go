@@ -1,10 +1,7 @@
 package plugins
 
 import (
-	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -32,14 +29,13 @@ func TestCallServiceAndSelectProvider(t *testing.T) {
 	t.Setenv("THINAGENT_PLUGIN_TEST", "1")
 
 	store := memStore{}
-	h := NewHost([]string{root}, t.TempDir(), Deps{Settings: store.all, SetSetting: store.set})
+	h := NewHost([]string{root}, nil, t.TempDir(), Deps{Settings: store.all, SetSetting: store.set})
 	var changed []string
 	h.OnSettingChange = func(k string) { changed = append(changed, k) }
 	h.Start()
 	defer h.Stop()
-	ctx := context.Background()
 
-	raw, err := h.CallService(ctx, "svc.one", "", "test.whoami", nil)
+	raw, err := callService(h, "svc.one", "", "test.whoami", nil)
 	if err != nil || whoami(t, raw) != "p.a" {
 		t.Fatalf("svc.one before select: %s %v", raw, err)
 	}
@@ -49,13 +45,13 @@ func TestCallServiceAndSelectProvider(t *testing.T) {
 	if store["role.svc.one"] != "p.b" || len(changed) != 1 || changed[0] != "role.svc.one" {
 		t.Fatalf("select: store=%v changed=%v", store, changed)
 	}
-	if raw, err = h.CallService(ctx, "svc.one", "", "test.whoami", nil); err != nil || whoami(t, raw) != "p.b" {
+	if raw, err = callService(h, "svc.one", "", "test.whoami", nil); err != nil || whoami(t, raw) != "p.b" {
 		t.Fatalf("svc.one after select: %s %v", raw, err)
 	}
-	if raw, err = h.CallService(ctx, "", "p.a", "test.whoami", nil); err != nil || whoami(t, raw) != "p.a" {
+	if raw, err = callService(h, "", "p.a", "test.whoami", nil); err != nil || whoami(t, raw) != "p.a" {
 		t.Fatalf("by pluginId: %s %v", raw, err)
 	}
-	if _, err := h.CallService(ctx, "svc.many", "", "test.whoami", nil); err == nil || !strings.Contains(err.Error(), "many providers") {
+	if _, err := callService(h, "svc.many", "", "test.whoami", nil); err == nil || !strings.Contains(err.Error(), "many providers") {
 		t.Fatalf("svc.many without pluginId: %v", err)
 	}
 	for _, c := range []struct{ iface, pid string }{{"svc.one", "lib"}, {"svc.many", "p.a"}, {"svc.one", "nope"}} {
@@ -75,18 +71,13 @@ func TestCallServiceAndSelectProvider(t *testing.T) {
 
 // OpenRouter speaks llm.provider v2: models.select stores the model, models.current reads it.
 func TestOpenRouterModelSelection(t *testing.T) {
-	dir, _ := filepath.Abs("../../plugins")
-	if _, err := os.Stat(filepath.Join(dir, "core.provider.openrouter", "bin", "openrouter.exe")); err != nil {
-		t.Skip("core plugins not built")
-	}
 	store := memStore{}
-	h := NewHost([]string{dir}, t.TempDir(), Deps{Settings: store.all, SetSetting: store.set})
+	h := NewHost(nil, coreExceptA2A(), t.TempDir(), Deps{Settings: store.all, SetSetting: store.set})
 	h.Start()
 	defer h.Stop()
-	ctx := context.Background()
 
 	cur := func() string {
-		raw, err := h.CallService(ctx, contracts.LLMProvider, "", "models.current", nil)
+		raw, err := callService(h, contracts.LLMProvider, "", "models.current", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -97,7 +88,7 @@ func TestOpenRouterModelSelection(t *testing.T) {
 	if got := cur(); got != "deepseek/deepseek-chat" {
 		t.Fatalf("default model = %q", got)
 	}
-	if _, err := h.CallService(ctx, contracts.LLMProvider, "", "models.select", contracts.SelectModelRequest{ID: "anthropic/claude-x"}); err != nil {
+	if _, err := callService(h, contracts.LLMProvider, "", "models.select", contracts.SelectModelRequest{ID: "anthropic/claude-x"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := cur(); got != "anthropic/claude-x" || store["plugin.core.provider.openrouter.model"] != "anthropic/claude-x" {

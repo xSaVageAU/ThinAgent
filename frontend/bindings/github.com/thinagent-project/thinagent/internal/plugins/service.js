@@ -16,14 +16,6 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as $models from "./models.js";
 
 /**
- * @param {string} role
- * @returns {$CancellablePromise<string>}
- */
-export function ActiveProvider(role) {
-    return $Call.ByID(2881218666, role);
-}
-
-/**
  * Call lets a plugin's UI talk to its own backend.
  * @param {string} id
  * @param {string} method
@@ -35,43 +27,12 @@ export function Call(id, method, params) {
 }
 
 /**
- * CallService lets a plugin UI call another plugin's service: pluginID when
- * given, else the selected provider of iface (api.services.call).
- * @param {string} iface
- * @param {string} pluginID
- * @param {string} method
- * @param {any} params
- * @returns {$CancellablePromise<any>}
- */
-export function CallService(iface, pluginID, method, params) {
-    return $Call.ByID(1545692828, iface, pluginID, method, params);
-}
-
-/**
  * @returns {$CancellablePromise<$models.CommandInfo[]>}
  */
 export function Commands() {
     return $Call.ByID(2925329119).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType1($result);
     }));
-}
-
-/**
- * @param {string} pluginID
- * @param {string} key
- * @returns {$CancellablePromise<any>}
- */
-export function GetState(pluginID, key) {
-    return $Call.ByID(3525594524, pluginID, key);
-}
-
-/**
- * @param {string} pluginID
- * @param {string} key
- * @returns {$CancellablePromise<boolean>}
- */
-export function HasSecret(pluginID, key) {
-    return $Call.ByID(274491559, pluginID, key);
 }
 
 /**
@@ -94,13 +55,24 @@ export function List() {
 }
 
 /**
- * @param {string} role
- * @returns {$CancellablePromise<$models.RoleProvider[]>}
+ * OpenFolder shows a plugin's folder in Explorer, or the plugins folder when id is empty.
+ * @param {string} id
+ * @returns {$CancellablePromise<void>}
  */
-export function ProvidersFor(role) {
-    return $Call.ByID(972510444, role).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType6($result);
-    }));
+export function OpenFolder(id) {
+    return $Call.ByID(3217126781, id);
+}
+
+/**
+ * Operation carries out a core operation, through any plugin that overrides it.
+ * caller is the plugin whose UI asks, or "" for the app's own.
+ * @param {string} caller
+ * @param {string} name
+ * @param {any} params
+ * @returns {$CancellablePromise<any>}
+ */
+export function Operation(caller, name, params) {
+    return $Call.ByID(1918288458, caller, name, params);
 }
 
 /**
@@ -112,13 +84,20 @@ export function Reload(id) {
 }
 
 /**
- * SelectProvider sets the selected provider of a cardinality-one service.
- * @param {string} iface
- * @param {string} pluginID
- * @returns {$CancellablePromise<void>}
+ * Remove takes a third-party plugin out of the plugins folder and returns where it was moved.
+ * @param {string} id
+ * @returns {$CancellablePromise<string>}
  */
-export function SelectProvider(iface, pluginID) {
-    return $Call.ByID(2836412264, iface, pluginID);
+export function Remove(id) {
+    return $Call.ByID(1387044777, id);
+}
+
+/**
+ * SafeMode reports whether third-party plugins are being left off.
+ * @returns {$CancellablePromise<boolean>}
+ */
+export function SafeMode() {
+    return $Call.ByID(1038222111);
 }
 
 /**
@@ -130,31 +109,9 @@ export function SetEnabled(id, enabled) {
     return $Call.ByID(3496160724, id, enabled);
 }
 
-/**
- * @param {string} pluginID
- * @param {string} key
- * @param {string} value
- * @returns {$CancellablePromise<void>}
- */
-export function SetSecret(pluginID, key, value) {
-    return $Call.ByID(2605480807, pluginID, key, value);
-}
-
-/**
- * @param {string} pluginID
- * @param {string} key
- * @param {any} value
- * @returns {$CancellablePromise<void>}
- */
-export function SetState(pluginID, key, value) {
-    return $Call.ByID(2652758976, pluginID, key, value);
-}
-
 // Private type creation functions
 const $$createType0 = $models.CommandInfo.createFrom;
 const $$createType1 = $Create.Array($$createType0);
 const $$createType2 = $models.InterfaceReport.createFrom;
 const $$createType3 = $models.Info.createFrom;
 const $$createType4 = $Create.Array($$createType3);
-const $$createType5 = $models.RoleProvider.createFrom;
-const $$createType6 = $Create.Array($$createType5);

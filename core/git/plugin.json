@@ -1,0 +1,11 @@
+{
+  "id": "core.git",
+  "name": "Git",
+  "version": "0.1.0",
+  "description": "Branch, changed files, and diffs in the side panel.",
+  "apiVersion": "0",
+  "settingsPage": "panels",
+  "ui": {
+    "entry": "ui/index.js"
+  }
+}

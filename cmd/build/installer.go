@@ -10,11 +10,10 @@ import (
 	"time"
 
 	"github.com/thinagent-project/thinagent/internal/appinfo"
-	"github.com/thinagent-project/thinagent/internal/pluginbuild"
 )
 
-// buildInstaller stages the app and its built plugins in bin/package and
-// compiles build/windows/nsis/project.nsi around them.
+// buildInstaller stages the app in bin/package and compiles
+// build/windows/nsis/project.nsi around it.
 func buildInstaller(root, appExe string) {
 	makensis, err := findMakensis()
 	if err != nil {
@@ -27,15 +26,14 @@ func buildInstaller(root, appExe string) {
 	if err := os.RemoveAll(stage); err != nil {
 		fail("installer: %v", err)
 	}
-	n, err := pluginbuild.Stage(root, filepath.Join(stage, "plugins"))
-	if err != nil {
+	if err := os.MkdirAll(stage, 0o755); err != nil {
 		fail("installer: %v", err)
 	}
 	stagedExe := filepath.Join(stage, filepath.Base(appExe))
-	if err := pluginbuild.CopyFile(appExe, stagedExe); err != nil {
+	if err := copyFile(appExe, stagedExe); err != nil {
 		fail("installer: %v", err)
 	}
-	if err := pluginbuild.CopyFile(filepath.Join(root, "LICENSE"), filepath.Join(stage, "LICENSE.txt")); err != nil {
+	if err := copyFile(filepath.Join(root, "LICENSE"), filepath.Join(stage, "LICENSE.txt")); err != nil {
 		fail("installer: %v", err)
 	}
 
@@ -52,7 +50,7 @@ func buildInstaller(root, appExe string) {
 	if err != nil {
 		fail("installer: %v", err)
 	}
-	fmt.Printf("  ok %s, %d plugins, %.1f MB, %.1fs\n", relPath(root, out), n, float64(st.Size())/(1<<20), time.Since(start).Seconds())
+	fmt.Printf("  ok %s, %.1f MB, %.1fs\n", relPath(root, out), float64(st.Size())/(1<<20), time.Since(start).Seconds())
 }
 
 func findMakensis() (string, error) {

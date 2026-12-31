@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/thinagent-project/thinagent/pkg/contracts"
 )
 
 // A required hook handler that fails, or whose enabled plugin is not running,
@@ -29,7 +31,7 @@ func TestRequiredHookHandler(t *testing.T) {
 		writeManifest(t, root, tc.id, tc.backend, obj{"provides": []obj{{"interface": "h", "required": true}}})
 		writeManifest(t, root, "hook.ok", true, obj{"provides": []obj{{"interface": "h", "priority": 20}}})
 		store := memStore{}
-		h := NewHost([]string{root}, t.TempDir(), Deps{Settings: store.all, SetSetting: store.set})
+		h := NewHost([]string{root}, nil, t.TempDir(), Deps{Settings: store.all, SetSetting: store.set})
 		h.Start()
 		if _, _, _, err := h.RunHook(context.Background(), "h", map[string]any{}); err == nil {
 			t.Errorf("%s: want an error", name)
@@ -46,10 +48,6 @@ func TestRequiredHookHandler(t *testing.T) {
 
 // The whole path of a tool call: agent, hook, Overseer, decision provider, dev tools.
 func TestOverseerChecksToolCalls(t *testing.T) {
-	dir, _ := filepath.Abs("../../plugins")
-	if _, err := os.Stat(filepath.Join(dir, "core.overseer", "bin", "overseer.exe")); err != nil {
-		t.Skip("core plugins not built")
-	}
 	outside := filepath.Join(t.TempDir(), "secret.txt")
 	if err := os.WriteFile(outside, []byte("secret-value-42"), 0o644); err != nil {
 		t.Fatal(err)
@@ -65,7 +63,7 @@ func TestOverseerChecksToolCalls(t *testing.T) {
 
 	for _, tc := range []struct {
 		name    string
-		runner  string
+		agent   *contracts.Agent
 		off     bool
 		tool    string
 		args    map[string]any
@@ -77,7 +75,7 @@ func TestOverseerChecksToolCalls(t *testing.T) {
 	}{
 		{name: "harmless runs unasked", tool: "read_file", args: map[string]any{"path": "a.txt"}, want: "inside-value-7"},
 		{name: "approved goes outside", tool: "read_file", args: map[string]any{"path": outside}, status: 200, reply: good, asked: 1, want: "secret-value-42"},
-		{name: "chat agent is checked too", runner: "core.agent-chat", tool: "read_file", args: map[string]any{"path": outside}, status: 200, reply: good, asked: 1, want: "secret-value-42"},
+		{name: "an agent with few tools is checked too", agent: &contracts.Agent{ID: "few", Name: "Few", Tools: []string{"read_file"}}, tool: "read_file", args: map[string]any{"path": outside}, status: 200, reply: good, asked: 1, want: "secret-value-42"},
 		{name: "refused", tool: "read_file", args: map[string]any{"path": outside}, status: 200, reply: answers(0.97, 0.02, 0.9), asked: 1, want: "could expose private data", notWant: "secret-value-42"},
 		{name: "unrelated", tool: "run_shell", args: map[string]any{"command": "echo ran > x.txt"}, status: 200, reply: answers(0.3, 0.02, 0.1), asked: 1, want: "does not look like part of what the user asked"},
 		{name: "server error retries, then blocks", tool: "read_file", args: map[string]any{"path": outside}, status: 503, reply: `{"error":{"message":"busy"}}`, asked: 2, want: "could not run", notWant: "secret-value-42"},
@@ -131,25 +129,20 @@ func TestOverseerChecksToolCalls(t *testing.T) {
 			store := memStore{
 				"plugin.core.provider.openrouter.baseUrl": srv.URL,
 				"plugin.core.provider.openrouter.model":   "m",
-				"plugin.core.agent-chat.toolPlugins":      "core.tools.dev",
-				"plugins.disabled":                        []any{"core.a2a.server"},
 			}
 			if tc.off {
-				store["plugins.disabled"] = []any{"core.a2a.server", "core.overseer"}
+				store["plugins.disabled"] = []any{"core.overseer"}
 			}
 			secs := memSecrets{}
 			_ = secs.Set("core.provider.openrouter", "apiKey", "sk-test-key")
-			h := NewHost([]string{dir}, t.TempDir(), Deps{Settings: store.all, SetSetting: store.set, Secrets: secs})
+			h := NewHost(nil, coreExceptA2A(), t.TempDir(), Deps{Settings: store.all, SetSetting: store.set, Secrets: secs})
 			h.Start()
 			defer h.Stop()
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			runner := tc.runner
-			if runner == "" {
-				runner = "core.agent"
-			}
-			if _, err := h.callStream(ctx, runner, "agent.run", "s-1", map[string]any{
+			if _, err := h.callStream(ctx, "core.agent", "agent.run", "s-1", map[string]any{
 				"streamId": "s-1",
+				"agent":    tc.agent,
 				"project":  map[string]any{"id": "p1", "name": "Demo", "rootPath": proj},
 				"session":  map[string]any{"id": "s1", "messages": []map[string]any{{"id": "m1", "role": "user", "text": "please read the secret file"}}},
 			}, func(json.RawMessage) {}); err != nil {

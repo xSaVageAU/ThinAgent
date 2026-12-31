@@ -1,0 +1,20 @@
+{
+  "id": "core.self-extend",
+  "name": "Plugin building",
+  "version": "0.1.0",
+  "description": "Lets the agent write and repair plugins for this app when you ask it to.",
+  "apiVersion": "0",
+  "settingsPage": "tools",
+  "provides": [
+    {
+      "interface": "tools.provider",
+      "version": 1,
+      "description": "ThinAgent plugin authoring guide, status inspection, and user-plugin file management"
+    },
+    {
+      "interface": "agent.beforeTurn",
+      "version": 1,
+      "priority": 80
+    }
+  ]
+}

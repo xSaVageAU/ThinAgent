@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"os"
+	"io/fs"
 	"path/filepath"
 	"regexp"
 
@@ -26,6 +26,20 @@ type Manifest struct {
 	Backend     *Backend    `json:"backend,omitempty"`
 	UI          *UI         `json:"ui,omitempty"`
 	Contributes Contributes `json:"contributes"`
+
+	// Replaces lists plugins, core or not, this one stands in for. While it runs
+	// they do not, and calls addressed to them come here. If it stops or fails
+	// they come back.
+	Replaces []string `json:"replaces,omitempty"`
+	// Overrides lists core operations this plugin takes over or wraps; see Host.Do.
+	Overrides []Override `json:"overrides,omitempty"`
+
+	// SettingsPage is the Settings page that shows this plugin's card: one of
+	// core's ("models", "tools", ...) or a new one, named after the value.
+	SettingsPage string `json:"settingsPage,omitempty"`
+	// OffNote says what is lost when this plugin is turned off. The user is asked
+	// to confirm it.
+	OffNote string `json:"offNote,omitempty"`
 
 	// Defines lists the interfaces this plugin owns: their kind, cardinality and version.
 	Defines []InterfaceDef `json:"defines,omitempty"`
@@ -49,7 +63,16 @@ const (
 	CardinalityMany = "many" // every running provider is used
 )
 
-// InterfaceDef declares an interface. Version defaults to 1; Cardinality applies
+// Override declares that the plugin handles a core operation. Its backend
+// receives "override.run" for each one, lowest Priority first.
+type Override struct {
+	Operation string `json:"operation"`
+	Priority  int    `json:"priority,omitempty"`
+}
+
+// InterfaceDef declares an interface. Label and SettingsPage are for people: what
+// to call a provider of it, and which Settings page offers the choice between
+// several. Version defaults to 1; Cardinality applies
 // to services and defaults to "one".
 type InterfaceDef struct {
 	Interface   string `json:"interface"`
@@ -57,6 +80,9 @@ type InterfaceDef struct {
 	Cardinality string `json:"cardinality,omitempty"`
 	Version     int    `json:"version,omitempty"`
 	Description string `json:"description,omitempty"`
+
+	Label        string `json:"label,omitempty"`
+	SettingsPage string `json:"settingsPage,omitempty"`
 }
 
 // InterfaceProvide declares an implementation. Version 0 means "not stated" and
@@ -72,10 +98,6 @@ type InterfaceProvide struct {
 	// enabled plugin is not running), the pipeline fails instead of skipping it.
 	// Meant for checks that must not be bypassed by breaking them.
 	Required bool `json:"required,omitempty"`
-	// Tab is for agent.runner: the shell tab this runner suits ("chats", without
-	// a project folder, or "projects"). It is that tab's default until the user
-	// picks a runner.
-	Tab string `json:"tab,omitempty"`
 }
 
 // InterfaceConsume declares a dependency. Version 0 means "not stated". An
@@ -105,6 +127,8 @@ type Contributes struct {
 	Roles    []RoleContrib `json:"roles,omitempty"`
 	Hooks    []HookContrib `json:"hooks,omitempty"`
 	Events   []string      `json:"events,omitempty"`
+	// Agents are ready-made agents. One with the id of a core agent takes its place.
+	Agents []contracts.Agent `json:"agents,omitempty"`
 }
 
 // RoleContrib is the legacy form of a provides entry for a service
@@ -161,9 +185,9 @@ type Setting struct {
 	Step        *float64 `json:"step,omitempty"`
 }
 
-func loadManifest(dir string) (Manifest, error) {
+func loadManifest(files fs.FS) (Manifest, error) {
 	var m Manifest
-	b, err := os.ReadFile(filepath.Join(dir, "plugin.json"))
+	b, err := fs.ReadFile(files, "plugin.json")
 	if err != nil {
 		return m, err
 	}
@@ -195,6 +219,25 @@ func loadManifest(dir string) (Manifest, error) {
 var ifaceRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 func (m *Manifest) validateInterfaces() error {
+	for _, id := range m.Replaces {
+		if !idRe.MatchString(id) || id == m.ID {
+			return fmt.Errorf("replaces: invalid plugin id %q", id)
+		}
+	}
+	for _, o := range m.Overrides {
+		if !ifaceRe.MatchString(o.Operation) {
+			return fmt.Errorf("overrides: invalid operation %q", o.Operation)
+		}
+	}
+	for i := range m.Contributes.Agents {
+		a := &m.Contributes.Agents[i]
+		if !idRe.MatchString(a.ID) || a.Name == "" {
+			return fmt.Errorf("agents: an agent needs a name and a lowercase id (got %q)", a.ID)
+		}
+		if a.Tools == nil {
+			a.Tools = []string{}
+		}
+	}
 	for i := range m.Defines {
 		d := &m.Defines[i]
 		if !ifaceRe.MatchString(d.Interface) {
@@ -228,14 +271,6 @@ func (m *Manifest) validateInterfaces() error {
 		}
 		if p.Version < 0 {
 			return fmt.Errorf("provides %s: invalid version %d", p.Interface, p.Version)
-		}
-		if p.Tab != "" {
-			if p.Interface != contracts.AgentRunner {
-				return fmt.Errorf("provides %s: tab applies to %s only", p.Interface, contracts.AgentRunner)
-			}
-			if p.Tab != "chats" && p.Tab != "projects" {
-				return fmt.Errorf("provides %s: tab must be \"chats\" or \"projects\"", p.Interface)
-			}
 		}
 	}
 	for _, c := range m.Consumes {

@@ -1,0 +1,60 @@
+{
+  "id": "core.a2a.server",
+  "name": "Other agents (A2A)",
+  "version": "0.1.0",
+  "description": "Lets other agents on this computer, such as Claude Code, send work here and follow it.",
+  "apiVersion": "0",
+  "settingsPage": "connections",
+  "ui": {
+    "entry": "ui/index.js"
+  },
+  "provides": [
+    {
+      "interface": "run.started",
+      "version": 1
+    },
+    {
+      "interface": "part.added",
+      "version": 1
+    },
+    {
+      "interface": "part.delta",
+      "version": 1
+    },
+    {
+      "interface": "part.updated",
+      "version": 1
+    },
+    {
+      "interface": "run.finished",
+      "version": 1
+    }
+  ],
+  "contributes": {
+    "settings": [
+      {
+        "key": "port",
+        "type": "number",
+        "label": "Listen port",
+        "description": "Localhost port for the A2A HTTP server (127.0.0.1 only). Restart/reload plugin after changing.",
+        "default": 19420,
+        "min": 1024,
+        "max": 65535,
+        "step": 1
+      },
+      {
+        "key": "authToken",
+        "type": "secret",
+        "label": "Bearer token (optional)",
+        "description": "If set, A2A JSON-RPC requests must include Authorization: Bearer <token>. Stored encrypted via Windows DPAPI."
+      },
+      {
+        "key": "autoCreateProject",
+        "type": "bool",
+        "label": "Auto-create projects from path",
+        "description": "When an external agent delegates a task with a workspace projectPath not yet registered in ThinAgent, create the project automatically.",
+        "default": true
+      }
+    ]
+  }
+}

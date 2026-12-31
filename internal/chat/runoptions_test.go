@@ -2,18 +2,17 @@ package chat
 
 import (
 	"errors"
-	"reflect"
 	"testing"
 	"time"
 
 	"github.com/thinagent-project/thinagent/pkg/contracts"
 )
 
-type fakeBindings map[string]string // pluginID -> the one interface it provides
+type fakeAgents map[string]bool
 
-func (f fakeBindings) CheckBinding(iface, pluginID string) error {
-	if f[pluginID] != iface {
-		return errors.New("not a provider")
+func (f fakeAgents) CheckAgent(id string) error {
+	if !f[id] {
+		return errors.New("no such agent")
 	}
 	return nil
 }
@@ -35,49 +34,42 @@ func TestStartRunOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := NewService(st, EchoResponder{})
-	svc.Bindings = fakeBindings{"r.one": contracts.AgentRunner, "r.two": contracts.AgentRunner, "llm": contracts.LLMProvider}
+	svc.Agents = fakeAgents{"one": true, "two": true}
+	agent := func(id string) *string { return &id }
 
-	// A binding to a plugin that cannot serve the interface is rejected before anything is saved.
-	if _, err := svc.StartRun("", "", "hi", &contracts.StartRunOptions{Bindings: map[string]string{contracts.AgentRunner: "llm"}}); err == nil {
-		t.Fatal("want binding error")
+	// An agent that does not exist is rejected before anything is saved.
+	if _, err := svc.StartRun("", "", "hi", &contracts.StartRunOptions{Agent: agent("nope")}); err == nil {
+		t.Fatal("want an error")
 	}
 	if list, _ := svc.ListSessions(); len(list) != 0 {
 		t.Fatalf("a rejected run must not create a session: %+v", list)
 	}
 
-	start, err := svc.StartRun("", "", "hi", &contracts.StartRunOptions{
-		Bindings:   map[string]string{contracts.AgentRunner: "r.one", contracts.LLMProvider: "llm"},
-		Owner:      "some.plugin",
-		OwnerLabel: "Some Agent",
-	})
+	start, err := svc.StartRun("", "", "hi", &contracts.StartRunOptions{Agent: agent("one"), Owner: "some.plugin", OwnerLabel: "Some Agent"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitIdle(t, svc)
-	sess, _ := svc.GetSession(start.Session.ID)
-	if got := SessionBindings(sess); !reflect.DeepEqual(got, map[string]string{contracts.AgentRunner: "r.one", contracts.LLMProvider: "llm"}) {
-		t.Fatalf("bindings = %v", got)
-	}
-	if sess.Meta[contracts.SessionMetaOwner] != "some.plugin" || sess.Meta[contracts.SessionMetaOwnerLabel] != "Some Agent" {
-		t.Fatalf("owner meta = %v", sess.Meta)
-	}
-
-	// Later runs keep the bindings; new ones merge, and an empty id removes one.
-	if _, err := svc.StartRun(sess.ID, "", "again", nil); err != nil {
-		t.Fatal(err)
-	}
-	waitIdle(t, svc)
-	if _, err := svc.StartRun(sess.ID, "", "switch", &contracts.StartRunOptions{
-		Bindings: map[string]string{contracts.AgentRunner: "r.two", contracts.LLMProvider: ""},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	waitIdle(t, svc)
-	sess, _ = svc.GetSession(sess.ID)
-	if got := SessionBindings(sess); !reflect.DeepEqual(got, map[string]string{contracts.AgentRunner: "r.two"}) {
-		t.Fatalf("bindings after merge = %v", got)
-	}
-	if len(sess.Messages) != 6 || sess.Meta[contracts.SessionMetaOwner] != "some.plugin" {
-		t.Fatalf("session = %d messages, meta %v", len(sess.Messages), sess.Meta)
+	id := start.Session.ID
+	for _, step := range []struct {
+		opts *contracts.StartRunOptions
+		want any
+	}{
+		{nil, "one"},                          // kept
+		{&contracts.StartRunOptions{}, "one"}, // kept
+		{&contracts.StartRunOptions{Agent: agent("two")}, "two"}, // switched
+		{&contracts.StartRunOptions{Agent: agent("")}, nil},      // back to the default
+	} {
+		if _, err := svc.StartRun(id, "", "again", step.opts); err != nil {
+			t.Fatal(err)
+		}
+		waitIdle(t, svc)
+		sess, _ := svc.GetSession(id)
+		if got := sess.Meta[contracts.SessionMetaAgent]; got != step.want {
+			t.Fatalf("agent = %v, want %v", got, step.want)
+		}
+		if sess.Meta[contracts.SessionMetaOwner] != "some.plugin" || sess.Meta[contracts.SessionMetaOwnerLabel] != "Some Agent" {
+			t.Fatalf("owner meta = %v", sess.Meta)
+		}
 	}
 }

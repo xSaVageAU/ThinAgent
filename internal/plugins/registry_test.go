@@ -92,7 +92,7 @@ func TestInterfaceRegistry(t *testing.T) {
 	t.Setenv("THINAGENT_PLUGIN_TEST", "1")
 
 	store := memStore{}
-	h := NewHost([]string{root}, t.TempDir(), Deps{Settings: store.all, SetSetting: store.set})
+	h := NewHost([]string{root}, nil, t.TempDir(), Deps{Settings: store.all, SetSetting: store.set})
 	h.Start()
 	defer h.Stop()
 	for id, info := range states(h) {
@@ -152,7 +152,7 @@ func TestRunHookSkipsFailingHandler(t *testing.T) {
 	writeManifest(t, root, "hook.legacy", true, obj{"contributes": obj{"hooks": []obj{{"hook": "h", "priority": 30}}}})
 	t.Setenv("THINAGENT_PLUGIN_TEST", "1")
 
-	h := NewHost([]string{root}, t.TempDir(), Deps{})
+	h := NewHost([]string{root}, nil, t.TempDir(), Deps{})
 	h.Start()
 	defer h.Stop()
 
@@ -175,13 +175,13 @@ func TestManifestRejectsBadInterfaces(t *testing.T) {
 	} {
 		root := t.TempDir()
 		writeManifest(t, root, "m", false, fields)
-		if _, err := loadManifest(filepath.Join(root, "m")); err == nil {
+		if _, err := loadManifest(os.DirFS(filepath.Join(root, "m"))); err == nil {
 			t.Errorf("%s: want an error", name)
 		}
 	}
 	root := t.TempDir()
 	writeManifest(t, root, "m", false, obj{"defines": []obj{{"interface": "x", "kind": "service"}}})
-	m, err := loadManifest(filepath.Join(root, "m"))
+	m, err := loadManifest(os.DirFS(filepath.Join(root, "m")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,13 +190,9 @@ func TestManifestRejectsBadInterfaces(t *testing.T) {
 	}
 }
 
-// The bundled plugins, as shipped, have every need met and every hook run.
-func TestBundledPluginsHaveNoProblems(t *testing.T) {
-	dir, _ := filepath.Abs("../../plugins")
-	if _, err := os.Stat(filepath.Join(dir, "core.agent", "bin", "agent.exe")); err != nil {
-		t.Skip("core plugins not built")
-	}
-	h := NewHost([]string{dir}, t.TempDir(), Deps{})
+// The core plugins, as shipped, have every need met and every hook run.
+func TestCorePluginsHaveNoProblems(t *testing.T) {
+	h := NewHost(nil, coreExceptA2A(), t.TempDir(), Deps{})
 	h.Start()
 	defer h.Stop()
 
@@ -209,7 +205,7 @@ func TestBundledPluginsHaveNoProblems(t *testing.T) {
 		byName[i.Name] = i
 	}
 	bt := byName["agent.beforeTurn"]
-	if bt.Definer != "core.agent-contracts" || !reflect.DeepEqual(bt.Providers, []string{"core.memory", "core.self-extend"}) ||
+	if bt.Definer != CoreDefiner || !reflect.DeepEqual(bt.Providers, []string{"core.memory", "core.self-extend"}) ||
 		!reflect.DeepEqual(bt.Consumers, []string{"core.agent"}) {
 		t.Fatalf("agent.beforeTurn = %+v", bt)
 	}

@@ -1,9 +1,0 @@
-{
-  "id": "core.git",
-  "name": "Git Status & Diffs",
-  "version": "0.1.0",
-  "description": "Displays current branch, staged/unstaged/untracked files, line stats, and an interactive diff viewer in the Inspector.",
-  "apiVersion": "0",
-  "backend": { "command": "bin/gitplugin" },
-  "ui": { "entry": "ui/index.js" }
-}

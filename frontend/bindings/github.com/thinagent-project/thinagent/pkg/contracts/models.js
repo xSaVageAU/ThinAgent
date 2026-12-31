@@ -7,64 +7,127 @@
 import { Create as $Create } from "@wailsio/runtime";
 
 /**
- * StartRunOptions are the optional settings of a run, given to core's StartRun
- * (frontend) and, in the form of StartRunRequest, to the host method chat.startRun.
- * They are stored in the session's meta and apply to later runs of the session too.
+ * Agent is a saved way of working: who it is, which model and tools it uses, and
+ * the engine (an agent.runner plugin) that runs it. Agents are data. Plugins
+ * contribute them in their manifest (contributes.agents) and the user creates and
+ * edits them in Settings > Agents; a new kind of agent needs no code.
  */
-export class StartRunOptions {
+export class Agent {
     /**
-     * Creates a new StartRunOptions instance.
-     * @param {Partial<StartRunOptions>} [$$source = {}] - The source object to create the StartRunOptions.
+     * Creates a new Agent instance.
+     * @param {Partial<Agent>} [$$source = {}] - The source object to create the Agent.
      */
     constructor($$source = {}) {
-        if (/** @type {any} */(false)) {
+        if (!("id" in $$source)) {
             /**
-             * Bindings maps an interface to the plugin that serves it for this session,
-             * for example {"agent.runner": "my.runner"}. An empty plugin id removes a
-             * binding. Core honours the agent.runner binding; a runner may honour others
-             * by passing pluginId to service.call. A binding to a plugin that does not
-             * provide the interface is rejected.
              * @member
-             * @type {{ [_ in string]?: string } | undefined}
+             * @type {string}
              */
-            this["bindings"] = undefined;
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
         }
         if (/** @type {any} */(false)) {
             /**
-             * Owner is the plugin id that owns the session. The default chat shell leaves
-             * owned sessions out of Chats and Projects; the owner shows them itself.
              * @member
              * @type {string | undefined}
              */
-            this["owner"] = undefined;
+            this["description"] = undefined;
         }
         if (/** @type {any} */(false)) {
             /**
-             * OwnerLabel is a short display name for where the session came from
-             * ("Claude Code"), for views that list owned sessions.
+             * Engine is the agent.runner plugin that runs this agent. Empty uses the
+             * selected engine, so choosing another engine moves such agents to it.
              * @member
              * @type {string | undefined}
              */
-            this["ownerLabel"] = undefined;
+            this["engine"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["prompt"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Provider is the llm.provider plugin to use; empty uses the selected one.
+             * @member
+             * @type {string | undefined}
+             */
+            this["provider"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Model is a model id of that provider; empty uses the provider's current model.
+             * @member
+             * @type {string | undefined}
+             */
+            this["model"] = undefined;
+        }
+        if (!("tools" in $$source)) {
+            /**
+             * Tools are the tools the agent may use: "*" for all, a tools.provider plugin
+             * id for all of that plugin's tools, or a tool name.
+             * @member
+             * @type {string[]}
+             */
+            this["tools"] = [];
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * MaxSteps bounds the model calls of one turn; 0 uses the engine's default.
+             * @member
+             * @type {number | undefined}
+             */
+            this["maxSteps"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Tab makes this the default agent of a tab, "chats" or "projects", until the
+             * user picks another.
+             * @member
+             * @type {string | undefined}
+             */
+            this["tab"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Options are extra settings for the engine. Core passes them on unread.
+             * @member
+             * @type {{ [_ in string]?: any } | undefined}
+             */
+            this["options"] = undefined;
         }
 
         Object.assign(this, $$source);
     }
 
     /**
-     * Creates a new StartRunOptions instance from a string or object.
+     * Creates a new Agent instance from a string or object.
      * @param {any} [$$source = {}]
-     * @returns {StartRunOptions}
+     * @returns {Agent}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType0;
+        const $$createField7_0 = $$createType0;
+        const $$createField10_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("bindings" in $$parsedSource) {
-            $$parsedSource["bindings"] = $$createField0_0($$parsedSource["bindings"]);
+        if ("tools" in $$parsedSource) {
+            $$parsedSource["tools"] = $$createField7_0($$parsedSource["tools"]);
         }
-        return new StartRunOptions(/** @type {Partial<StartRunOptions>} */($$parsedSource));
+        if ("options" in $$parsedSource) {
+            $$parsedSource["options"] = $$createField10_0($$parsedSource["options"]);
+        }
+        return new Agent(/** @type {Partial<Agent>} */($$parsedSource));
     }
 }
 
 // Private type creation functions
-const $$createType0 = $Create.Map($Create.Any, $Create.Any);
+const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = $Create.Map($Create.Any, $Create.Any);

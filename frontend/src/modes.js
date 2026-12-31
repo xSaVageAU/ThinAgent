@@ -13,6 +13,7 @@
 
 import {createMarkdownPart, renderMarkdown} from "./markdown.js";
 import {createToolCardPart} from "./toolcard.js";
+import {action} from "./parts.js";
 import {getSetting, setSetting} from "./settings.js";
 import {backToChat} from "./views.js";
 import * as widgets from "./widgets.js";
@@ -46,11 +47,12 @@ export const MODE_UI = Object.freeze({
 
 const appEl = () => document.getElementById("app");
 const rootEl = () => document.getElementById("mode-root");
+// Looked up once: a plugin may take the top bar out of view.
+const byId = Object.fromEntries(["mode-submenu", "modes-menu", "mode-submenu-wrap", "mode-submenu-btn", "modes-menu-btn", "modes-menu-wrap"]
+    .map((id) => [id, document.getElementById(id)]));
 /** Every menu that lists the available modes: the app-menu submenu and the top bar dropdown. */
-const modeMenus = () => ["mode-submenu", "modes-menu"]
-    .map((id) => document.getElementById(id))
-    .filter(Boolean);
-const modeMenuWrap = () => document.getElementById("mode-submenu-wrap");
+const modeMenus = () => [byId["mode-submenu"], byId["modes-menu"]];
+const modeMenuWrap = () => byId["mode-submenu-wrap"];
 
 export const currentModeId = () => activeId;
 export const isPluginMode = () => activeId !== "";
@@ -96,7 +98,7 @@ export function registerMode(def) {
 }
 
 /** Switch to a mode key ("<pluginId>:<id>"); "" returns to the default shell. */
-export function activateMode(key = "") {
+export const activateMode = action("mode.show", "Switch to a full-window mode, or back", (key = "") => {
     const next = key && modes.has(key) ? key : "";
     if (next === activeId) return;
 
@@ -143,7 +145,7 @@ export function activateMode(key = "") {
     setSetting(PERSIST_KEY, next);
     syncSwitcher();
     notify();
-}
+});
 
 export function initModes() {
     for (const menu of modeMenus()) {
@@ -195,8 +197,8 @@ function leaveMode(clearPersisted) {
 
 /** Show/hide the top bar "Modes" button (needs modes, and `topbar.show.modes`). */
 export function syncModesTopbar() {
-    const button = document.getElementById("modes-menu-btn");
-    const topWrap = document.getElementById("modes-menu-wrap");
+    const button = byId["modes-menu-btn"];
+    const topWrap = byId["modes-menu-wrap"];
     if (!button || !topWrap) return;
     topWrap.hidden = modes.size === 0 || getSetting("topbar.show.modes") === false;
     const active = modes.get(activeId);
@@ -213,8 +215,8 @@ function syncSwitcher() {
     wrap.hidden = items.length === 0;
     if (items.length === 0) {
         for (const menu of menus) menu.hidden = true;
-        document.getElementById("mode-submenu-btn")?.setAttribute("aria-expanded", "false");
-        document.getElementById("modes-menu-btn")?.setAttribute("aria-expanded", "false");
+        byId["mode-submenu-btn"]?.setAttribute("aria-expanded", "false");
+        byId["modes-menu-btn"]?.setAttribute("aria-expanded", "false");
     }
     syncModesTopbar();
 
@@ -247,7 +249,7 @@ function syncSwitcher() {
     }
 
     const active = modes.get(activeId);
-    const trigger = document.getElementById("mode-submenu-btn");
+    const trigger = byId["mode-submenu-btn"];
     if (trigger) trigger.title = active ? `Current mode: ${active.label}` : "Workspace mode";
 }
 

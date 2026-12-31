@@ -21,9 +21,9 @@ export {
     InterfaceReport,
     Manifest,
     Option,
+    Override,
     Problem,
     RoleContrib,
-    RoleProvider,
     Setting,
     Theme,
     UI

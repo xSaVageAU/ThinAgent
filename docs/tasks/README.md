@@ -9,21 +9,18 @@ Finished tasks move to [`docs/archive/tasks/`](../archive/).
 
 ## Active
 
-| Task | Status |
-|---|---|
-| [Plugin interface model](active/2026-12-10-plugin-interface-model.md) | Slices 1–5 done; slice 6 waits for a need (task 1 below) |
+Nothing right now.
 
 ## Proposed
 
-In recommended order. The first task sets the direction for the rest.
+In recommended order.
 
 | # | Task | What it delivers | Depends on |
 |---|---|---|---|
-| 1 | [Plugin interface model](active/2026-12-10-plugin-interface-model.md) | Interfaces with an owner, declaration, and version; plugins building on plugins; per-run binding; UI access to other plugins | — |
-| 3 | [A second LLM provider](proposed/2026-12-10-providers.md) | OpenAI-compatible provider, then Anthropic direct | 1 (contracts only) |
-| 4 | [Self-extension](proposed/2026-12-10-self-extension.md) | Agent can see why its plugin failed, validate, and iterate | partly 1 |
+| 3 | [A second LLM provider](proposed/2026-12-10-providers.md) | OpenAI-compatible provider, then Anthropic direct | — |
+| 4 | [Self-extension](proposed/2026-12-10-self-extension.md) | Agent can see why its plugin failed, validate, and iterate | — |
 | 6 | [A2A](proposed/2026-12-10-a2a-improvements.md) | Safer defaults, task lifecycle tests, bridge setup docs | — |
-| 7 | [Local token counting](proposed/2026-12-10-token-counting.md) | Token estimates from a plugin-provided interface | 1 for cross-plugin use |
+| 7 | [Local token counting](proposed/2026-12-10-token-counting.md) | Token estimates from a plugin-provided interface | — |
 
 Task 6 is independent and can be done at any time.
 

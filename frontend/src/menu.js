@@ -1,4 +1,5 @@
 import {Browser} from "@wailsio/runtime";
+import {view} from "./parts.js";
 import * as Info from "../bindings/github.com/thinagent-project/thinagent/internal/appinfo/service.js";
 
 // App menu (the "ThinAgent" label in the top bar) and the About dialog.
@@ -114,7 +115,7 @@ export function initMenu(actions, opts = {}) {
     });
 }
 
-export async function openAbout() {
+export const openAbout = view("about", "About dialog", async () => {
     const info = await Info.Info();
     about.replaceChildren();
 
@@ -139,4 +140,4 @@ export async function openAbout() {
     body.append(logo, name, desc, meta, link, ok);
     about.append(body);
     about.showModal();
-}
+});

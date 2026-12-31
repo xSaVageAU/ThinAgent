@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"runtime/debug"
 	"strconv"
 	"sync"
 )
@@ -142,6 +144,18 @@ func (p *Peer) dispatch(m message) {
 	}
 }
 
+// handle runs the handler and turns a panic into an error, so one bad request
+// cannot take down the process (core plugins share the app's).
+func (p *Peer) handle(ctx context.Context, method string, params json.RawMessage) (res any, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("rpc: %s panicked: %v\n%s", method, r, debug.Stack())
+			err = &Error{Code: -32603, Message: fmt.Sprintf("%s panicked: %v", method, r)}
+		}
+	}()
+	return p.handler(ctx, method, params)
+}
+
 func (p *Peer) serveRequest(m message) {
 	ctx, cancel := context.WithCancel(context.Background())
 	idKey := string(m.ID)
@@ -171,7 +185,7 @@ func (p *Peer) serveRequest(m message) {
 	if p.handler == nil {
 		err = &Error{Code: -32601, Message: "no handler"}
 	} else {
-		res, err = p.handler(ctx, m.Method, m.Params)
+		res, err = p.handle(ctx, m.Method, m.Params)
 	}
 	if len(m.ID) == 0 {
 		return // notification

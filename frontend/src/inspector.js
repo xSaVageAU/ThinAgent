@@ -1,3 +1,4 @@
+import {action, region, view} from "./parts.js";
 import {getSetting, setSetting} from "./settings.js";
 
 // Right-side Inspector panel: plugin-extensible section registry with per-section visibility toggles.
@@ -12,8 +13,17 @@ let getContext = () => ({});
 let isOpen = true;
 let showCustomize = false;
 
-const panel = () => document.getElementById("inspector");
-const toggleBtn = () => document.getElementById("toggle-inspector");
+// Core's version of the inspector region draws into its own element, so a plugin
+// can replace the region without core painting over it.
+const panel = document.getElementById("inspector");
+const content = document.createElement("div");
+content.className = "inspector-content";
+panel.append(content);
+region("inspector", "The side panel on the right", panel);
+const toggleBtn = document.getElementById("toggle-inspector");
+
+/** The sections to show, in order. */
+const sectionsToShow = view("inspector.sections", "Which side panel sections show, and in what order", (list) => list);
 
 function hiddenSet() {
     const raw = getSetting("inspector.hidden");
@@ -51,19 +61,18 @@ export function isInspectorOpen() {
     return isOpen;
 }
 
-export function toggleInspector(force) {
+export const toggleInspector = action("inspector.toggle", "Show or hide the side panel", (force) => {
     isOpen = typeof force === "boolean" ? force : !isOpen;
     setSetting("inspector.open", isOpen);
     syncOpenState();
     if (isOpen) renderInspector();
-}
+});
 
 function syncOpenState() {
-    const el = panel();
-    const btn = toggleBtn();
+    const btn = toggleBtn;
     const app = document.getElementById("app");
     if (app) app.classList.toggle("inspector-open", isOpen);
-    if (el) el.hidden = !isOpen;
+    panel.hidden = !isOpen;
     if (btn) {
         btn.classList.toggle("active", isOpen);
         btn.setAttribute("aria-pressed", String(isOpen));
@@ -71,8 +80,8 @@ function syncOpenState() {
 }
 
 export function renderInspector() {
-    const root = panel();
-    if (!root || !isOpen) return;
+    const root = content;
+    if (!isOpen) return;
     root.replaceChildren();
 
     const body = document.createElement("div");
@@ -151,7 +160,7 @@ export function renderInspector() {
     const ctx = getContext();
 
     let rendered = 0;
-    for (const s of sections) {
+    for (const s of sectionsToShow([...sections])) {
         if (hidden.has(s.key)) continue;
         const sec = document.createElement("section");
         sec.className = "inspector-section";

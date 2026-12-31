@@ -2,8 +2,8 @@
 
 **Status:** Proposed
 **Created:** 2026-12-10
-**Area:** new `llm.provider` plugin, `plugins/core.agent`
-**Depends on:** [plugin interface model](2026-12-10-plugin-interface-model.md) slice 1 (the `llm.provider` contract written down)
+**Area:** new `llm.provider` plugin, `core/agent`
+**Depends on:** [plugin interface model](../../archive/tasks/2026-12-10-plugin-interface-model.md) (done) slice 1 (the `llm.provider` contract written down)
 
 ## Why this exists
 
@@ -46,7 +46,7 @@ implementation. A second provider is useful on its own and is the test that the 
 
 ## References
 
-- `plugins/core.provider.openrouter/main.go`
-- `plugins/core.agent/main.go` (`llm.complete` call, stream chunks)
+- `core/openrouter/main.go`
+- `core/agent/main.go` (`llm.complete` call, stream chunks)
 - `frontend/src/modelpicker.js`
 - `docs/ARCHITECTURE.md` (Model picker and provider contract)

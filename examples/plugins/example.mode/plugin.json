@@ -1,0 +1,21 @@
+{
+  "id": "example.mode",
+  "name": "Test mode",
+  "version": "0.1.0",
+  "description": "A full-window interface of its own, built from core renderers and theme colours.",
+  "apiVersion": "0",
+  "ui": {
+    "entry": "ui/index.js"
+  },
+  "contributes": {
+    "settings": [
+      {
+        "key": "greeting",
+        "type": "string",
+        "label": "Greeting",
+        "description": "Text shown in the test mode's settings card.",
+        "default": "Test mode online"
+      }
+    ]
+  }
+}

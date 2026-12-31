@@ -1,20 +1,23 @@
 # ThinAgent
 
-A minimal, hackable Windows desktop AI agent. A thin Go + Wails v3 core (window, projects,
-sessions, streaming runs, plugin host) with everything that makes it an agent supplied by plugins.
+A minimal, hackable Windows desktop AI agent. It is complete out of the box, and every part of it can be
+swapped: whatever the app does or shows, a plugin can do or show instead.
 
-- **Core:** Go + [Wails v3](https://v3alpha.wails.io/), Windows-only. No provider, agent loop, or
-  tool is built in.
-- **Plugins:** separate processes speaking JSON-RPC over stdio, plus ES-module UI, hot-reloaded
-  without restarting the app.
-- **Bundled plugins:** agent loop, OpenRouter provider, dev tools, Git, memory, session stats,
-  A2A server, self-extension, an overseer that checks risky actions before they run, and a
-  reference mode.
+- **Agents** are configuration: instructions, tools, and a model. Two come with the app, Coding and
+  Chat; make your own in Settings.
+- **Core plugins** are the app's own parts, compiled in: agent engine, OpenRouter provider, file and
+  shell tools, web tools, Git, memory, chat details, A2A server, plugin building, and an overseer that
+  checks risky actions before they run.
+- **Third-party plugins** are folders you drop in. They can add agents, tools, and panels, and wrap or
+  replace anything above, from one button to the model provider or where chats are stored. Backends are
+  separate processes speaking JSON-RPC over stdio in any language; UI is an ES module; changes apply
+  without a restart. See [`examples/plugins`](examples/plugins/README.md).
+
+If a plugin makes the app unusable, start it with `ThinAgent.exe -safe`.
 
 ## Status
 
-Working daily driver. The current focus is making plugin interfaces first-class so plugins can
-build on each other; see [docs/ROADMAP.md](docs/ROADMAP.md).
+Working daily driver. See [docs/ROADMAP.md](docs/ROADMAP.md) for what is next.
 
 **New contributor or agent? Start with [AGENTS.md](AGENTS.md).**
 
@@ -27,14 +30,8 @@ Windows 10/11, Go 1.26+, Node, and the [wails3 CLI](https://v3alpha.wails.io/get
 ```sh
 wails3 dev                          # hot-reloading dev mode
 wails3 build                        # production build into bin/ThinAgent.exe
-go build -o build.exe ./cmd/build   # compile the all-in-one builder
-go run ./cmd/build                  # same thing without a binary: plugins + app
-go run ./cmd/build -installer       # plugins + app + installer in bin/ (winget install NSIS.NSIS)
-./build.exe -clean                  # wipe built binaries, rebuild everything
-go build -o test.exe ./cmd/test     # compile the test runner
-./test.exe                          # plugin backends + full go test suite
-go run ./scripts/build-plugins      # compile Go plugin backends only
-go test ./internal/... ./pkg/...    # focused tests
+go run ./cmd/build -installer       # the same, plus the installer in bin/ (winget install NSIS.NSIS)
+go test ./...                       # all tests
 ```
 
 > `frontend/dist` is not committed. Running a bare `go build` gives a blank "no index.html"

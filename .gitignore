@@ -9,8 +9,6 @@ frontend/node_modules
 *.log
 /plugins-dev/
 
-# built plugin backends
-plugins/*/bin/
 /*.exe
 
 # written by the installer build

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"slices"
 	"sort"
 	"strings"
 
@@ -18,20 +19,35 @@ import (
 // CoreDefiner is the definer name of interfaces that core itself owns.
 const CoreDefiner = "core"
 
-// coreDefines are the interfaces core defines because core calls them.
+// coreDefines are the interfaces core and its plugins are built from. Any plugin
+// can provide them, and plugins can define more for each other.
 var coreDefines = []InterfaceDef{
 	{Interface: contracts.AgentRunner, Kind: KindService, Cardinality: CardinalityOne, Version: contracts.AgentRunnerVersion,
-		Description: "Runs a chat turn (agent.run) and streams message parts back"},
+		Label: "Agent engine", SettingsPage: "agents",
+		Description: "Runs a chat turn for an agent (agent.run) and streams message parts back"},
+	{Interface: contracts.LLMProvider, Kind: KindService, Cardinality: CardinalityOne, Version: contracts.LLMProviderVersion,
+		Label: "Model provider", SettingsPage: "models",
+		Description: "Chat completion with streaming and tool calls (llm.complete), a model catalogue (models.list), and the provider's model choice (models.current, models.select)"},
+	{Interface: contracts.DecisionProvider, Kind: KindService, Cardinality: CardinalityOne, Version: contracts.DecisionProviderVersion,
+		Label: "Decision provider", SettingsPage: "models",
+		Description: "Quick yes/no judgments as probabilities, for software to branch on (decisions.decide)"},
+	{Interface: contracts.ToolsProvider, Kind: KindService, Cardinality: CardinalityMany, Version: contracts.ToolsProviderVersion,
+		Label: "Tools", SettingsPage: "tools",
+		Description: "Tools an agent can call (tools.list, tools.call)"},
 	{Interface: contracts.ChatBeforeSend, Kind: KindHook, Version: contracts.ChatBeforeSendVersion,
-		Description: "Rewrite or answer the user's text before commands and the runner"},
-	{Interface: contracts.EventRunStarted, Kind: KindEvent, Version: contracts.RunEventsVersion, Description: "A run started"},
-	{Interface: contracts.EventPartAdded, Kind: KindEvent, Version: contracts.RunEventsVersion, Description: "A message part was added"},
-	{Interface: contracts.EventPartDelta, Kind: KindEvent, Version: contracts.RunEventsVersion, Description: "Text was appended to a part"},
-	{Interface: contracts.EventPartUpdated, Kind: KindEvent, Version: contracts.RunEventsVersion, Description: "A part was replaced"},
-	{Interface: contracts.EventRunFinished, Kind: KindEvent, Version: contracts.RunEventsVersion, Description: "A run finished"},
+		Label: "Before a message is sent", Description: "Rewrite or answer the user's text before commands and the agent"},
+	{Interface: contracts.AgentBeforeTurn, Kind: KindHook, Version: contracts.AgentBeforeTurnVersion,
+		Label: "Before the agent starts", Description: "Change the system prompt (first turn) or add a note to the latest user message"},
+	{Interface: contracts.ToolBeforeCall, Kind: KindHook, Version: contracts.ToolBeforeCallVersion,
+		Label: "Before a tool runs", Description: "Block, replace, or approve a tool call before it runs"},
+	{Interface: contracts.EventRunStarted, Kind: KindEvent, Version: contracts.RunEventsVersion, Label: "A reply started", Description: "A run started"},
+	{Interface: contracts.EventPartAdded, Kind: KindEvent, Version: contracts.RunEventsVersion, Label: "Part of a reply added", Description: "A message part was added"},
+	{Interface: contracts.EventPartDelta, Kind: KindEvent, Version: contracts.RunEventsVersion, Label: "Reply text streaming", Description: "Text was appended to a part"},
+	{Interface: contracts.EventPartUpdated, Kind: KindEvent, Version: contracts.RunEventsVersion, Label: "Part of a reply changed", Description: "A part was replaced"},
+	{Interface: contracts.EventRunFinished, Kind: KindEvent, Version: contracts.RunEventsVersion, Label: "A reply finished", Description: "A run finished"},
 }
 
-// coreConsumes are the interfaces core calls.
+// coreConsumes are the interfaces the app itself calls.
 var coreConsumes = []string{contracts.AgentRunner, contracts.ChatBeforeSend}
 
 type definition struct {
@@ -48,7 +64,8 @@ type RoleProvider struct {
 	Default     bool   `json:"default"`
 	Description string `json:"description,omitempty"`
 	Version     int    `json:"version,omitempty"`
-	Tab         string `json:"tab,omitempty"` // agent.runner only: see InterfaceProvide.Tab
+	// Replaces lists the plugins this one stands in for.
+	Replaces []string `json:"replaces,omitempty"`
 }
 
 // Problem is something the registry found missing or inconsistent for a plugin.
@@ -60,15 +77,17 @@ type Problem struct {
 
 // InterfaceInfo describes one interface for the Hub.
 type InterfaceInfo struct {
-	Name        string   `json:"name"`
-	Kind        string   `json:"kind,omitempty"` // empty when nothing running defines it
-	Cardinality string   `json:"cardinality,omitempty"`
-	Version     int      `json:"version,omitempty"`
-	Definer     string   `json:"definer,omitempty"`
-	Description string   `json:"description,omitempty"`
-	Providers   []string `json:"providers"`
-	Consumers   []string `json:"consumers"`
-	Active      string   `json:"active,omitempty"` // selected provider of a cardinality-one service
+	Name         string   `json:"name"`
+	Kind         string   `json:"kind,omitempty"` // empty when nothing running defines it
+	Cardinality  string   `json:"cardinality,omitempty"`
+	Version      int      `json:"version,omitempty"`
+	Definer      string   `json:"definer,omitempty"`
+	Description  string   `json:"description,omitempty"`
+	Label        string   `json:"label,omitempty"`
+	SettingsPage string   `json:"settingsPage,omitempty"`
+	Providers    []string `json:"providers"`
+	Consumers    []string `json:"consumers"`
+	Active       string   `json:"active,omitempty"` // selected provider of a cardinality-one service
 }
 
 // InterfaceReport is the registry as the Hub shows it.
@@ -143,7 +162,7 @@ func (h *Host) providersLocked(name string, defs map[string]definition) []RolePr
 			Default:     pv.Default,
 			Description: pv.Description,
 			Version:     pv.Version,
-			Tab:         pv.Tab,
+			Replaces:    p.Manifest.Replaces,
 		})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Default && !out[j].Default })
@@ -229,12 +248,24 @@ func (h *Host) callStream(ctx context.Context, pid, method, streamID string, par
 	return h.CallContext(ctx, pid, method, params)
 }
 
+// stoodInForLocked reports whether another plugin is running in p's place.
+func (h *Host) stoodInForLocked(p *Plugin) bool {
+	r := h.plugins[p.ReplacedBy]
+	return p.State == StateReplaced && r != nil && running(r)
+}
+
 // RunHook runs a hook pipeline: every running provider in ascending priority,
 // then id. A provider may pass on a changed payload ({payload}) or stop the
 // pipeline ({handled, result}). A provider that fails is logged and skipped,
 // unless it declares itself required: then err is set. err is also set when the
 // caller's context ends.
 func (h *Host) RunHook(ctx context.Context, hook string, payload map[string]any) (result map[string]any, handled bool, pluginID string, err error) {
+	return h.runHook(ctx, hook, payload, nil)
+}
+
+// runHook is RunHook without the handlers of the plugins in skip. A required
+// handler cannot be skipped.
+func (h *Host) runHook(ctx context.Context, hook string, payload map[string]any, skip []string) (result map[string]any, handled bool, pluginID string, err error) {
 	type entry struct {
 		pluginID string
 		priority int
@@ -248,8 +279,11 @@ func (h *Host) RunHook(ctx context.Context, hook string, payload map[string]any)
 		if !ok || !versionOK(defs, hook, pv.Version) {
 			continue
 		}
+		if !pv.Required && slices.Contains(skip, p.Manifest.ID) {
+			continue
+		}
 		if !live(p) {
-			if pv.Required && p.Enabled {
+			if pv.Required && p.Enabled && !h.stoodInForLocked(p) {
 				h.mu.Unlock()
 				return nil, false, p.Manifest.ID, fmt.Errorf("%s is enabled but not running", p.Manifest.Name)
 			}
@@ -260,7 +294,10 @@ func (h *Host) RunHook(ctx context.Context, hook string, payload map[string]any)
 	h.mu.Unlock()
 	sort.SliceStable(list, func(i, j int) bool { return list[i].priority < list[j].priority })
 
-	cur := payload
+	cur := make(map[string]any, len(payload))
+	for k, v := range payload {
+		cur[k] = v
+	}
 	for _, e := range list {
 		raw, cerr := h.CallContext(ctx, e.pluginID, "hook.run", map[string]any{
 			"hook":    hook,
@@ -289,8 +326,9 @@ func (h *Host) RunHook(ctx context.Context, hook string, payload map[string]any)
 			if resp.Handled {
 				return resp.Result, true, e.pluginID, nil
 			}
-			if resp.Payload != nil {
-				cur = resp.Payload
+			// Fields a handler leaves out stay, so the next one still sees them.
+			for k, v := range resp.Payload {
+				cur[k] = v
 			}
 		}
 	}
@@ -390,7 +428,7 @@ func (h *Host) reportLocked() InterfaceReport {
 		d := defs[n]
 		info := InterfaceInfo{
 			Name: n, Kind: d.Kind, Cardinality: d.Cardinality, Version: d.Version,
-			Definer: d.Definer, Description: d.Description,
+			Definer: d.Definer, Description: d.Description, Label: d.Label, SettingsPage: d.SettingsPage,
 			Providers: []string{}, Consumers: append([]string{}, consumers[n]...),
 		}
 		provs := h.providersLocked(n, defs)
@@ -472,19 +510,18 @@ func (h *Host) reportLocked() InterfaceReport {
 	return report
 }
 
-// CheckBinding reports whether pluginID can serve the service iface for a
-// session binding: it must be running and provide iface at the defined version.
-// Hooks, events, and cardinality-many services cannot be bound.
-func (h *Host) CheckBinding(iface, pluginID string) error {
+// checkProvider reports whether pluginID can serve the cardinality-one service
+// iface: it must be running and provide iface at the defined version.
+func (h *Host) checkProvider(iface, pluginID string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	defs, _ := h.definitionsLocked()
 	if d, ok := defs[iface]; ok {
 		if d.Kind != KindService {
-			return fmt.Errorf("%s is a %s; only services can be bound", iface, d.Kind)
+			return fmt.Errorf("%s is a %s; only a service has a provider to choose", iface, d.Kind)
 		}
 		if d.Cardinality == CardinalityMany {
-			return fmt.Errorf("%s uses every provider; it cannot be bound to one", iface)
+			return fmt.Errorf("%s uses every provider; there is no single one to choose", iface)
 		}
 	}
 	p, ok := h.plugins[pluginID]
@@ -502,21 +539,10 @@ func (h *Host) CheckBinding(iface, pluginID string) error {
 	return nil
 }
 
-// CallService calls method on a service provider, resolved like service.call:
-// pluginID when given, else the selected provider of iface. It is how plugin
-// UIs reach other plugins (api.services.call).
-func (h *Host) CallService(ctx context.Context, iface, pluginID, method string, params any) (json.RawMessage, error) {
-	target, err := h.serviceTarget(pluginID, iface)
-	if err != nil {
-		return nil, err
-	}
-	return h.CallContext(ctx, target, method, params)
-}
-
 // SelectProvider makes pluginID the selected provider of the cardinality-one
-// service iface (the role.<iface> setting), after the same checks as a binding.
+// service iface (the role.<iface> setting).
 func (h *Host) SelectProvider(iface, pluginID string) error {
-	if err := h.CheckBinding(iface, pluginID); err != nil {
+	if err := h.checkProvider(iface, pluginID); err != nil {
 		return err
 	}
 	if h.deps.SetSetting == nil {

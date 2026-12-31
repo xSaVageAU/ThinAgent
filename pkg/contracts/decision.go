@@ -1,6 +1,6 @@
 package contracts
 
-// ---- decision.provider (defined by core.agent-contracts) ----
+// ---- decision.provider (defined by core) ----
 //
 // Version 1. Method:
 //   decisions.decide DecideRequest -> DecideResult

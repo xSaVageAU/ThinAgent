@@ -12,7 +12,8 @@ func TestRetryReplacesLastReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := NewService(st, EchoResponder{})
-	svc.Bindings = fakeBindings{"r.one": contracts.AgentRunner}
+	svc.Agents = fakeAgents{"one": true}
+	one := "one"
 	if _, err := svc.RetryRun("missing", nil); err == nil {
 		t.Fatal("retry of an unknown session should fail")
 	}
@@ -27,7 +28,7 @@ func TestRetryReplacesLastReply(t *testing.T) {
 	}
 	oldReply := s.Messages[3].ID
 
-	start, err := svc.RetryRun(s.ID, &contracts.StartRunOptions{Bindings: map[string]string{contracts.AgentRunner: "r.one"}})
+	start, err := svc.RetryRun(s.ID, &contracts.StartRunOptions{Agent: &one})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +40,7 @@ func TestRetryReplacesLastReply(t *testing.T) {
 	if got.Messages[2].Text != "second" || got.Messages[3].PlainText() != "Echo: second" {
 		t.Fatalf("retried turn = %q -> %q", got.Messages[2].Text, got.Messages[3].PlainText())
 	}
-	if SessionBindings(got)[contracts.AgentRunner] != "r.one" {
+	if got.Meta[contracts.SessionMetaAgent] != "one" {
 		t.Fatal("retry should apply run options like StartRun")
 	}
 

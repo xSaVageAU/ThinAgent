@@ -5,7 +5,10 @@ package sdk
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"io/fs"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/thinagent-project/thinagent/pkg/rpc"
@@ -89,6 +92,24 @@ type CommandResult struct {
 	Text string `json:"text"`
 }
 
+// Plugin is a plugin backend: a request handler with optional hooks invoked
+// once after "initialize" (Init) and on "shutdown" or exit (Shutdown).
+type Plugin struct {
+	Init     func(*Host)
+	Shutdown func()
+	Handle   ContextHandler
+}
+
+// Core is a plugin compiled into the app: the same manifest, UI files, and
+// backend protocol as a plugin folder, served over an in-memory connection
+// instead of a child process.
+type Core struct {
+	// Files holds plugin.json and, when the plugin has a UI, ui/**.
+	Files fs.FS
+	// Backend is nil for a plugin that is only UI.
+	Backend *Plugin
+}
+
 // Serve runs the plugin until the host closes the pipe or sends "shutdown".
 // Log to stderr only: stdout is the protocol channel.
 func Serve(h Handler) error {
@@ -99,15 +120,32 @@ func Serve(h Handler) error {
 
 // ServeContext is like Serve, passing a cancellable context to each request handler.
 func ServeContext(h ContextHandler) error {
-	return ServeLifecycle(nil, nil, h)
+	return Plugin{Handle: h}.Serve()
 }
 
 // ServeLifecycle is like ServeContext, with optional hooks invoked once after
 // "initialize" (onInit) and on "shutdown" / exit (onShutdown).
 func ServeLifecycle(onInit func(*Host), onShutdown func(), h ContextHandler) error {
+	return Plugin{Init: onInit, Shutdown: onShutdown, Handle: h}.Serve()
+}
+
+// Serve runs the plugin over stdin and stdout.
+func (p Plugin) Serve() error { return p.ServeConn(os.Stdin, os.Stdout) }
+
+// ServeConn runs the plugin over any connection until r ends or the host sends
+// "shutdown". Shutdown runs exactly once.
+func (p Plugin) ServeConn(r io.Reader, w io.Writer) error {
 	host := &Host{}
 	done := make(chan struct{})
-	host.peer = rpc.NewPeer(os.Stdout, func(ctx context.Context, method string, params json.RawMessage) (any, error) {
+	var once sync.Once
+	stop := func() {
+		once.Do(func() {
+			if p.Shutdown != nil {
+				p.Shutdown()
+			}
+		})
+	}
+	host.peer = rpc.NewPeer(w, func(ctx context.Context, method string, params json.RawMessage) (any, error) {
 		switch method {
 		case "initialize":
 			var init struct {
@@ -119,26 +157,22 @@ func ServeLifecycle(onInit func(*Host), onShutdown func(), h ContextHandler) err
 			host.pluginDir = init.PluginDir
 			host.dataDir = init.DataDir
 			host.cacheDir = init.CacheDir
-			if onInit != nil {
-				go onInit(host)
+			if p.Init != nil {
+				go p.Init(host)
 			}
 			return map[string]any{}, nil
 		case "shutdown":
-			if onShutdown != nil {
-				onShutdown()
-			}
+			stop()
 			go func() { time.Sleep(50 * time.Millisecond); close(done) }()
 			return nil, nil
 		}
-		return h(ctx, host, method, params)
+		return p.Handle(ctx, host, method, params)
 	})
 	errc := make(chan error, 1)
-	go func() { errc <- host.peer.Serve(os.Stdin) }()
+	go func() { errc <- host.peer.Serve(r) }()
 	select {
 	case err := <-errc:
-		if onShutdown != nil {
-			onShutdown()
-		}
+		stop()
 		return err
 	case <-done:
 		return nil

@@ -4,16 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/thinagent-project/thinagent/core"
 	"github.com/thinagent-project/thinagent/internal/procreg"
 	"github.com/thinagent-project/thinagent/pkg/contracts"
 	"github.com/thinagent-project/thinagent/pkg/sdk"
@@ -66,6 +69,9 @@ func TestMain(m *testing.M) {
 			_ = host.EmitStream(req.StreamID, contracts.RunChunk{Type: contracts.ChunkPartAdded,
 				Part: &contracts.Part{ID: "p1", Type: contracts.PartText, Text: id}})
 			return contracts.RunResult{OK: true}, nil
+		}
+		if method == "override.run" {
+			return fakeOverride(host, params)
 		}
 		if method == "hook.run" {
 			// Plugins named hook.fail* fail; others append their id to payload.seen.
@@ -124,10 +130,35 @@ func TestMain(m *testing.M) {
 // (a []string), while values loaded from disk are []any.
 type memStore map[string]any
 
-func (m memStore) all() map[string]any { return m }
+var memMu sync.Mutex
+
+func (m memStore) all() map[string]any {
+	memMu.Lock()
+	defer memMu.Unlock()
+	return maps.Clone(m)
+}
 func (m memStore) set(k string, v any) error {
+	memMu.Lock()
+	defer memMu.Unlock()
 	m[k] = v
 	return nil
+}
+
+// coreExceptA2A are the core plugins without the A2A server, whose port may be in
+// use by a running app.
+func coreExceptA2A() []sdk.Core {
+	return slices.DeleteFunc(core.Plugins(), func(p sdk.Core) bool {
+		m, err := loadManifest(p.Files)
+		return err != nil || m.ID == "core.a2a.server"
+	})
+}
+
+// callService calls a service the way a plugin does.
+func callService(h *Host, iface, pluginID, method string, params any) (json.RawMessage, error) {
+	var out json.RawMessage
+	return out, h.DoInto(context.Background(), "", "service.call", map[string]any{
+		"interface": iface, "pluginId": pluginID, "method": method, "params": params,
+	}, &out)
 }
 
 func writePlugin(t *testing.T, root, id string) {
@@ -158,7 +189,7 @@ func TestSetEnabledAppliesImmediately(t *testing.T) {
 		writePlugin(t, root, id)
 	}
 	store := memStore{"plugins.disabled": []any{"a", "b"}} // as loaded from settings.json
-	h := NewHost([]string{root}, t.TempDir(), Deps{Settings: store.all, SetSetting: store.set})
+	h := NewHost([]string{root}, nil, t.TempDir(), Deps{Settings: store.all, SetSetting: store.set})
 	changes := 0
 	h.OnChange = func() { changes++ }
 	h.scan()
@@ -224,8 +255,9 @@ func TestHostRunsPluginProcess(t *testing.T) {
 	}
 	t.Setenv("THINAGENT_PLUGIN_TEST", "1")
 
-	h := NewHost([]string{root}, t.TempDir(), Deps{
-		Sessions: func() (any, error) { return []map[string]int{{"count": 2}, {"count": 3}}, nil },
+	h := NewHost([]string{root}, nil, t.TempDir(), Deps{})
+	h.handle("sessions.list", "", func(context.Context, string, json.RawMessage) (any, error) {
+		return []map[string]int{{"count": 2}, {"count": 3}}, nil
 	})
 	h.Start()
 	defer h.Stop()
@@ -287,16 +319,6 @@ func (m memSecrets) Has(pid, key string) bool {
 
 // End-to-end multi-process streaming test: Host -> core.agent -> Host (service.stream) -> core.provider.openrouter -> mock SSE.
 func TestAgentAndOpenRouterStreaming(t *testing.T) {
-	dir, _ := filepath.Abs("../../plugins")
-	for _, bin := range []string{
-		filepath.Join(dir, "core.agent", "bin", "agent.exe"),
-		filepath.Join(dir, "core.provider.openrouter", "bin", "openrouter.exe"),
-	} {
-		if _, err := os.Stat(bin); err != nil {
-			t.Skip("core plugins not built: " + bin)
-		}
-	}
-
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer sk-test-key" {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -327,7 +349,7 @@ func TestAgentAndOpenRouterStreaming(t *testing.T) {
 	secs := memSecrets{}
 	_ = secs.Set("core.provider.openrouter", "apiKey", "sk-test-key")
 
-	h := NewHost([]string{dir}, t.TempDir(), Deps{
+	h := NewHost(nil, coreExceptA2A(), t.TempDir(), Deps{
 		Settings:   store.all,
 		SetSetting: store.set,
 		Secrets:    secs,
@@ -409,17 +431,6 @@ func TestAgentAndOpenRouterStreaming(t *testing.T) {
 
 // End-to-end multi-step tool loop: core.agent discovers core.tools.dev, executes read_file, and loops back to LLM.
 func TestAgentToolCallLoop(t *testing.T) {
-	dir, _ := filepath.Abs("../../plugins")
-	for _, bin := range []string{
-		filepath.Join(dir, "core.agent", "bin", "agent.exe"),
-		filepath.Join(dir, "core.provider.openrouter", "bin", "openrouter.exe"),
-		filepath.Join(dir, "core.tools.dev", "bin", "devtools.exe"),
-	} {
-		if _, err := os.Stat(bin); err != nil {
-			t.Skip("core plugins not built: " + bin)
-		}
-	}
-
 	projDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(projDir, "hello.txt"), []byte("secret-value-42\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -469,7 +480,7 @@ func TestAgentToolCallLoop(t *testing.T) {
 	secs := memSecrets{}
 	_ = secs.Set("core.provider.openrouter", "apiKey", "sk-test-key")
 
-	h := NewHost([]string{dir}, t.TempDir(), Deps{
+	h := NewHost(nil, coreExceptA2A(), t.TempDir(), Deps{
 		Settings:   store.all,
 		SetSetting: store.set,
 		Secrets:    secs,
@@ -527,19 +538,17 @@ func TestAgentToolCallLoop(t *testing.T) {
 }
 
 func TestMemoryPluginHookAndTools(t *testing.T) {
-	dir, _ := filepath.Abs("../../plugins")
-	if _, err := os.Stat(filepath.Join(dir, "core.memory", "bin", "memory.exe")); err != nil {
-		t.Skip("core.memory not built")
-	}
 	projDir := t.TempDir()
 
 	sessMeta := map[string]any{}
-	h := NewHost([]string{dir}, t.TempDir(), Deps{
-		SetSessionMeta: func(_ string, key string, val any) error {
-			sessMeta[key] = val
-			return nil
-		},
-	})
+	h := NewHost(nil, coreExceptA2A(), t.TempDir(), Deps{})
+	h.handle("session.setMeta", "", typed(func(_ context.Context, _ string, a struct {
+		Key   string `json:"key"`
+		Value any    `json:"value"`
+	}) (any, error) {
+		sessMeta[a.Key] = a.Value
+		return nil, nil
+	}))
 	h.Start()
 	defer h.Stop()
 
@@ -585,7 +594,7 @@ func TestMemoryPluginHookAndTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunHook turn 2: %v", err)
 	}
-	if _, hasTail := res2["tailNote"]; hasTail {
+	if tn, _ := res2["tailNote"].(string); tn != "" {
 		t.Fatalf("expected no tailNote when nothing changed, got: %+v", res2)
 	}
 
@@ -644,7 +653,7 @@ func TestHostTracksBackendProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := NewHost([]string{root}, t.TempDir(), Deps{})
+	h := NewHost([]string{root}, nil, t.TempDir(), Deps{})
 	h.SetProcessRegistry(reg)
 	h.Start()
 	stopped := false
@@ -675,7 +684,7 @@ func TestHostTracksBackendProcess(t *testing.T) {
 	}
 
 	// A plugin may only register its own children, never an arbitrary PID.
-	if _, err := h.handleHostCall(context.Background(), "test.tracked", "process.track", json.RawMessage(fmt.Sprintf(`{"pid":%d}`, os.Getpid()))); err == nil {
+	if _, err := h.Do(context.Background(), "test.tracked", "process.track", json.RawMessage(fmt.Sprintf(`{"pid":%d}`, os.Getpid()))); err == nil {
 		t.Fatal("tracked a process that is not a child of the plugin backend")
 	}
 

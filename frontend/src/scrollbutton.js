@@ -6,6 +6,7 @@
 const SHOW_AFTER = 160; // px from the bottom
 
 export function initScrollButton(scroller, content) {
+    const host = scroller.closest(".chat");
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "scroll-bottom";
@@ -13,7 +14,7 @@ export function initScrollButton(scroller, content) {
     btn.setAttribute("aria-label", "Scroll to the latest message");
     btn.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg>';
     btn.hidden = true;
-    scroller.parentElement.append(btn);
+    scroller.after(btn);
 
     const away = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > SHOW_AFTER;
     let lastHeight = scroller.scrollHeight;
@@ -22,7 +23,6 @@ export function initScrollButton(scroller, content) {
         btn.hidden = !isAway;
         if (!isAway) btn.classList.remove("has-new");
         // Sit just above the scroll area's bottom edge (the composer's top).
-        const host = scroller.parentElement;
         btn.style.bottom = `${host.clientHeight - scroller.offsetTop - scroller.clientHeight + 12}px`;
     };
 

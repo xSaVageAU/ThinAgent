@@ -7,8 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -19,13 +17,6 @@ import (
 )
 
 func TestCompaction(t *testing.T) {
-	dir, _ := filepath.Abs("../../plugins")
-	for _, bin := range []string{"core.agent/bin/agent.exe", "core.provider.openrouter/bin/openrouter.exe"} {
-		if _, err := os.Stat(filepath.Join(dir, bin)); err != nil {
-			t.Skip("core plugins not built: " + bin)
-		}
-	}
-
 	var (
 		mu          sync.Mutex
 		requests    []map[string]any
@@ -69,15 +60,18 @@ func TestCompaction(t *testing.T) {
 	_ = secs.Set("core.provider.openrouter", "apiKey", "sk-test")
 	var metaMu sync.Mutex
 	metaSets := map[string][]any{}
-	h := NewHost([]string{dir}, t.TempDir(), Deps{
+	h := NewHost(nil, coreExceptA2A(), t.TempDir(), Deps{
 		Settings: store.all, SetSetting: store.set, Secrets: secs,
-		SetSessionMeta: func(_ string, key string, val any) error {
-			metaMu.Lock()
-			metaSets[key] = append(metaSets[key], val)
-			metaMu.Unlock()
-			return nil
-		},
 	})
+	h.handle("session.setMeta", "", typed(func(_ context.Context, _ string, a struct {
+		Key   string `json:"key"`
+		Value any    `json:"value"`
+	}) (any, error) {
+		metaMu.Lock()
+		metaSets[a.Key] = append(metaSets[a.Key], a.Value)
+		metaMu.Unlock()
+		return nil, nil
+	}))
 	h.Start()
 	defer h.Stop()
 	r := AgentResponder{Host: h}

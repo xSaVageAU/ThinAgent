@@ -1,14 +1,16 @@
 import {Events} from "@wailsio/runtime";
-import * as Prefs from "../bindings/github.com/thinagent-project/thinagent/internal/settings/service.js";
+import {operation} from "./operation.js";
+import {action, view} from "./parts.js";
 import {backToChat, currentView, registerView, showView, toggleView} from "./views.js";
 import {backButton, el, field, seg, slider} from "./widgets.js";
 
-// Settings page: core app settings (currently Appearance) plus a section registry
-// ready for future core sections and plugin-contributed settings pages.
-// Plugin management and per-plugin declarative settings live in the Plugin Hub (hub.js).
-// Everything is persisted through the Go settings service as flat dotted keys:
-//   appearance.<key>        core appearance
-//   plugin.<id>.<key>       a plugin's declarative settings
+// Stored settings, the appearance they control, and the Settings page: a list of
+// pages by topic. This file has the Appearance page; agents.js adds Agents, and
+// topics.js the pages that show the plugins behind each topic.
+// Everything is kept as flat dotted keys:
+//   appearance.<key>        how the app looks
+//   agents.<key>            the user's agents and defaults
+//   plugin.<id>.<key>       a plugin's own settings
 
 export const THEMES = [
     {id: "dusk", label: "Dusk"},
@@ -37,7 +39,11 @@ let values = {...DEFAULTS};
 let pluginThemes = []; // {id: "plugin:<pid>:<tid>", label, dark, vars}
 const listeners = new Set(); // (key, value) => void, for non-appearance keys
 
-/** @type {{id: string, label: string, subtitle?: string, group?: string, render: (container: HTMLElement) => void}[]} */
+/**
+ * @typedef {{id: string, label: string, subtitle?: string, group?: string, order?: number,
+ *            render: (container: HTMLElement) => void}} Section
+ */
+/** @type {Section[]} in the order they were added; of two with one id, the later shows */
 const sections = [];
 let activeSection = "appearance";
 
@@ -45,9 +51,11 @@ let activeSection = "appearance";
 
 export const getSetting = (key) => raw[key];
 
+const store = (key, value) => operation("settings.put", {key, value}).catch(console.error);
+
 export function setSetting(key, value) {
     raw[key] = value;
-    Prefs.Set(key, value).catch(console.error);
+    store(key, value);
     for (const cb of listeners) cb(key, value);
 }
 
@@ -66,20 +74,25 @@ export function pluginSettings(info) {
     return out;
 }
 
-// ----- Section registry (core + future plugin settings.page slots) -----------
+// ----- Pages -----------------------------------------------------------------
 
+/** Add a page. One with an id already in use takes its place until removed. */
 export function registerSettingsSection(section) {
-    const idx = sections.findIndex((s) => s.id === section.id);
-    if (idx >= 0) sections[idx] = section;
-    else sections.push(section);
+    sections.push(section);
     if (currentView() === "settings") render();
     return () => {
-        const i = sections.findIndex((s) => s.id === section.id);
+        const i = sections.indexOf(section);
         if (i >= 0) sections.splice(i, 1);
-        if (activeSection === section.id) activeSection = sections[0]?.id ?? "";
         if (currentView() === "settings") render();
     };
 }
+
+/** The pages to show, sorted. */
+const pages = view("settings.pages", "Which settings pages there are", () => {
+    const byId = new Map();
+    for (const s of sections) byId.set(s.id, s);
+    return [...byId.values()].sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
+});
 
 // ----- Plugin registries -----------------------------------------------------
 
@@ -92,7 +105,7 @@ export function setPluginInfos(infos) {
         }
     }
     pluginThemes = themes;
-    apply();
+    apply(values);
     if (currentView() === "settings") render();
 }
 
@@ -100,7 +113,7 @@ export function setPluginInfos(infos) {
 
 let appliedVars = [];
 
-function apply() {
+const apply = action("appearance.apply", "Put the theme, colours, and sizes in effect; gets the values", () => {
     const root = document.documentElement;
     for (const k of appliedVars) root.style.removeProperty(k);
     appliedVars = [];
@@ -125,13 +138,13 @@ function apply() {
     root.style.setProperty("--sidebar-w", `${values.sidebarWidth}px`);
     root.style.setProperty("--row-pad", values.density === "compact" ? "6px" : "10px");
     root.style.setProperty("--font-size", `${values.fontSize}px`);
-}
+});
 
 function setAppearance(key, value) {
     values[key] = value;
     raw[PREFIX + key] = value;
-    apply();
-    Prefs.Set(PREFIX + key, value).catch(console.error);
+    apply(values);
+    store(PREFIX + key, value);
     for (const cb of listeners) cb(PREFIX + key, value);
 }
 
@@ -212,75 +225,83 @@ registerSettingsSection({
     id: "appearance",
     label: "Appearance",
     subtitle: "Theme, accent colour, density, and text size.",
-    group: "General",
+    order: 0,
     render: renderAppearance,
 });
 
-// ----- Page ------------------------------------------------------------------
+// ----- The Settings page -----------------------------------------------------
 
-const page = () => document.getElementById("settings-page");
+const page = document.getElementById("settings-page");
+
+/** True while the user types on the page: drawing it again would take the text away. */
+const typing = () => page.contains(document.activeElement) &&
+    document.activeElement.matches("textarea, select, input:not([type=checkbox], [type=range])");
+
+const drawSection = view("settings.section", "The contents of a settings page", (section, container) => section.render(container));
+
+const drawPage = view("settings.page", "The whole Settings page", (root, list, current, open) => {
+    const nav = el("nav", {className: "page-nav", ariaLabel: "Settings pages"});
+    let group;
+    for (const s of list) {
+        if (s.group && s.group !== group) nav.append(el("div", {className: "page-nav-group", textContent: s.group}));
+        group = s.group;
+        nav.append(el("button", {
+            type: "button",
+            className: "page-nav-item" + (s === current ? " on" : ""),
+            textContent: s.label,
+            onclick: () => open(s.id),
+        }));
+    }
+    const inner = el("div", {className: "page-inner"});
+    if (current) {
+        const head = el("div", {className: "page-head"}, el("h1", {className: "page-title", textContent: current.label}));
+        if (current.subtitle) head.append(el("p", {className: "page-subtitle", textContent: current.subtitle}));
+        inner.append(head);
+        drawSection(current, inner);
+    }
+    root.append(
+        el("aside", {className: "page-rail"},
+            el("div", {className: "page-rail-head"}, backButton(backToChat)),
+            el("div", {className: "page-rail-title", textContent: "Settings"}),
+            el("div", {className: "page-rail-body"}, nav)),
+        el("div", {className: "page-main"}, inner),
+    );
+});
+
+let drawn = ""; // the page last drawn, to keep its scroll position
 
 function render() {
-    const root = page();
-    if (!root) return;
-    root.replaceChildren();
+    if (typing()) return;
+    const list = pages();
+    const current = list.find((s) => s.id === activeSection) ?? list[0];
+    activeSection = current?.id ?? "";
+    const top = drawn === activeSection ? page.querySelector(".page-main")?.scrollTop : 0;
+    page.replaceChildren();
+    drawPage(page, list, current, (id) => {
+        activeSection = id;
+        document.activeElement?.blur();
+        render();
+    });
+    drawn = activeSection;
+    const main = page.querySelector(".page-main");
+    if (main && top) main.scrollTop = top;
+}
 
-    if (!sections.some((s) => s.id === activeSection)) activeSection = sections[0]?.id ?? "";
-
-    // Left rail
-    const nav = el("nav", {className: "page-nav", ariaLabel: "Settings sections"});
-    const groups = new Map();
-    for (const s of sections) {
-        const g = s.group ?? "";
-        if (!groups.has(g)) groups.set(g, []);
-        groups.get(g).push(s);
-    }
-    for (const [groupName, items] of groups) {
-        if (groupName) nav.append(el("div", {className: "page-nav-group", textContent: groupName}));
-        for (const s of items) {
-            nav.append(el("button", {
-                type: "button",
-                className: "page-nav-item" + (s.id === activeSection ? " on" : ""),
-                textContent: s.label,
-                onclick: () => {
-                    activeSection = s.id;
-                    render();
-                },
-            }));
-        }
-    }
-
-    const rail = el("aside", {className: "page-rail"},
-        el("div", {className: "page-rail-head"}, backButton(backToChat)),
-        el("div", {className: "page-rail-title", textContent: "Settings"}),
-        el("div", {className: "page-rail-body"}, nav),
-    );
-
-    // Main content
-    const inner = el("div", {className: "page-inner"});
-    const sec = sections.find((s) => s.id === activeSection);
-    if (sec) {
-        const head = el("div", {className: "page-head"},
-            el("h1", {className: "page-title", textContent: sec.label}),
-        );
-        if (sec.subtitle) head.append(el("p", {className: "page-subtitle", textContent: sec.subtitle}));
-        inner.append(head);
-        sec.render(inner);
-    }
-
-    root.append(rail, el("div", {className: "page-main"}, inner));
+/** Draw the page again, for pages whose contents arrived or changed. */
+export function redrawSettings(sectionId) {
+    if (currentView() === "settings" && (!sectionId || sectionId === activeSection)) render();
 }
 
 export async function reloadSettings() {
     try {
-        raw = (await Prefs.GetAll()) ?? {};
+        raw = (await operation("settings.all")) ?? {};
         values = {...DEFAULTS};
         for (const k of Object.keys(DEFAULTS)) if (raw[PREFIX + k] !== undefined) values[k] = raw[PREFIX + k];
         const legacyTheme = String(values.theme || "").match(/^plugin:hearth\.themes-extra:(.+)$/);
         if (legacyTheme && THEMES.some((t) => t.id === legacyTheme[1])) {
             values.theme = legacyTheme[1];
             raw[PREFIX + "theme"] = values.theme;
-            Prefs.Set(PREFIX + "theme", values.theme).catch(console.error);
+            store(PREFIX + "theme", values.theme);
         }
         // Legacy (2026-12-10): the model picker moved from core into the core.model-picker
         // plugin; carry its saved filters and favorites over once.
@@ -289,13 +310,13 @@ export async function reloadSettings() {
             const to = `plugin.core.model-picker.${k}`;
             if (from !== undefined && from !== null && raw[to] === undefined) {
                 raw[to] = from;
-                Prefs.Set(to, from).catch(console.error);
+                store(to, from);
             }
         }
     } catch (e) {
         console.error(e);
     }
-    apply();
+    apply(values);
     for (const cb of listeners) cb("*", raw);
     if (currentView() === "settings") render();
 }
@@ -305,9 +326,9 @@ export async function init() {
     Events.On("settings:changed", () => reloadSettings());
 
     registerView("settings", {
-        el: page(),
+        el: page,
         onOpen: (sectionId) => {
-            if (sectionId && sections.some((s) => s.id === sectionId)) activeSection = sectionId;
+            if (sectionId) activeSection = sectionId;
             render();
         },
     });

@@ -13,12 +13,8 @@ import (
 // Dev tools refuse to do anything without a project; with one, file tools stay
 // inside its folders unless a check approved the call.
 func TestDevToolsNeedAProject(t *testing.T) {
-	dir, _ := filepath.Abs("../../plugins")
-	if _, err := os.Stat(filepath.Join(dir, "core.tools.dev", "bin", "devtools.exe")); err != nil {
-		t.Skip("core plugins not built")
-	}
 	store := memStore{}
-	h := NewHost([]string{dir}, t.TempDir(), Deps{Settings: store.all, SetSetting: store.set})
+	h := NewHost(nil, coreExceptA2A(), t.TempDir(), Deps{Settings: store.all, SetSetting: store.set})
 	h.Start()
 	defer h.Stop()
 
@@ -90,38 +86,5 @@ func TestDevToolsNeedAProject(t *testing.T) {
 		if res := call(name, map[string]any{"path": secret, "command": "hostname"}, ""); !res.IsError || !strings.Contains(res.Output, "need a project folder") {
 			t.Errorf("%s without a project, approved: %+v", name, res)
 		}
-	}
-}
-
-// Each bundled runner says which tab it suits; tab is only valid on agent.runner.
-func TestRunnerTabs(t *testing.T) {
-	dir, _ := filepath.Abs("../../plugins")
-	for id, want := range map[string]string{"core.agent": "projects", "core.agent-chat": "chats"} {
-		m, err := loadManifest(filepath.Join(dir, id))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if p, ok := m.provide(contracts.AgentRunner); !ok || p.Tab != want {
-			t.Errorf("%s tab = %q, want %q", id, p.Tab, want)
-		}
-	}
-	for name, p := range map[string]obj{
-		"unknown tab":     {"interface": "agent.runner", "tab": "sidebar"},
-		"other interface": {"interface": "tools.provider", "tab": "chats"},
-	} {
-		root := t.TempDir()
-		writeManifest(t, root, "m", false, obj{"provides": []obj{p}})
-		if _, err := loadManifest(filepath.Join(root, "m")); err == nil {
-			t.Errorf("%s: want an error", name)
-		}
-	}
-	root := t.TempDir()
-	writeManifest(t, root, "r.chat", true, obj{"provides": []obj{{"interface": "agent.runner", "tab": "chats"}}})
-	t.Setenv("THINAGENT_PLUGIN_TEST", "1")
-	h := NewHost([]string{root}, t.TempDir(), Deps{})
-	h.Start()
-	defer h.Stop()
-	if ps := h.ProvidersFor(contracts.AgentRunner); len(ps) != 1 || ps[0].Tab != "chats" {
-		t.Errorf("providers = %+v", ps)
 	}
 }

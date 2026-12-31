@@ -1,9 +1,10 @@
 import {Events, WML, Window} from "@wailsio/runtime";
-import * as Chat from "../bindings/github.com/thinagent-project/thinagent/internal/chat/service.js";
 
 import {initMenu, openAbout, syncTopbarMenu} from "./menu.js";
 import {initHub, openHub, toggleHub} from "./hub.js";
-import {decorateMessage, getCommands, getPlugins, initPlugins, notifySessionChange, renderPluginPart, setChatSender} from "./plugins.js";
+import {decorateMessage, getCommands, getPlugins, initPlugins, notifySessionChange, notifyState, renderPluginPart, setAppState, setChatSender} from "./plugins.js";
+import {operation} from "./operation.js";
+import {action, region, view} from "./parts.js";
 import {createMarkdownPart} from "./markdown.js";
 import {createToolCardPart} from "./toolcard.js";
 import {createNoticePart, isNoticeOnly} from "./notice.js";
@@ -14,7 +15,7 @@ import {openProjectDialog} from "./projectdialog.js";
 import {initInspector, renderInspector, toggleInspector} from "./inspector.js";
 import {getSetting, init as initSettings, onSettingChange, openSettings, setSetting, toggleSettings} from "./settings.js";
 import {initModes, isPluginMode, syncModesTopbar} from "./modes.js";
-import {runOptionsFor} from "./runnersettings.js";
+import {agentById, agentFor, getAgents, initAgentPicker, refreshAgents} from "./agents.js";
 import {backToChat, currentView, onViewChange, registerView, showView} from "./views.js";
 
 // Enables data-wml-openURL links so they open in the system browser.
@@ -41,6 +42,16 @@ const STOP_ICON =
     '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg>';
 
 const app = document.getElementById("app");
+
+for (const [name, description, el] of [
+    ["window", "The whole window, below the title bar", app.querySelector(".workspace")],
+    ["topbar", "The title bar, with its menus and window buttons", document.getElementById("topbar")],
+    ["sidebar", "The list of chats and projects", document.getElementById("sidebar")],
+    ["chat", "The open chat: header, messages, and message box", app.querySelector(".chat")],
+    ["chat.header", "The line above the messages", app.querySelector(".chat-top")],
+    ["chat.messages", "The messages of the open chat", document.getElementById("messages")],
+    ["chat.composer", "The message box and the controls under it", document.getElementById("composer")],
+]) region(name, description, el);
 const sidebarToggle = document.getElementById("toggle-sidebar");
 const newProjectBtn = document.getElementById("new-project");
 const newChatBtn = document.getElementById("new-chat");
@@ -67,6 +78,8 @@ let summaries = [];
 let active = null;
 /** Project selected for a new draft chat ("" = no project). */
 let draftProjectId = "";
+/** Agent picked for a new chat ("" = the default of its tab). */
+let draftAgent = "";
 /** Workspace mode: "chats" for general sessions, "projects" for project work. */
 let mode = "chats";
 /** @type {Map<string, {runId: string, sessionId: string, messageId: string}>} keyed by sessionId */
@@ -105,9 +118,12 @@ function scrollToBottom() {
     messages.scrollTop = messages.scrollHeight;
 }
 
+/** The slash commands on offer. */
+const commands = view("chat.commands", "The list of slash commands", () => getCommands());
+
 // ----- Sidebar Rendering ---------------------------------------------------
 
-function makeSessionRow(s) {
+const makeSessionRow = view("sidebar.session", "A chat in the sidebar", (s) => {
     const row = document.createElement("div");
     const isLive = activeRuns.has(s.id);
     row.className = "session"
@@ -155,7 +171,7 @@ function makeSessionRow(s) {
 
     row.append(main, ren, del);
     return row;
-}
+});
 
 function renderSidebarEmpty(text, actionLabel, action) {
     const wrap = document.createElement("div");
@@ -175,6 +191,7 @@ function renderSidebarEmpty(text, actionLabel, action) {
 }
 
 function renderSidebar() {
+    notifyState();
     sessionList.replaceChildren();
 
     if (mode === "chats") {
@@ -288,7 +305,7 @@ function clearSearch() {
 
 // ----- Incremental Message & Part Rendering --------------------------------
 
-function createPartNode(part, message) {
+const createPartNode = view("chat.part", "Any piece of a message: text, reasoning, a tool call, a notice", (part, message) => {
     const custom = renderPluginPart(part, message);
     if (custom) {
         custom.dataset.partId = part.id;
@@ -318,7 +335,7 @@ function createPartNode(part, message) {
         el.textContent = part.text || JSON.stringify(part.data ?? {}, null, 2);
     }
     return el;
-}
+});
 
 function baseName(p) {
     if (!p) return "";
@@ -334,7 +351,7 @@ function parseToolArgs(raw) {
     }
 }
 
-function toolActivityLabel(part) {
+const toolActivityLabel = view("chat.toolLabel", "What a running tool call is called, such as Reading main.go", (part) => {
     const d = part.data ?? {};
     const name = d.name || "";
     const args = parseToolArgs(d.arguments);
@@ -359,7 +376,7 @@ function toolActivityLabel(part) {
         default:
             return name ? `Running ${name}…` : "Working…";
     }
-}
+});
 
 function formatDuration(ms) {
     if (typeof ms !== "number" || ms <= 0) return "";
@@ -386,7 +403,7 @@ function isWorkPart(p) {
     return p.type === "tool_call" || p.type === "reasoning";
 }
 
-function summarizeWorkBatch(parts) {
+const summarizeWorkBatch = view("chat.workSummary", "The line that sums up a group of tool calls", (parts) => {
     // If any tool in this batch is currently running, show its live activity label.
     for (let i = parts.length - 1; i >= 0; i--) {
         if (parts[i].type === "tool_call" && parts[i].data?.status === "running") {
@@ -430,9 +447,9 @@ function summarizeWorkBatch(parts) {
     }
     const joined = clauses.join(", ");
     return {text: joined.charAt(0).toUpperCase() + joined.slice(1), active: false};
-}
+});
 
-function liveActivityFor(m) {
+const liveActivityFor = view("chat.activity", "What a reply in progress says it is doing", (m) => {
     const parts = m.parts ?? [];
     for (let i = parts.length - 1; i >= 0; i--) {
         if (parts[i].type === "tool_call" && parts[i].data?.status === "running") {
@@ -442,7 +459,7 @@ function liveActivityFor(m) {
         if (parts[i].type === "tool_call") return "Thinking…";
     }
     return "Thinking…";
-}
+});
 
 function makeWorkDrawerEl(labelText, active = false) {
     const details = document.createElement("details");
@@ -579,8 +596,9 @@ function messageText(m) {
     return (m.parts ?? []).filter((p) => p.type === "text" || !p.type).map((p) => p.text ?? "").join("\n");
 }
 
-function ensureMessageActions(wrap, message) {
-    if (wrap.querySelector(".msg-actions") || isNoticeOnly(message)) return;
+/** Buttons under a message; returns an element, or null for none. */
+const messageActions = view("chat.messageActions", "The buttons under a message", (message) => {
+    if (isNoticeOnly(message)) return null;
     const bar = document.createElement("div");
     bar.className = "msg-actions";
 
@@ -605,10 +623,17 @@ function ensureMessageActions(wrap, message) {
         retry.addEventListener("click", () => retryLast());
         bar.append(retry);
     }
-    wrap.append(bar);
+    return bar;
+});
+
+function ensureMessageActions(entry, message) {
+    if (entry.actions) return;
+    entry.actions = messageActions(message);
+    if (entry.actions) entry.wrap.append(entry.actions);
 }
 
-function mountMessage(m) {
+/** Core's message element. Its nodes are kept in msgNodes, so a reply can grow in place. */
+const buildMessage = view("chat.message", "A whole message", (m) => {
     const wrap = document.createElement("div");
     wrap.className = `message ${m.role}` + (m.id === freshId ? " fresh" : "") + (isNoticeOnly(m) ? " notice-only" : "");
     wrap.dataset.msgId = m.id;
@@ -642,11 +667,33 @@ function mountMessage(m) {
 
     if (m.status !== "streaming") {
         decorateMessage(wrap, m);
-        ensureMessageActions(wrap, m);
+        ensureMessageActions(entry, m);
     }
     msgNodes.set(m.id, entry);
-    return entry;
+    return wrap;
+});
+
+/**
+ * The element of a message. When a plugin builds it without core's, core has no
+ * nodes to update: the element's own _update(message) is called as the reply
+ * grows, or the message is built again.
+ */
+function mountMessage(m) {
+    const el = buildMessage(m);
+    if (!msgNodes.has(m.id)) msgNodes.set(m.id, {custom: el});
+    return el;
 }
+
+function updateCustomMessage(entry, m) {
+    if (typeof entry.custom._update === "function") {
+        entry.custom._update(m);
+        return;
+    }
+    msgNodes.delete(m.id);
+    const old = entry.custom;
+    old.replaceWith(mountMessage(m));
+}
+
 
 function renderChatHeader() {
     chatTitle.textContent = active ? active.title : "New chat";
@@ -663,6 +710,31 @@ function renderChatHeader() {
     }
 }
 
+const emptyChat = view("chat.empty", "What a chat without messages shows", () => {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    const line = document.createElement("p");
+    if (mode === "projects") {
+        line.textContent = projects.length === 0
+            ? "Add a project folder to start working on code."
+            : "Start a chat in a project and ask for changes.";
+    } else {
+        line.textContent = "Start a conversation below.";
+    }
+    empty.append(line);
+    const cmds = [...new Map(commands().map((c) => [c.name, c])).values()];
+    if (cmds.length) {
+        const hint = document.createElement("div");
+        hint.className = "cmd-hint";
+        hint.append(Object.assign(document.createElement("div"), {textContent: "Type / for commands"}));
+        for (const c of cmds) {
+            hint.append(Object.assign(document.createElement("div"), {textContent: `/${c.name} - ${c.description}`}));
+        }
+        empty.append(hint);
+    }
+    return empty;
+});
+
 function renderChatFull() {
     renderChatHeader();
     thread.replaceChildren();
@@ -671,29 +743,10 @@ function renderChatFull() {
 
     const list = active?.messages ?? [];
     if (list.length === 0) {
-        const empty = document.createElement("p");
-        empty.className = "empty";
-        if (mode === "projects") {
-            empty.textContent = projects.length === 0
-                ? "Add a project folder to start working on code."
-                : "Start a chat in a project and ask for changes.";
-        } else {
-            empty.textContent = "Start a conversation below.";
-        }
-        const cmds = [...new Map(getCommands().map((c) => [c.name, c])).values()];
-        if (cmds.length) {
-            const hint = document.createElement("div");
-            hint.className = "cmd-hint";
-            hint.append(Object.assign(document.createElement("div"), {textContent: "Type / for commands"}));
-            for (const c of cmds) {
-                hint.append(Object.assign(document.createElement("div"), {textContent: `/${c.name} - ${c.description}`}));
-            }
-            empty.append(hint);
-        }
-        thread.append(empty);
+        thread.append(emptyChat());
     } else {
         for (const m of list) {
-            thread.append(mountMessage(m).wrap);
+            thread.append(mountMessage(m));
         }
     }
 
@@ -709,6 +762,7 @@ function render() {
     renderSidebar();
     renderChatFull();
     updateSendState();
+    syncAgentPicker();
     notifySessionChange(active);
     renderInspector();
 }
@@ -732,7 +786,7 @@ function handleChatEvent(rawEv) {
             renderSidebar();
         }
         if (active && active.id === ev.sessionId && !active.messages?.some((m) => m.id === ev.messageId)) {
-            Chat.GetSession(ev.sessionId).then((s) => {
+            operation("session.get", {id: ev.sessionId}).then((s) => {
                 if (active && active.id === s.id) {
                     active = s;
                     renderChatFull();
@@ -748,7 +802,8 @@ function handleChatEvent(rawEv) {
         if (!active || active.id !== ev.sessionId) return;
         const msg = active.messages.find((m) => m.id === ev.messageId);
         if (!msg) return;
-        const entry = msgNodes.get(ev.messageId);
+        const mounted = msgNodes.get(ev.messageId);
+        const entry = mounted?.custom ? null : mounted; // null: only the message itself changes below
         const stick = isNearBottom();
 
         if (ev.type === "part.added" && ev.part) {
@@ -797,6 +852,7 @@ function handleChatEvent(rawEv) {
                 refreshWorkGroupSummaries(entry, msg);
             }
         }
+        if (mounted?.custom) updateCustomMessage(mounted, msg);
         if (stick) scrollToBottom();
         return;
     }
@@ -812,7 +868,9 @@ function handleChatEvent(rawEv) {
                 if (ev.meta) msg.meta = ev.meta;
                 msg.text = (msg.parts ?? []).filter((x) => x.type === "text").map((x) => x.text).join("\n");
                 const entry = msgNodes.get(ev.messageId);
-                if (entry) {
+                if (entry?.custom) {
+                    updateCustomMessage(entry, msg);
+                } else if (entry) {
                     if (workStyle() === "drawer" && hasWorkParts(msg)) {
                         populateMessageBody(entry, msg);
                     } else {
@@ -820,7 +878,7 @@ function handleChatEvent(rawEv) {
                     }
                     updateMessageStatus(entry, msg);
                     decorateMessage(entry.wrap, msg);
-                    ensureMessageActions(entry.wrap, msg);
+                    ensureMessageActions(entry, msg);
                 }
             }
         }
@@ -836,15 +894,15 @@ function handleChatEvent(rawEv) {
 // ----- Actions -------------------------------------------------------------
 
 async function refreshProjects() {
-    projects = (await Chat.ListProjects()) ?? [];
+    projects = (await operation("projects.list")) ?? [];
 }
 
 async function refreshSessions() {
-    summaries = (await Chat.ListSessions()) ?? [];
+    summaries = (await operation("sessions.list")) ?? [];
 }
 
 async function syncActiveRuns() {
-    const list = (await Chat.ActiveRuns()) ?? [];
+    const list = (await operation("chat.activeRuns")) ?? [];
     activeRuns.clear();
     for (const r of list) activeRuns.set(r.sessionId, r);
 }
@@ -869,7 +927,7 @@ function applyMode(next, persist = true) {
     updateSendState();
 }
 
-function setMode(next) {
+const setMode = action("tab.select", "Switch between Chats and Projects", (next) => {
     if (next !== "chats" && next !== "projects") return;
     if (next === mode) return;
     applyMode(next);
@@ -877,7 +935,7 @@ function setMode(next) {
     const recent = summaries.find(inMode);
     if (recent) selectSession(recent.id);
     else startNewChat(mode === "projects" ? projects[0]?.id ?? "" : "");
-}
+});
 
 function initMode() {
     applyMode(getSetting("workspace.mode") === "projects" ? "projects" : "chats", false);
@@ -889,37 +947,38 @@ function newChatInMode() {
     startNewChat(current || projects[0]?.id || "");
 }
 
-async function selectSession(id) {
+const selectSession = action("chat.open", "Open a chat", async (id) => {
     showView("chat");
     freshId = null;
     error = "";
     try {
-        active = await Chat.GetSession(id);
+        active = await operation("session.get", {id});
     } catch (e) {
         error = String(e);
     }
     render();
     scrollToBottom();
     input.focus();
-}
+});
 
-function startNewChat(projectId = "") {
+const startNewChat = action("chat.new", "Start a new chat", (projectId = "") => {
     showView("chat");
     freshId = null;
     error = "";
     active = null;
+    draftAgent = "";
     draftProjectId = mode === "projects" ? projectId || projects[0]?.id || "" : "";
     render();
     input.value = "";
     autosize();
     input.focus();
-}
+});
 
-async function addProject() {
+const addProject = action("project.add", "Add a project", async () => {
     try {
-        const folder = await Chat.PickProjectFolder();
+        const folder = await operation("project.pickFolder");
         if (!folder) return;
-        const proj = await Chat.CreateProject("", folder);
+        const proj = await operation("projects.create", {rootPath: folder});
         await refreshProjects();
         if (mode !== "projects") applyMode("projects");
         startNewChat(proj.id);
@@ -927,26 +986,26 @@ async function addProject() {
         error = String(e?.message ?? e);
         render();
     }
-}
+});
 
-function editProject(id) {
+const editProject = action("project.edit", "Edit a project", (id) => {
     const p = projectById(id);
     if (!p) return;
     openProjectDialog(p, {
-        pickFolder: () => Chat.PickProjectFolder(),
+        pickFolder: () => operation("project.pickFolder"),
         save: async (name, folders) => {
-            await Chat.UpdateProject(id, name, folders);
+            await operation("project.update", {id, name, folders});
             await refreshProjects();
             renderSidebar();
             renderChatHeader();
             renderInspector();
         },
     });
-}
+});
 
-async function deleteProject(id) {
+const deleteProject = action("project.delete", "Remove a project", async (id) => {
     const activeDetached = active?.projectId === id;
-    await Chat.DeleteProject(id);
+    await operation("project.delete", {id});
     if (draftProjectId === id) draftProjectId = "";
     if (activeDetached) active = null;
     await Promise.all([refreshProjects(), refreshSessions()]);
@@ -957,11 +1016,11 @@ async function deleteProject(id) {
         return startNewChat(projects[0]?.id ?? "");
     }
     render();
-}
+});
 
-async function renameSession(id, title) {
+const renameSession = action("chat.rename", "Rename a chat", async (id, title) => {
     try {
-        await Chat.RenameSession(id, title);
+        await operation("session.rename", {id, title});
     } catch (e) {
         error = String(e?.message ?? e);
         render();
@@ -973,11 +1032,11 @@ async function renameSession(id, title) {
     renderChatHeader();
     renderSidebar();
     refreshSessions().then(renderSidebar).catch(() => {});
-}
+});
 
-async function deleteSession(id) {
+const deleteSession = action("chat.delete", "Delete a chat", async (id) => {
     const removed = activeId() === id ? active : null;
-    await Chat.DeleteSession(id);
+    await operation("session.delete", {id});
     activeRuns.delete(id);
     if (activeId() === id) {
         active = null;
@@ -988,14 +1047,15 @@ async function deleteSession(id) {
     }
     await refreshSessions();
     render();
-}
+});
+
+const stopRun = action("chat.stop", "Stop the reply in the open chat", async () => {
+    const run = activeRun();
+    if (run) await operation("chat.cancelRun", {runId: run.runId}).catch(() => {});
+});
 
 async function sendOrStop() {
-    const run = activeRun();
-    if (run) {
-        await Chat.CancelRun(run.runId).catch(() => {});
-        return;
-    }
+    if (activeRun()) return stopRun();
 
     if (composerLocked()) return;
     const text = input.value.trim();
@@ -1008,16 +1068,21 @@ async function sendOrStop() {
 }
 
 /** Sends text in the open chat (or starts a chat) exactly as if the user had typed it. */
-async function sendText(text) {
+const sendText = action("chat.send", "Send a message in the open chat", async (text) => {
     error = "";
     startingRun = true;
     bufferedEvents = [];
     try {
         const projectId = active ? active.projectId ?? "" : draftProjectId ?? "";
-        // Chats and Projects each run on the agent chosen for that tab (Settings > Agents).
-        const opts = await runOptionsFor(projectId ? "projects" : "chats");
-        const start = await Chat.StartRun(activeId() ?? "", projectId, text, opts);
+        const start = await operation("chat.startRun", {
+            sessionId: activeId() ?? "",
+            projectId,
+            text,
+            // Only a new chat says which agent; an open one keeps its own.
+            agent: !activeId() && draftAgent ? draftAgent : undefined,
+        });
         active = start.session;
+        draftAgent = "";
         activeRuns.set(start.session.id, {runId: start.runId, sessionId: start.session.id, messageId: start.messageId});
         freshId = start.session.messages.at(-2)?.id ?? null;
 
@@ -1025,7 +1090,7 @@ async function sendText(text) {
         if (renderedSessionId === start.session.id && msgNodes.size > 0) {
             const added = start.session.messages.slice(-2);
             for (const m of added) {
-                if (!msgNodes.has(m.id)) thread.append(mountMessage(m).wrap);
+                if (!msgNodes.has(m.id)) thread.append(mountMessage(m));
             }
             renderChatHeader();
             renderSidebar();
@@ -1044,7 +1109,7 @@ async function sendText(text) {
         bufferedEvents = [];
         for (const ev of queued) handleChatEvent(ev);
     }
-}
+});
 
 // Plugin UIs send in the open chat through api.chat.send (for example a "Compact" button).
 setChatSender(async (text) => {
@@ -1056,14 +1121,13 @@ setChatSender(async (text) => {
 });
 
 /** Runs the active chat's last user message again, replacing the reply after it. */
-async function retryLast() {
+const retryLast = action("chat.retry", "Run the last message again", async () => {
     if (!active || activeRun() || startingRun) return;
     error = "";
     startingRun = true;
     bufferedEvents = [];
     try {
-        const opts = await runOptionsFor(active.projectId ? "projects" : "chats");
-        const start = await Chat.RetryRun(active.id, opts);
+        const start = await operation("chat.retryRun", {sessionId: active.id});
         active = start.session;
         activeRuns.set(start.session.id, {runId: start.runId, sessionId: start.session.id, messageId: start.messageId});
         freshId = null;
@@ -1079,12 +1143,12 @@ async function retryLast() {
         bufferedEvents = [];
         for (const ev of queued) handleChatEvent(ev);
     }
-}
+});
 
-function toggleSidebar() {
+const toggleSidebar = action("sidebar.toggle", "Show or hide the sidebar", () => {
     const collapsed = app.classList.toggle("collapsed");
     sidebarToggle.setAttribute("aria-expanded", String(!collapsed));
-}
+});
 
 // ----- Input ---------------------------------------------------------------
 
@@ -1121,7 +1185,7 @@ input.addEventListener("input", () => {
     autosize();
     updateSendState();
 });
-initSlashMenu(input, getCommands, () => {
+initSlashMenu(input, commands, () => {
     autosize();
     updateSendState();
 });
@@ -1252,7 +1316,7 @@ sessionList.addEventListener("click", (e) => {
     if (main) selectSession(main.dataset.id);
 });
 
-document.addEventListener("keydown", (e) => {
+const handleKey = action("app.key", "Keyboard shortcuts of the app; gets the keydown event", (e) => {
     // A plugin mode owns its own interface and keyboard handling.
     if (isPluginMode()) return;
     if (e.key === "Escape") {
@@ -1280,16 +1344,20 @@ document.addEventListener("keydown", (e) => {
         toggleSettings();
     }
 });
+document.addEventListener("keydown", (e) => handleKey(e));
 
 // Custom window controls.
 async function syncMaximised() {
     document.body.classList.toggle("is-maximised", await Window.IsMaximised().catch(() => false));
 }
-document.getElementById("winctl").addEventListener("click", async (e) => {
-    const act = e.target.closest("[data-win]")?.dataset.win;
+const windowControl = action("window.control", "Minimise (min), maximise (max), or close the window", async (act) => {
     if (act === "min") await Window.Minimise();
     else if (act === "max") { await Window.ToggleMaximise(); syncMaximised(); }
     else if (act === "close") await Window.Close();
+});
+document.getElementById("winctl").addEventListener("click", (e) => {
+    const act = e.target.closest("[data-win]")?.dataset.win;
+    if (act) windowControl(act);
 });
 window.addEventListener("resize", syncMaximised);
 syncMaximised();
@@ -1297,8 +1365,55 @@ syncMaximised();
 Events.On("chat:event", handleChatEvent);
 initScrollButton(messages, thread);
 
+const currentTab = () => ((active ? active.projectId : draftProjectId) ? "projects" : "chats");
+/** The agent the open chat runs on, or the one a new chat would. */
+const currentAgent = () => (active ? agentFor(active) : agentById(draftAgent) ?? agentFor({projectId: draftProjectId}));
+
+const pickAgent = action("chat.setAgent", "Choose the agent of the open chat; an empty id follows the tab's default", async (id) => {
+    if (!active) {
+        draftAgent = id;
+    } else {
+        const meta = {...active.meta, agent: id || undefined};
+        await operation("session.setMeta", {id: active.id, key: "agent", value: id || null});
+        if (meta.bindings) {
+            // How earlier versions stored the choice.
+            await operation("session.setMeta", {id: active.id, key: "bindings", value: null});
+            delete meta.bindings;
+        }
+        active.meta = meta;
+    }
+    syncAgentPicker();
+    renderInspector();
+    notifyState();
+});
+
+const syncAgentPicker = initAgentPicker({
+    bar: document.getElementById("composer-bar"),
+    current: currentAgent,
+    picked: () => (active ? active.meta?.agent : draftAgent) || "",
+    tab: currentTab,
+    pick: (id) => pickAgent(id).catch((e) => {
+        error = String(e?.message ?? e);
+        render();
+    }),
+});
+
+setAppState(() => ({
+    projects,
+    sessions: summaries,
+    session: active,
+    projectId: (active ? active.projectId : draftProjectId) || "",
+    tab: mode,
+    view: currentView(),
+    running: [...activeRuns.values()],
+    agents: getAgents().agents,
+    agent: currentAgent(),
+}));
+onViewChange(() => notifyState());
+
 initHub();
 onSettingChange((k) => {
+    if (k === "*" || k.startsWith("agents.") || k.startsWith("role.")) refreshAgents().then(syncAgentPicker);
     if (k === "appearance.workStyle" || k === "*") renderChatFull();
     if (k === "*") {
         syncTopbarButtons();
@@ -1316,12 +1431,23 @@ initSettings().then(() => {
             return {
                 session: active,
                 project: pid ? projectById(pid) : null,
+                agent: currentAgent(),
                 plugins: getPlugins(),
                 getSetting,
             };
         },
     });
-    return initPlugins({onChange: render});
+    return initPlugins({
+        onChange: render,
+        // A plugin that came or went may answer these differently.
+        onSync: async () => {
+            await Promise.all([refreshAgents(), refreshProjects(), refreshSessions()]).catch(console.error);
+            renderSidebar();
+            renderChatHeader();
+            syncAgentPicker();
+            renderInspector();
+        },
+    });
 });
 initMenu(
     {"new-chat": newChatInMode, settings: () => openSettings(), plugins: () => openHub(), about: openAbout},

@@ -1,6 +1,8 @@
 // Lightweight workspace view switcher ("chat" | "settings" | "plugins").
 // Keeps the chat DOM mounted while hidden so scroll position and draft input survive.
 
+import {action} from "./parts.js";
+
 const views = new Map();
 let current = "chat";
 const listeners = new Set();
@@ -20,7 +22,7 @@ export function onViewChange(cb) {
     return () => listeners.delete(cb);
 }
 
-export function showView(name, ...args) {
+export const showView = action("view.show", "Switch between chat, settings, and plugins", (name, ...args) => {
     const prev = current;
     if (prev !== name) {
         views.get(prev)?.onClose?.();
@@ -37,7 +39,7 @@ export function showView(name, ...args) {
     next?.onOpen?.(...args);
 
     for (const cb of listeners) cb(name, prev);
-}
+});
 
 export function toggleView(name, ...args) {
     if (current === name) showView("chat");

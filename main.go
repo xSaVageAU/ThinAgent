@@ -5,8 +5,9 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"time"
+	"slices"
 
+	"github.com/thinagent-project/thinagent/core"
 	"github.com/thinagent-project/thinagent/internal/appinfo"
 	"github.com/thinagent-project/thinagent/internal/chat"
 	"github.com/thinagent-project/thinagent/internal/paths"
@@ -14,7 +15,6 @@ import (
 	"github.com/thinagent-project/thinagent/internal/procreg"
 	"github.com/thinagent-project/thinagent/internal/secrets"
 	"github.com/thinagent-project/thinagent/internal/settings"
-	"github.com/thinagent-project/thinagent/pkg/contracts"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"golang.org/x/sys/windows"
 )
@@ -63,38 +63,22 @@ func main() {
 		}()
 	}
 
-	chatSvc := chat.NewService(store, nil)
-	host := plugins.NewHost(pluginDirs(dirs), dirs.PluginDataRoot(), plugins.Deps{
-		Sessions:       func() (any, error) { return chatSvc.ListSessions() },
-		GetSession:     func(id string) (any, error) { return chatSvc.GetSession(id) },
-		SetSessionMeta: store.SetSessionMeta,
-		Projects:       func() (any, error) { return chatSvc.ListProjects() },
-		CreateProject:  func(name, rootPath string) (any, error) { return chatSvc.CreateProject(name, rootPath) },
-		StartRun: func(sessionID, projectID, text string, opts *contracts.StartRunOptions) (any, error) {
-			return chatSvc.StartRun(sessionID, projectID, text, opts)
-		},
-		CancelRun:  chatSvc.CancelRun,
-		ActiveRuns: func() any { return chatSvc.ActiveRuns() },
+	host := plugins.NewHost(pluginDirs(dirs), core.Plugins(), dirs.PluginDataRoot(), plugins.Deps{
 		Settings:   prefs.GetAll,
 		SetSetting: prefs.Set,
 		Secrets:    secretStore,
 	})
+	host.SafeMode = slices.Contains(os.Args[1:], "-safe")
 	host.SetProcessRegistry(procs)
-	chatSvc.Commands = host
-	chatSvc.Hooks = host
-	chatSvc.Bindings = host
-	chatSvc.Responder = plugins.AgentResponder{
-		Host:     host,
-		Fallback: chat.EchoResponder{Delay: 45 * time.Millisecond},
-	}
+	chatSvc := chat.NewService(host.Storage(store), nil)
+	chatSvc.Responder = plugins.AgentResponder{Host: host}
+	host.UseChat(chatSvc)
 
 	app := application.New(application.Options{
 		Name:        appinfo.Name,
 		Description: appinfo.Description,
 		Services: []application.Service{
-			application.NewService(chatSvc),
 			application.NewService(plugins.NewService(host)),
-			application.NewService(prefs),
 			application.NewService(&appinfo.Service{}),
 		},
 		Assets: application.AssetOptions{
@@ -147,24 +131,9 @@ func fatal(err error) {
 	log.Fatal(err)
 }
 
-// pluginDirs lists where plugins are discovered: $THINAGENT_PLUGIN_DIRS
-// (deprecated $HEARTH_PLUGIN_DIRS still works), a ./plugins dev folder (cwd or
-// next to the exe), then the user plugins dir.
+// pluginDirs lists where third-party plugins are found: $THINAGENT_PLUGIN_DIRS
+// (for developing one outside the data folder), then the user's plugins folder.
+// Core plugins are compiled in; see the core package.
 func pluginDirs(d paths.Dirs) []string {
-	var dirs []string
-	env := os.Getenv("THINAGENT_PLUGIN_DIRS")
-	if env == "" {
-		env = os.Getenv("HEARTH_PLUGIN_DIRS")
-	}
-	if env != "" {
-		dirs = append(dirs, filepath.SplitList(env)...)
-	}
-	if wd, err := os.Getwd(); err == nil {
-		dirs = append(dirs, filepath.Join(wd, "plugins"))
-	}
-	if exe, err := os.Executable(); err == nil {
-		p := filepath.Dir(exe)
-		dirs = append(dirs, filepath.Join(p, "plugins"), filepath.Join(p, "..", "plugins"))
-	}
-	return append(dirs, d.UserPluginsDir())
+	return append(filepath.SplitList(os.Getenv("THINAGENT_PLUGIN_DIRS")), d.UserPluginsDir())
 }

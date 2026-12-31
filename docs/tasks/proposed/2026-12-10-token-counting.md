@@ -4,7 +4,7 @@
 **Created:** 2026-12-10
 **Area:** new plugin providing a token-count interface; Inspector and composer UI
 **Origin:** user request, 2026-12-10
-**Depends on:** [plugin interface model](2026-12-10-plugin-interface-model.md) for cross-plugin use; a single-plugin version does not
+**Depends on:** [plugin interface model](../../archive/tasks/2026-12-10-plugin-interface-model.md) (done) for cross-plugin use; a single-plugin version does not
 
 ## Why this exists
 

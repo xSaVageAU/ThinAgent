@@ -2,8 +2,8 @@
 
 **Status:** Proposed
 **Created:** 2026-12-10
-**Area:** `plugins/core.a2a.server`, `cmd/a2a-mcp`
-**Depends on:** none; per-run binding from the [plugin interface model](2026-12-10-plugin-interface-model.md) would let a client choose a runner
+**Area:** `core/a2a`, `cmd/a2a-mcp`
+**Depends on:** none; per-run binding from the [plugin interface model](../../archive/tasks/2026-12-10-plugin-interface-model.md) (done) would let a client choose a runner
 
 ## Why this exists
 
@@ -42,6 +42,6 @@ its defaults and lifecycle have not been thought through.
 
 ## References
 
-- `plugins/core.a2a.server/` (`main.go`, `server.go`, `server_test.go`, `ui/index.js`)
+- `core/a2a/` (`main.go`, `server.go`, `server_test.go`, `ui/index.js`)
 - `cmd/a2a-mcp/`
 - `docs/ARCHITECTURE.md` (A2A)

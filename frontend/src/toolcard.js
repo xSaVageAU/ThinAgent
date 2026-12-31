@@ -1,5 +1,7 @@
 // Core renderer for tool_call message parts.
 
+import {view} from "./parts.js";
+
 function argSummary(rawArgs) {
     try {
         const a = typeof rawArgs === "string" ? JSON.parse(rawArgs) : rawArgs;
@@ -24,7 +26,7 @@ function prettyArgs(rawArgs) {
 }
 
 /** Create a collapsible tool-call card for a tool_call part. */
-export function createToolCardPart(part) {
+export const createToolCardPart = view("chat.toolCard", "Card of a tool call", (part) => {
     const d = part.data ?? {};
     const status = d.status || "running";
     const details = document.createElement("details");
@@ -69,4 +71,4 @@ export function createToolCardPart(part) {
     }
     details.append(body);
     return details;
-}
+});

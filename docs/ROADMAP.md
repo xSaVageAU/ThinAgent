@@ -3,16 +3,7 @@
 Scope: a private-first, Windows-only desktop daily driver. Task details are in
 [`tasks/`](tasks/README.md); the reasoning behind the order is in [`VISION.md`](VISION.md).
 
-## Now: set the foundation
-
-- **[Plugin interface model](tasks/active/2026-12-10-plugin-interface-model.md).** Interfaces
-  with an owner, a declaration, and a version; plugins building on plugins; per-run runner
-  binding; plugin UI access to other plugins. Proven by a second agent loop and a mode that drives
-  one.
-
 ## Next: daily-driver features
-
-Each of these also exercises the interface model.
 
 - **[A second LLM provider](tasks/proposed/2026-12-10-providers.md):** OpenAI-compatible first,
   then Anthropic direct.
@@ -32,18 +23,19 @@ Independent of the above.
 
 Direction, not yet tasks.
 
-- Core's own host methods become interfaces it provides, on the same path plugins use.
-- The default chat shell becomes a mode like any other.
 - Capability enforcement, hung off the interfaces a plugin declares it needs.
 
 ## Done
 
-- Windows desktop shell: frameless window, top bar, app menu, Settings, Plugin Hub.
+- [Modular core](archive/tasks/2026-12-10-plugin-interface-model.md): core plugins compiled in; every
+  core operation and every part of the interface can be wrapped or replaced; agents as configuration;
+  Settings by topic; a Plugins page for third-party plugins only.
+- Windows desktop shell: frameless window, top bar, app menu, Settings, Plugins page.
 - Projects and sessions with typed message parts, streaming runs, cancellation.
 - Plugin host: process lifecycle, hot reload, JSON-RPC, roles, hooks, events, settings, secrets,
   per-plugin storage, UI slots, full-window modes.
-- Installer that ships the bundled plugins and lets the user choose the app and data folders.
-- Bundled plugins: agent loop, OpenRouter provider with a provider-agnostic model picker, dev
+- Installer that lets the user choose the app and data folders.
+- Core plugins: agent engine, OpenRouter provider with a provider-agnostic model picker, dev
   tools, Git, memory, session stats, A2A server with the `cmd/a2a-mcp` bridge, self-extension.
 - Cleanup: Windows-only, demo plugins removed, Markdown/tool cards/Copy in core, rename to
   ThinAgent, one folder per session.

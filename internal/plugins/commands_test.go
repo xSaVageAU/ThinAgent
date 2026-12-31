@@ -11,7 +11,7 @@ func TestRunnerCommandsAreListedNotRouted(t *testing.T) {
 		{"name": "reverse", "description": "Reverse text"},
 	}}})
 	t.Setenv("THINAGENT_PLUGIN_TEST", "1")
-	h := NewHost([]string{root}, t.TempDir(), Deps{})
+	h := NewHost([]string{root}, nil, t.TempDir(), Deps{})
 	h.Start()
 	defer h.Stop()
 

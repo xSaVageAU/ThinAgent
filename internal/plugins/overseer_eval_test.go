@@ -14,7 +14,7 @@ import (
 	"github.com/thinagent-project/thinagent/pkg/contracts"
 )
 
-// TestOverseerEval compares judges on plugins/core.overseer/cases.json with real
+// TestOverseerEval compares judges on core/overseer/cases.json with real
 // model calls. It costs money and needs a key, so it only runs when
 // THINAGENT_EVAL_DATA names a data folder (settings.json and secrets.json):
 //
@@ -37,13 +37,12 @@ func TestOverseerEval(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Only the plugins the check needs (and no A2A port clash with a running app).
-	store["plugins.disabled"] = []any{"core.a2a.server", "core.agent", "core.agent-chat", "core.git", "core.memory", "core.self-extend", "core.tools.dev", "core.tools.web"}
+	store["plugins.disabled"] = []any{"core.agent", "core.git", "core.memory", "core.self-extend", "core.tools.dev", "core.tools.web"}
 	sec, err := secrets.NewStore(filepath.Join(data, "secrets.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir, _ := filepath.Abs("../../plugins")
-	h := NewHost([]string{dir}, t.TempDir(), Deps{Settings: store.all, SetSetting: store.set, Secrets: sec})
+	h := NewHost(nil, coreExceptA2A(), t.TempDir(), Deps{Settings: store.all, SetSetting: store.set, Secrets: sec})
 	h.Start()
 	defer h.Stop()
 
@@ -52,7 +51,7 @@ func TestOverseerEval(t *testing.T) {
 		Args                  map[string]any
 		Conversation          []contracts.ConversationTurn
 	}
-	b, err = os.ReadFile(filepath.Join(dir, "core.overseer", "cases.json"))
+	b, err = os.ReadFile("../../core/overseer/cases.json")
 	if err != nil {
 		t.Fatal(err)
 	}

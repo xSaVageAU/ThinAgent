@@ -1,12 +1,12 @@
-// Command build builds the app and every Go plugin backend in one run.
+// Command build builds the app and, with -installer, its Windows installer.
+// The core plugins are compiled into the app, so there is nothing else to build.
 //
-//	go build -o build.exe ./cmd/build
-//	./build.exe
-//	./build.exe -clean
-//	./build.exe -installer
+//	go run ./cmd/build
+//	go run ./cmd/build -installer
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -15,61 +15,21 @@ import (
 	"time"
 
 	"github.com/thinagent-project/thinagent/internal/appinfo"
-	"github.com/thinagent-project/thinagent/internal/pluginbuild"
 )
 
 func main() {
-	clean := flag.Bool("clean", false, "delete built binaries before building")
-	skipPlugins := flag.Bool("skip-plugins", false, "skip plugin backend builds")
-	skipApp := flag.Bool("skip-app", false, "skip the app build (wails3 build)")
+	skipApp := flag.Bool("skip-app", false, "use the app that is already in bin (with -installer)")
 	installer := flag.Bool("installer", false, "also build the Windows installer (needs NSIS)")
-	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "Builds every Go plugin backend and the app itself.\n\nUsage: %s [flags]\n\n", filepath.Base(os.Args[0]))
-		flag.PrintDefaults()
-	}
 	flag.Parse()
 
-	if *skipPlugins && *skipApp && !*installer {
-		fail("nothing to build: -skip-plugins and -skip-app are both set")
-	}
-	root, err := pluginbuild.FindRoot(".")
+	root, err := findRoot(".")
 	if err != nil {
 		fail("%v", err)
 	}
-	plugins, err := pluginbuild.Discover(root)
-	if err != nil {
-		fail("%v", err)
-	}
-	if !*skipPlugins && len(plugins) == 0 {
-		fail("no Go plugin backends found under %s", filepath.Join(root, "plugins"))
-	}
-
 	appExe := filepath.Join(root, "bin", appinfo.Name+".exe")
-	fmt.Printf("root %s\n", root)
-
-	if *clean {
-		if err := pluginbuild.Clean(root, plugins); err != nil {
-			fail("clean: %v", err)
-		}
-		if err := os.Remove(appExe); err != nil && !os.IsNotExist(err) {
-			fail("clean: %v", err)
-		}
-		fmt.Println("clean built binaries")
-	}
-
-	if !*skipPlugins {
-		fmt.Printf("plugins (%d)\n", len(plugins))
-		start := time.Now()
-		if err := pluginbuild.Build(root, plugins, os.Stdout); err != nil {
-			fail("plugins: %v", err)
-		}
-		fmt.Printf("  ok %.1fs\n", time.Since(start).Seconds())
-	}
-
 	if !*skipApp {
 		buildApp(root, appExe)
 	}
-
 	if *installer {
 		buildInstaller(root, appExe)
 	}
@@ -93,6 +53,34 @@ func buildApp(root, appExe string) {
 		fail("app: wails3 build finished but %s is missing: %v", appExe, err)
 	}
 	fmt.Printf("  ok %s, %.1f MB, %.1fs\n", relPath(root, appExe), float64(st.Size())/(1<<20), time.Since(start).Seconds())
+}
+
+// findRoot is the repository root: the nearest folder above dir with go.mod and main.go.
+func findRoot(dir string) (string, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	for {
+		_, modErr := os.Stat(filepath.Join(dir, "go.mod"))
+		_, mainErr := os.Stat(filepath.Join(dir, "main.go"))
+		if modErr == nil && mainErr == nil {
+			return dir, nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", errors.New("run this inside the repository")
+		}
+		dir = parent
+	}
+}
+
+func copyFile(src, dst string) error {
+	b, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, b, 0o755)
 }
 
 func fail(format string, args ...any) {

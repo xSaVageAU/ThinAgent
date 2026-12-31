@@ -86,6 +86,9 @@ type RunRequest struct {
 	StreamID string   `json:"streamId"`
 	Session  Session  `json:"session"`
 	Project  *Project `json:"project,omitempty"`
+	// Agent is what the user picked: a prompt, a model, tools. An engine should
+	// follow it; nil means use the engine's own defaults.
+	Agent *Agent `json:"agent,omitempty"`
 }
 
 // RunResult is the result of agent.run. Core ignores it apart from the error.
@@ -245,16 +248,12 @@ func fromMap(m map[string]any, dst any) {
 
 // ---- Starting runs (core) ----
 
-// StartRunOptions are the optional settings of a run, given to core's StartRun
-// (frontend) and, in the form of StartRunRequest, to the host method chat.startRun.
-// They are stored in the session's meta and apply to later runs of the session too.
+// StartRunOptions are the optional settings of a run. They are stored in the
+// session's meta and apply to later runs of the session too.
 type StartRunOptions struct {
-	// Bindings maps an interface to the plugin that serves it for this session,
-	// for example {"agent.runner": "my.runner"}. An empty plugin id removes a
-	// binding. Core honours the agent.runner binding; a runner may honour others
-	// by passing pluginId to service.call. A binding to a plugin that does not
-	// provide the interface is rejected.
-	Bindings map[string]string `json:"bindings,omitempty"`
+	// Agent is the id of the agent to use from now on. nil keeps the session's
+	// agent; "" goes back to the default agent.
+	Agent *string `json:"agent,omitempty"`
 	// Owner is the plugin id that owns the session. The default chat shell leaves
 	// owned sessions out of Chats and Projects; the owner shows them itself.
 	Owner string `json:"owner,omitempty"`
@@ -263,27 +262,30 @@ type StartRunOptions struct {
 	OwnerLabel string `json:"ownerLabel,omitempty"`
 }
 
-// StartRunRequest is the params of the host method chat.startRun. Owned makes
-// the calling plugin the session's owner; a plugin cannot name another owner.
+// StartRunRequest is the params of the operation chat.startRun. Owned makes the
+// calling plugin the session's owner; a plugin cannot name another owner.
 type StartRunRequest struct {
-	SessionID  string            `json:"sessionId,omitempty"` // empty: new session
-	ProjectID  string            `json:"projectId,omitempty"`
-	Text       string            `json:"text"`
-	Bindings   map[string]string `json:"bindings,omitempty"`
-	Owned      bool              `json:"owned,omitempty"`
-	OwnerLabel string            `json:"ownerLabel,omitempty"`
+	SessionID  string  `json:"sessionId,omitempty"` // empty: new session
+	ProjectID  string  `json:"projectId,omitempty"`
+	Text       string  `json:"text"`
+	Agent      *string `json:"agent,omitempty"` // see StartRunOptions.Agent
+	Owned      bool    `json:"owned,omitempty"`
+	OwnerLabel string  `json:"ownerLabel,omitempty"`
 }
 
 // Session meta keys written by core.
 const (
-	SessionMetaBindings   = "bindings"   // map[interface]pluginId
+	SessionMetaAgent      = "agent"      // agent id; absent: the default agent
 	SessionMetaOwner      = "owner"      // plugin id
 	SessionMetaOwnerLabel = "ownerLabel" // display name
 )
 
-// MetaRunner is the assistant message meta key core sets to the plugin id of
-// the agent.runner that produced the reply.
-const MetaRunner = "runner"
+// Assistant message meta keys core sets to say who produced the reply.
+const (
+	MetaRunner    = "runner"    // plugin id of the engine (agent.runner)
+	MetaAgent     = "agent"     // agent id
+	MetaAgentName = "agentName" // the agent's name at the time
+)
 
 // Map converts d to the generic form stored in Part.Data.
 func (d NoticeData) Map() map[string]any { return toMap(d) }

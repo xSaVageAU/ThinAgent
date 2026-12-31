@@ -105,7 +105,11 @@ func (s *Store) SetSessionMeta(id, key string, val any) error {
 	if sess.Meta == nil {
 		sess.Meta = map[string]any{}
 	}
-	sess.Meta[key] = val
+	if val == nil {
+		delete(sess.Meta, key)
+	} else {
+		sess.Meta[key] = val
+	}
 	return s.write(sess)
 }
 

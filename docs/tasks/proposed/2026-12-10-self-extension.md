@@ -2,8 +2,8 @@
 
 **Status:** Proposed
 **Created:** 2026-12-10
-**Area:** `plugins/core.self-extend`, `internal/plugins`
-**Depends on:** [plugin interface model](2026-12-10-plugin-interface-model.md) for the guide rewrite; the feedback-loop items do not
+**Area:** `core/selfextend`, `internal/plugins`
+**Depends on:** [plugin interface model](../../archive/tasks/2026-12-10-plugin-interface-model.md) (done) for the guide rewrite; the feedback-loop items do not
 
 ## Why this exists
 
@@ -19,7 +19,7 @@ the real API.
    console). It writes a plugin and cannot tell why it does not work.
 2. **Failure is sticky.** A backend that exits is marked `failed` and stays that way until a
    watched file changes or someone reloads it.
-3. **The guide is hand-written text** embedded in `plugins/core.self-extend/main.go`. It
+3. **The guide is hand-written text** embedded in `core/selfextend/main.go`. It
    duplicates `docs/ARCHITECTURE.md` and nothing keeps the two in step.
 4. **Half-written plugins load.** Hot reload fires on every file write, so a multi-file plugin is
    started several times while incomplete.
@@ -51,6 +51,6 @@ the real API.
 
 ## References
 
-- `plugins/core.self-extend/main.go`
+- `core/selfextend/main.go`
 - `internal/plugins/host.go` (`spawn`, `onExit`, `plugins.status`)
 - `frontend/src/plugins.js` (`load`)

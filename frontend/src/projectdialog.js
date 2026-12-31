@@ -2,13 +2,14 @@
 // is the main one (commands start there); the rest are folders the agent also
 // knows about and may work in.
 
+import {view} from "./parts.js";
 import {el} from "./widgets.js";
 
 /**
  * @param {{id: string, name: string, rootPath: string, folders?: string[]}} project
  * @param {{pickFolder: () => Promise<string>, save: (name: string, folders: string[]) => Promise<void>}} actions
  */
-export function openProjectDialog(project, {pickFolder, save}) {
+export const openProjectDialog = view("project.dialog", "Dialog for a project's name and folders", (project, {pickFolder, save}) => {
     let folders = [project.rootPath, ...(project.folders ?? [])].filter(Boolean);
 
     const name = el("input", {type: "text", className: "pd-name", value: project.name, ariaLabel: "Project name"});
@@ -95,4 +96,4 @@ export function openProjectDialog(project, {pickFolder, save}) {
     renderFolders();
     document.body.append(dialog);
     dialog.showModal();
-}
+});

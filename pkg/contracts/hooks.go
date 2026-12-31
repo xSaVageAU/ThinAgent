@@ -4,7 +4,8 @@ package contracts
 //
 // Whoever runs a hook calls the host method hook.run with HookRunRequest. The host
 // sends hook.run (HookRequest) to each provider in ascending priority, then id.
-// A provider answers with HookResponse: Payload to pass a changed payload on,
+// A provider answers with HookResponse: Payload to change payload fields (the ones
+// it leaves out stay as they were),
 // Handled + Result to stop the pipeline, or {} to pass the payload on unchanged.
 // A provider that fails is skipped and logged.
 
@@ -12,6 +13,9 @@ package contracts
 type HookRunRequest struct {
 	Hook    string `json:"hook"`
 	Payload any    `json:"payload"`
+	// Skip lists plugins whose handlers should not run this time. An engine uses
+	// it for tool plugins the agent may not use, so they add nothing to its prompt.
+	Skip []string `json:"skip,omitempty"`
 }
 
 // HookRunResult is the result of the host method hook.run. When Handled is false,
@@ -43,7 +47,7 @@ type BeforeSendPayload struct {
 	Text      string `json:"text"`
 }
 
-// agent.beforeTurn (defined by core.agent-contracts, run by a runner before each
+// agent.beforeTurn (defined by core, run by a runner before each
 // run) payload. Providers may change SystemPrompt (used on the first turn only,
 // then frozen in session meta "systemPromptSnapshot") and set TailNote, which is
 // appended to the latest user message. Handled is ignored.
@@ -53,10 +57,11 @@ type BeforeTurnPayload struct {
 	SystemPrompt string         `json:"systemPrompt"`
 	IsFirstTurn  bool           `json:"isFirstTurn"`
 	SessionMeta  map[string]any `json:"sessionMeta,omitempty"`
+	Agent        *Agent         `json:"agent,omitempty"`
 	TailNote     string         `json:"tailNote,omitempty"`
 }
 
-// tool.beforeCall (defined by core.agent-contracts, run by a runner before each
+// tool.beforeCall (defined by core, run by a runner before each
 // tool call) payload. A provider that handles it replaces the call: Result is a
 // ToolCallResult; an empty output means "blocked". A provider that has checked
 // the call may pass the payload on with Approved set, which lets the tool act
@@ -101,3 +106,8 @@ func (s ProjectState) Map() map[string]any { return toMap(s) }
 // SessionMetaSystemPromptSnapshot is the session meta key a runner uses to keep
 // the first turn's system prompt byte-identical across turns.
 const SessionMetaSystemPromptSnapshot = "systemPromptSnapshot"
+
+// SessionMetaPromptAgent is the session meta key where an engine records which
+// agent, prompt, and date the snapshot was built for, so that switching or
+// editing the agent rebuilds it.
+const SessionMetaPromptAgent = "promptAgent"

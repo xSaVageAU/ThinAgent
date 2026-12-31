@@ -1,0 +1,29 @@
+{
+  "id": "core.session-info",
+  "name": "Chat details",
+  "version": "0.1.0",
+  "description": "Model, tokens, cost, and context use for the open chat.",
+  "apiVersion": "0",
+  "settingsPage": "panels",
+  "ui": {
+    "entry": "ui/index.js"
+  },
+  "consumes": [
+    {
+      "interface": "tools.provider",
+      "version": 1,
+      "optional": true
+    }
+  ],
+  "contributes": {
+    "settings": [
+      {
+        "key": "showUsage",
+        "type": "bool",
+        "label": "Show token & cost usage",
+        "description": "Display model name, token count, and cost on assistant messages.",
+        "default": true
+      }
+    ]
+  }
+}

@@ -120,11 +120,11 @@ func SetTailNote(ctx context.Context, host *sdk.Host, sess *contracts.Session, m
 		notes[k] = v
 	}
 	notes[messageID] = note
-	setSessionMeta(ctx, host, sess, contracts.SessionMetaTailNotes, notes)
+	SetSessionMeta(ctx, host, sess, contracts.SessionMetaTailNotes, notes)
 }
 
-// setSessionMeta writes one session meta key, in the store and in sess.
-func setSessionMeta(ctx context.Context, host *sdk.Host, sess *contracts.Session, key string, value any) {
+// SetSessionMeta writes one session meta key, in the store and in sess.
+func SetSessionMeta(ctx context.Context, host *sdk.Host, sess *contracts.Session, key string, value any) {
 	meta := map[string]any{}
 	for k, v := range sess.Meta {
 		meta[k] = v
@@ -145,7 +145,7 @@ func setSessionMeta(ctx context.Context, host *sdk.Host, sess *contracts.Session
 func ResetSessionMeta(ctx context.Context, host *sdk.Host, sess *contracts.Session, keys ...string) {
 	for _, k := range keys {
 		if _, ok := sess.Meta[k]; ok {
-			setSessionMeta(ctx, host, sess, k, nil)
+			SetSessionMeta(ctx, host, sess, k, nil)
 		}
 	}
 }
@@ -190,15 +190,30 @@ func ParseCompactCommand(text string) (focus string, ok bool) {
 	return strings.TrimSpace(strings.TrimPrefix(t, "/compact")), true
 }
 
-// ContextLength asks the selected llm.provider for its model's context window,
-// falling back to def.
-func ContextLength(ctx context.Context, host *sdk.Host, def int) int {
+// ContextLength asks the llm.provider for a model's context window, falling back
+// to def. Empty provider and model mean the selected provider and its current model.
+func ContextLength(ctx context.Context, host *sdk.Host, provider, model string, def int) int {
+	call := func(method string, out any) error {
+		return host.CallContext(ctx, "service.call", map[string]any{
+			"interface": contracts.LLMProvider,
+			"pluginId":  provider,
+			"method":    method,
+			"params":    map[string]any{},
+		}, out)
+	}
+	if model != "" {
+		var list []contracts.ModelInfo
+		if err := call("models.list", &list); err == nil {
+			for _, m := range list {
+				if m.ID == model && m.ContextLength > 0 {
+					return m.ContextLength
+				}
+			}
+		}
+		return def
+	}
 	var cur contracts.CurrentModel
-	if err := host.CallContext(ctx, "service.call", map[string]any{
-		"interface": contracts.LLMProvider,
-		"method":    "models.current",
-		"params":    map[string]any{},
-	}, &cur); err == nil && cur.ContextLength > 0 {
+	if err := call("models.current", &cur); err == nil && cur.ContextLength > 0 {
 		return cur.ContextLength
 	}
 	return def
@@ -244,7 +259,7 @@ func ShouldCompact(sess contracts.Session, contextLength, percent int) bool {
 type CompactOptions struct {
 	KeepTurns int    // recent exchanges kept word for word
 	Focus     string // what the summary should concentrate on (from "/compact <focus>")
-	Model     string // summary model; empty = the provider's current model
+	Model     string // summary model; empty = the loop's model
 	Command   bool   // the latest user message is the /compact request itself
 }
 
@@ -383,14 +398,19 @@ func (l *Loop) Compact(ctx context.Context, sess contracts.Session, opts Compact
 	})
 	defer closeStream()
 
+	model := opts.Model
+	if model == "" {
+		model = l.Model
+	}
 	var resp contracts.CompleteResult
 	err = l.Host.CallContext(ctx, "service.stream", map[string]any{
 		"interface": contracts.LLMProvider,
+		"pluginId":  l.Provider,
 		"method":    "llm.complete",
 		"streamId":  subID,
 		"params": contracts.CompleteRequest{
 			StreamID:  subID,
-			Model:     opts.Model,
+			Model:     model,
 			SessionID: sess.ID,
 			Messages: []contracts.ChatMessage{
 				{Role: "system", Content: summarySystemPrompt},

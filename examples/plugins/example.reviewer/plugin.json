@@ -1,0 +1,23 @@
+{
+  "id": "example.reviewer",
+  "name": "Reviewer",
+  "version": "0.1.0",
+  "description": "An agent that reads code and points out problems, and cannot change anything. A plugin can be just this one file.",
+  "apiVersion": "0",
+  "contributes": {
+    "agents": [
+      {
+        "id": "reviewer",
+        "name": "Reviewer",
+        "description": "Reads your code and points out problems. Changes nothing.",
+        "tools": [
+          "read_file",
+          "list_dir",
+          "grep_search"
+        ],
+        "maxSteps": 25,
+        "prompt": "You review code. Read what matters before you judge it. Report real problems first, each with its file and line, what goes wrong, and when. Say so when you find none. You cannot change files."
+      }
+    ]
+  }
+}

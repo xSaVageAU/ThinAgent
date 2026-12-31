@@ -1,0 +1,17 @@
+{
+  "id": "core.model-picker",
+  "name": "Model Picker",
+  "version": "0.1.0",
+  "description": "The button under the message box for browsing models and choosing one.",
+  "apiVersion": "0",
+  "settingsPage": "models",
+  "ui": {
+    "entry": "ui/index.js"
+  },
+  "consumes": [
+    {
+      "interface": "llm.provider",
+      "version": 2
+    }
+  ]
+}

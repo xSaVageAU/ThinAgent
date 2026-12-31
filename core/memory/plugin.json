@@ -1,0 +1,34 @@
+{
+  "id": "core.memory",
+  "name": "Memory",
+  "version": "0.1.0",
+  "description": "Notes the agent keeps between chats, for you and for each project.",
+  "apiVersion": "0",
+  "settingsPage": "memory",
+  "ui": {
+    "entry": "ui/index.js"
+  },
+  "provides": [
+    {
+      "interface": "tools.provider",
+      "version": 1,
+      "description": "Save, read, search, and delete persistent memories"
+    },
+    {
+      "interface": "agent.beforeTurn",
+      "version": 1,
+      "priority": 50
+    }
+  ],
+  "contributes": {
+    "settings": [
+      {
+        "key": "autoSaveGuidance",
+        "type": "bool",
+        "label": "Encourage saving memories",
+        "description": "Instruct the agent to proactively save durable learnings, gotchas, and user preferences.",
+        "default": true
+      }
+    ]
+  }
+}
