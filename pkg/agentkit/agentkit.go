@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/thinagent-project/thinagent/pkg/contracts"
 	"github.com/thinagent-project/thinagent/pkg/sdk"
@@ -349,8 +350,9 @@ func (l *Loop) Run(ctx context.Context, msgs []contracts.ChatMessage) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			started := time.Now()
 			out := l.callTool(ctx, tc)
-			l.recordCall(tc, out)
+			l.recordCall(tc, out, time.Since(started))
 			msgs = append(msgs, contracts.ChatMessage{Role: "tool", ToolCallID: tc.ID, Content: out.Output})
 		}
 

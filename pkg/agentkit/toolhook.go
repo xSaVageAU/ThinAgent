@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"strings"
+	"time"
 
 	"github.com/thinagent-project/thinagent/pkg/contracts"
 	"github.com/thinagent-project/thinagent/pkg/sdk"
@@ -53,7 +54,7 @@ const (
 	maxStepOutput = 600 // characters of each one's output
 )
 
-func (l *Loop) recordCall(tc contracts.ToolCall, res contracts.ToolCallResult) {
+func (l *Loop) recordCall(tc contracts.ToolCall, res contracts.ToolCallResult, took time.Duration) {
 	sum := sha256.Sum256([]byte(res.Output))
 	out := res.Output
 	if r := []rune(out); len(r) > maxStepOutput {
@@ -61,7 +62,7 @@ func (l *Loop) recordCall(tc contracts.ToolCall, res contracts.ToolCallResult) {
 	}
 	l.calls = append(l.calls, contracts.StepCall{
 		Step: l.step, Name: tc.Function.Name, Arguments: tc.Function.Arguments,
-		IsError: res.IsError, Output: out, OutputHash: hex.EncodeToString(sum[:8]),
+		IsError: res.IsError, Output: out, OutputHash: hex.EncodeToString(sum[:8]), MS: took.Milliseconds(),
 	})
 	if n := len(l.calls); n > maxStepCalls {
 		l.calls = append([]contracts.StepCall(nil), l.calls[n-maxStepCalls:]...)

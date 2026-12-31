@@ -106,6 +106,7 @@ type StepCall struct {
 	Output    string `json:"output,omitempty"` // the beginning only
 	// OutputHash is the same for two calls with the same complete output.
 	OutputHash string `json:"outputHash"`
+	MS         int64  `json:"ms,omitempty"` // how long it took
 }
 
 // StepNote is a note given to the agent after a step.

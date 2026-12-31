@@ -684,7 +684,8 @@ folders. With the plugin disabled nothing checks shell commands and the folders 
 return the same results, and for a row of failures. On such a sign, and every 25 steps without one, the
 same judge is asked whether the agent is stuck; it sees the calls and whether each failed or repeated a
 result, not the output. A stuck agent gets a note. If it is still stuck after two notes, the run is
-stopped. Without a judge, only the signs count; and twelve repeats in a row count whatever the judge says.
+stopped. Without a judge, only the signs count; and twelve quick repeats in a row count whatever
+the judge says. A repeated call that takes ten seconds or more is likely a wait, so only the judge can count it.
 `TestProgressEval` runs a judge over labelled runs.
 
 It is a safety net, not a sandbox. It sees a command, not what a script behind it does; the fixed
