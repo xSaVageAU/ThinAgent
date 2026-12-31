@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -534,6 +535,67 @@ func TestAgentToolCallLoop(t *testing.T) {
 	}
 	if finalText.String() != "The file says secret-value-42." {
 		t.Fatalf("unexpected final text: %q", finalText.String())
+	}
+}
+
+// A run that uses up its steps says so, to the user at once and to the model on
+// the next turn; it must not look like a finished reply.
+func TestStepLimitIsNotSilent(t *testing.T) {
+	var mu sync.Mutex
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/chat/completions") {
+			http.NotFound(w, r)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		bodies = append(bodies, string(b))
+		mu.Unlock()
+		fmt.Fprint(w, `data: {"model":"m","choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","type":"function","function":{"name":"list_dir","arguments":"{}"}}]}}]}`+"\n\ndata: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	store := memStore{"plugin.core.provider.openrouter.baseUrl": srv.URL, "plugin.core.provider.openrouter.model": "m"}
+	secs := memSecrets{}
+	_ = secs.Set("core.provider.openrouter", "apiKey", "sk-test-key")
+	h := NewHost(nil, coreExceptA2A(), t.TempDir(), Deps{Settings: store.all, SetSetting: store.set, Secrets: secs})
+	h.Start()
+	defer h.Stop()
+
+	run := func(messages ...map[string]any) string {
+		var chunks strings.Builder
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		id := fmt.Sprintf("limit-%d", len(messages))
+		if _, err := h.CallRoleStream(ctx, "agent.runner", "agent.run", id, map[string]any{
+			"streamId": id,
+			"project":  map[string]any{"id": "p1", "name": "Demo", "rootPath": t.TempDir()},
+			"agent":    map[string]any{"id": "a", "name": "A", "prompt": "Hi.", "tools": []string{"*"}, "maxSteps": 2},
+			"session":  map[string]any{"id": "s1", "messages": messages},
+		}, func(raw json.RawMessage) {
+			mu.Lock()
+			defer mu.Unlock()
+			chunks.Write(raw)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		return chunks.String()
+	}
+
+	user := map[string]any{"id": "m1", "role": "user", "text": "look around"}
+	out := run(user)
+	if len(bodies) != 2 || !strings.Contains(out, "step limit reached (2)") || !strings.Contains(out, `"key":"stopped","value":"maxSteps"`) {
+		t.Fatalf("%d calls, chunks: %s", len(bodies), out)
+	}
+	if strings.Contains(bodies[0], "was cut off") {
+		t.Fatal("the first turn already says it was cut off")
+	}
+	run(user, map[string]any{"id": "m2", "role": "assistant", "text": "Looking.", "meta": map[string]any{"stopped": "maxSteps"}},
+		map[string]any{"id": "m3", "role": "user", "text": "why did you stop?"})
+	if !strings.Contains(bodies[2], "Your previous reply was cut off by the app") {
+		t.Fatalf("the model is not told: %s", bodies[2])
 	}
 }
 

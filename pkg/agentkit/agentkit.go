@@ -232,6 +232,10 @@ func (t Toolset) Call(ctx context.Context, host *sdk.Host, req contracts.ToolCal
 
 // ---- The loop ----
 
+// DefaultMaxSteps is a stop for a model that keeps calling tools without end, set
+// well above what real work needs.
+const DefaultMaxSteps = 100
+
 // Loop is one agent.run: it streams parts to core on the run's stream and
 // accumulates usage for the final meta.
 type Loop struct {
@@ -239,7 +243,7 @@ type Loop struct {
 	Streams *Streams
 	Req     contracts.RunRequest
 
-	// MaxSteps bounds the LLM calls of one run (default 15).
+	// MaxSteps bounds the LLM calls of one run (default DefaultMaxSteps).
 	MaxSteps int
 	// Provider and Model choose the llm.provider plugin and its model. Empty uses
 	// the selected provider and its current model.
@@ -256,6 +260,7 @@ type Loop struct {
 	steps       int
 	contextUsed int    // prompt tokens of the last main-loop LLM call
 	upstream    string // upstream server of the last LLM call, if reported
+	stopped     string // see contracts.MetaStopped
 }
 
 // ProjectRoot returns the run's project folder, or "".
@@ -279,7 +284,7 @@ func (l *Loop) nextPartID() string {
 func (l *Loop) Run(ctx context.Context, msgs []contracts.ChatMessage) error {
 	maxSteps := l.MaxSteps
 	if maxSteps <= 0 {
-		maxSteps = 15
+		maxSteps = DefaultMaxSteps
 	}
 	for step := 0; step < maxSteps; step++ {
 		if ctx.Err() != nil {
@@ -314,7 +319,29 @@ func (l *Loop) Run(ctx context.Context, msgs []contracts.ChatMessage) error {
 			msgs = append(msgs, contracts.ChatMessage{Role: "tool", ToolCallID: tc.ID, Content: out.Output})
 		}
 	}
+	// The model still wanted to go on, so say that this is not the end of its answer.
+	l.stopped = contracts.StoppedMaxSteps
+	l.emit(contracts.RunChunk{Type: contracts.ChunkPartAdded, Part: &contracts.Part{
+		ID:   l.nextPartID(),
+		Type: contracts.PartNotice,
+		Text: "The response is incomplete. Send a message to continue. The limit can be changed in Settings > Agents > Maximum steps.",
+		Data: contracts.NoticeData{Title: fmt.Sprintf("Stopped: step limit reached (%d)", maxSteps), Status: contracts.NoticeError}.Map(),
+	}})
 	return nil
+}
+
+// StoppedNote tells the model that its previous reply was cut off by the step
+// limit, which it cannot see for itself; "" when it was not. For a tail note.
+func StoppedNote(sess contracts.Session) string {
+	for i := len(sess.Messages) - 1; i >= 0; i-- {
+		if m := sess.Messages[i]; m.Role == "assistant" {
+			if m.Meta[contracts.MetaStopped] == contracts.StoppedMaxSteps {
+				return "Your previous reply was cut off by the app: it reached the maximum number of steps for one reply before you had finished."
+			}
+			return ""
+		}
+	}
+	return ""
 }
 
 // complete streams one llm.complete call into text and reasoning parts.
@@ -425,6 +452,9 @@ func (l *Loop) Finish() contracts.RunResult {
 		l.emit(contracts.RunChunk{Type: contracts.ChunkMeta, Key: contracts.MetaUpstream, Value: l.upstream})
 	}
 	l.emit(contracts.RunChunk{Type: contracts.ChunkMeta, Key: contracts.MetaSteps, Value: l.steps})
+	if l.stopped != "" {
+		l.emit(contracts.RunChunk{Type: contracts.ChunkMeta, Key: contracts.MetaStopped, Value: l.stopped})
+	}
 	return contracts.RunResult{OK: true, Model: l.model, Steps: l.steps}
 }
 

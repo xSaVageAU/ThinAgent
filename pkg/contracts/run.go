@@ -285,7 +285,11 @@ const (
 	MetaRunner    = "runner"    // plugin id of the engine (agent.runner)
 	MetaAgent     = "agent"     // agent id
 	MetaAgentName = "agentName" // the agent's name at the time
+	MetaStopped   = "stopped"   // why the run ended before the agent was done: StoppedMaxSteps
 )
+
+// StoppedMaxSteps is the MetaStopped value of a run that used up its steps.
+const StoppedMaxSteps = "maxSteps"
 
 // Map converts d to the generic form stored in Part.Data.
 func (d NoticeData) Map() map[string]any { return toMap(d) }

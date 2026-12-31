@@ -22,8 +22,6 @@ import (
 	"github.com/thinagent-project/thinagent/pkg/sdk"
 )
 
-const defaultMaxSteps = 15
-
 // fallback is used when a run names no agent.
 var fallback = contracts.Agent{
 	ID:     "default",
@@ -96,15 +94,11 @@ func run(ctx context.Context, host *sdk.Host, req contracts.RunRequest) (any, er
 	if ag == nil {
 		ag = &fallback
 	}
-	maxSteps := ag.MaxSteps
-	if maxSteps <= 0 {
-		maxSteps = defaultMaxSteps
-	}
 	loop := &agentkit.Loop{
 		Host:     host,
 		Streams:  &streams,
 		Req:      req,
-		MaxSteps: maxSteps,
+		MaxSteps: ag.MaxSteps,
 		Provider: ag.Provider,
 		Model:    ag.Model,
 	}
@@ -162,6 +156,7 @@ func run(ctx context.Context, host *sdk.Host, req contracts.RunRequest) (any, er
 			notes = append(notes, "Today's date is now "+today()+".")
 		}
 	}
+	notes = append(notes, agentkit.StoppedNote(sess))
 	if mark := (promptAgent{Key: promptKey(ag), Date: today()}); mark != built {
 		agentkit.SetSessionMeta(ctx, host, &sess, contracts.SessionMetaPromptAgent, map[string]any{"key": mark.Key, "date": mark.Date})
 	}

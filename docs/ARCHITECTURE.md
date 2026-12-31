@@ -444,6 +444,9 @@ Data shapes written by a runner and read elsewhere:
   `durationMs`.
 - Assistant message `meta.runner`, `meta.agent`, `meta.agentName`: the engine and the agent that
   produced the reply. Written by core.
+- Assistant message `meta.stopped`: `maxSteps` when the run used up its steps (the agent's Maximum
+  steps, 100 by default) while the model still wanted to call tools. `pkg/agentkit` also adds a notice
+  to the reply, and `core.agent` tells the model on the next turn, since it cannot know otherwise.
 - Session `meta.systemPromptSnapshot`: the first turn's system prompt, reused byte for byte so
   provider prompt caches keep working.
 - Session `meta.promptAgent`: which agent, and which version of it, the frozen prompt was built for.
