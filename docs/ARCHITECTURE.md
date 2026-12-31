@@ -186,7 +186,7 @@ stay in place.
 | Plugin | Settings page | Provides | UI |
 |---|---|---|---|
 | `core.agent` | Agents | `agent.runner`, the engine. Runs whichever agent it is given: builds the prompt from the agent's instructions, the date, and the project's folders with each folder's `AGENTS.md` (or `CLAUDE.md`); offers the agent's tools; runs the `agent.beforeTurn`, `tool.beforeCall`, and `agent.afterStep` hooks; freezes the system prompt per session and agent; stores tail notes; compacts on `/compact` or near the context limit, also in the middle of a run; has no step limit (see [Long runs](#long-runs)). Loop from `pkg/agentkit`. Contributes the agents Coding and Chat | — |
-| `core.provider.openrouter` | Models | `llm.provider`. OpenRouter streaming, tool calls, model catalogue, usage and cost. Keeps each chat on one upstream provider (`session_id`), skips providers without cached-input pricing or below an uptime floor, and reports which upstream answered. Also `decision.provider`, through OpenRouter's alpha decisions endpoint (default model `typesafe/jev-1.14`) | — |
+| `core.provider.openrouter` | Models | `llm.provider`. OpenRouter streaming, tool calls, model catalogue, usage and cost. Keeps each chat on one upstream provider (`session_id`), skips providers without cached-input pricing or below an uptime floor, and reports which upstream answered. Also `decision.provider`, through OpenRouter's alpha decisions endpoint (default model `typesafe/jev-1.14`). The API key is entered by hand or comes from [sign-in](#openrouter-sign-in) | Sign-in button below the API key field |
 | `core.model-picker` | Models | — | Composer model picker across every `llm.provider`: catalogues, favorites, choosing the model and provider |
 | `core.tools.dev` | Tools | `tools.provider`. `read_file`, `write_file`, `edit_file`, `list_dir`, `grep_search`, `run_shell`. Every tool refuses without a project; file tools stay inside its folders unless a `tool.beforeCall` handler approved the call. `run_shell` only starts in the main folder: the command itself is not confined | — |
 | `core.tools.web` | Tools | `tools.provider`. `web_search` (Tavily or Brave Search, API key in its settings) and `web_fetch` (a page's readable text; local and private-network addresses refused unless allowed) | — |
@@ -496,6 +496,15 @@ runs of the session:
 `core.model-picker` lists every running provider, calls `models.list`, and on selection calls
 `models.select` and `api.services.select`. A provider may `ui.emit` `models.updated {sort?}` when a
 background catalogue refresh lands; the picker listens for it.
+
+#### OpenRouter sign-in
+
+`core/openrouter/signin.go` is OpenRouter's OAuth PKCE flow. `auth.start` opens the browser and returns;
+OpenRouter sends the user back to `http://localhost:<free port>/callback`, and the code from there is
+exchanged for an ordinary API key, saved as the `apiKey` secret in place of the previous one. The port is
+open only while a sign-in waits, 10 minutes at most. The UI reads `auth.status` when `auth.changed` is
+emitted, and `auth.cancel` ends the wait. Sign-in is offered only while the base URL is OpenRouter's.
+Clearing the key does not revoke it at OpenRouter.
 
 **`decision.provider`** (`pkg/contracts/decision.go`). `decisions.decide DecideRequest {model?, state,
 questions, zeroRetention?, sessionId?}` → `DecideResult {model, answers, cost?}`. Each question is

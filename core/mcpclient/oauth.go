@@ -16,7 +16,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/oauth2"
-	"golang.org/x/sys/windows"
 
 	"github.com/thinagent-project/thinagent/pkg/sdk"
 )
@@ -248,14 +247,7 @@ func (t *tokens) Token() (*oauth2.Token, error) {
 // ---- The browser ----
 
 // openBrowser is replaced in tests.
-var openBrowser = func(address string) error {
-	verb, _ := windows.UTF16PtrFromString("open")
-	target, err := windows.UTF16PtrFromString(address)
-	if err != nil {
-		return err
-	}
-	return windows.ShellExecute(0, verb, target, nil, nil, windows.SW_SHOWNORMAL)
-}
+var openBrowser = sdk.OpenBrowser
 
 // callback receives the browser when it returns from the authorization server.
 type callback struct {

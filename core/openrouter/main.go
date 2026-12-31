@@ -92,6 +92,16 @@ func handle(ctx context.Context, host *sdk.Host, method string, params json.RawM
 			return nil, err
 		}
 		return map[string]any{}, nil
+	case "auth.status":
+		return signIns.status(host), nil
+	case "auth.start":
+		if err := signIns.start(host); err != nil {
+			return nil, err
+		}
+		return signIns.status(host), nil
+	case "auth.cancel":
+		signIns.cancel()
+		return signIns.status(host), nil
 	default:
 		return nil, &rpc.Error{Code: -32601, Message: "unknown method: " + method}
 	}
@@ -141,6 +151,8 @@ func getSettingFloat(host *sdk.Host, key string, def float64) float64 {
 	}
 	return def
 }
+
+var errNoAPIKey = errors.New("OpenRouter API key is not set. Sign in or add a key in Settings > Models.")
 
 func readAPIKey(host *sdk.Host) (string, error) {
 	var sec struct {
@@ -512,7 +524,7 @@ func complete(ctx context.Context, host *sdk.Host, req contracts.CompleteRequest
 		return contracts.CompleteResult{}, err
 	}
 	if apiKey == "" {
-		return contracts.CompleteResult{}, errors.New("OpenRouter API key is not set. Add it in Plugins → OpenRouter.")
+		return contracts.CompleteResult{}, errNoAPIKey
 	}
 
 	model := strings.TrimSpace(req.Model)

@@ -5,6 +5,9 @@
   "description": "OpenRouter model provider.",
   "apiVersion": "0",
   "settingsPage": "models",
+  "ui": {
+    "entry": "ui/index.js"
+  },
   "offNote": "Models will be unavailable unless another model provider is enabled.",
   "provides": [
     {

@@ -38,7 +38,7 @@ func decide(ctx context.Context, host *sdk.Host, req contracts.DecideRequest) (c
 		return contracts.DecideResult{}, err
 	}
 	if apiKey == "" {
-		return contracts.DecideResult{}, errors.New("OpenRouter API key is not set. Add it in Plugins → OpenRouter.")
+		return contracts.DecideResult{}, errNoAPIKey
 	}
 	if strings.TrimSpace(req.Model) == "" {
 		req.Model = defaultDecisionModel
