@@ -29,6 +29,9 @@ type NoticeData struct {
 	Title       string `json:"title"`
 	Status      string `json:"status,omitempty"`      // NoticeRunning | NoticeDone | NoticeError
 	DetailLabel string `json:"detailLabel,omitempty"` // toggle text for the detail, e.g. "Show summary"
+	// AgentNote is a message from the app to the agent, given at this point of the
+	// reply. History rebuilds repeat it there, so the agent knows what happened.
+	AgentNote string `json:"agentNote,omitempty"`
 }
 
 // Part is one typed piece of a message.
@@ -165,7 +168,7 @@ const (
 
 // ---- Context checkpoints (written and read by runners) ----
 
-// CheckpointData is the Data of a "text" part that compacts a conversation:
+// CheckpointData is the Data of a "notice" part that compacts a conversation:
 // the part's text shows the summary, and runners rebuilding history start from
 // the last checkpoint. Messages before it stay stored and rendered.
 //
@@ -178,6 +181,9 @@ type CheckpointData struct {
 	Summary    string `json:"summary"`
 	KeepFrom   string `json:"keepFrom,omitempty"` // id of the first message kept verbatim
 	Command    bool   `json:"command,omitempty"`  // U was a /compact request, not a turn
+	// Resume is set when the reply was compacted while the agent was working on
+	// it: the summary also covers the part of C before the checkpoint.
+	Resume bool `json:"resume,omitempty"`
 }
 
 // Map converts d to the generic form stored in Part.Data.
@@ -285,11 +291,7 @@ const (
 	MetaRunner    = "runner"    // plugin id of the engine (agent.runner)
 	MetaAgent     = "agent"     // agent id
 	MetaAgentName = "agentName" // the agent's name at the time
-	MetaStopped   = "stopped"   // why the run ended before the agent was done: StoppedMaxSteps
 )
-
-// StoppedMaxSteps is the MetaStopped value of a run that used up its steps.
-const StoppedMaxSteps = "maxSteps"
 
 // Map converts d to the generic form stored in Part.Data.
 func (d NoticeData) Map() map[string]any { return toMap(d) }

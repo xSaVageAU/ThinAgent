@@ -19,8 +19,6 @@ type Agent struct {
 	// Tools are the tools the agent may use: "*" for all, a tools.provider plugin
 	// id for all of that plugin's tools, or a tool name.
 	Tools []string `json:"tools"`
-	// MaxSteps bounds the model calls of one turn; 0 uses the engine's default.
-	MaxSteps int `json:"maxSteps,omitempty"`
 	// Tab makes this the default agent of a tab, "chats" or "projects", until the
 	// user picks another.
 	Tab string `json:"tab,omitempty"`

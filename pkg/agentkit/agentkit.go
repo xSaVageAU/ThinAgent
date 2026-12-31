@@ -140,6 +140,11 @@ func History(sess contracts.Session, systemPrompt string) []contracts.ChatMessag
 					Function: contracts.ToolCallFunction{Name: d.Name, Arguments: args},
 				})
 				curResults = append(curResults, contracts.ChatMessage{Role: "tool", ToolCallID: callID, Content: output})
+			case contracts.PartNotice:
+				if note, _ := p.Data["agentNote"].(string); note != "" {
+					flush()
+					out = append(out, appMessage(note))
+				}
 			}
 		}
 		flush()
@@ -232,10 +237,6 @@ func (t Toolset) Call(ctx context.Context, host *sdk.Host, req contracts.ToolCal
 
 // ---- The loop ----
 
-// DefaultMaxSteps is a stop for a model that keeps calling tools without end, set
-// well above what real work needs.
-const DefaultMaxSteps = 100
-
 // Loop is one agent.run: it streams parts to core on the run's stream and
 // accumulates usage for the final meta.
 type Loop struct {
@@ -243,8 +244,6 @@ type Loop struct {
 	Streams *Streams
 	Req     contracts.RunRequest
 
-	// MaxSteps bounds the LLM calls of one run (default DefaultMaxSteps).
-	MaxSteps int
 	// Provider and Model choose the llm.provider plugin and its model. Empty uses
 	// the selected provider and its current model.
 	Provider, Model string
@@ -253,14 +252,26 @@ type Loop struct {
 	// BeforeToolCall may replace a tool call or adjust its request; see
 	// ToolHook. Return handled=true to skip calling the tool.
 	BeforeToolCall func(ctx context.Context, req *contracts.ToolCallRequest) (contracts.ToolCallResult, bool)
+	// AfterStep runs after each step's tool calls; see StepHook. note is passed to
+	// the agent before it goes on; a non-empty stop ends the run.
+	AfterStep func(ctx context.Context, step int) (note, stop string)
+	// Compaction keeps a long run within the model's context window: once
+	// ContextLimit tokens are used, Recompact returns the messages to go on with.
+	// See Loop.Compact and Loop.Reply. 0 or nil never compacts.
+	ContextLimit int
+	Recompact    func(ctx context.Context) ([]contracts.ChatMessage, error)
 
+	mu    sync.Mutex
+	reply contracts.Message // the parts emitted so far
+
+	calls       []contracts.StepCall // the latest finished tool calls
+	step        int                  // model calls of the main loop so far
 	parts       int
 	usage       contracts.Usage
 	model       string
 	steps       int
 	contextUsed int    // prompt tokens of the last main-loop LLM call
 	upstream    string // upstream server of the last LLM call, if reported
-	stopped     string // see contracts.MetaStopped
 }
 
 // ProjectRoot returns the run's project folder, or "".
@@ -271,7 +282,47 @@ func (l *Loop) ProjectRoot() string {
 	return l.Req.Project.RootPath
 }
 
-func (l *Loop) emit(c contracts.RunChunk) { _ = l.Host.EmitStream(l.Req.StreamID, c) }
+func (l *Loop) emit(c contracts.RunChunk) {
+	l.record(c)
+	_ = l.Host.EmitStream(l.Req.StreamID, c)
+}
+
+// record applies a chunk to the loop's own copy of the reply.
+func (l *Loop) record(c contracts.RunChunk) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	find := func(id string) *contracts.Part {
+		for i := len(l.reply.Parts) - 1; i >= 0; i-- {
+			if l.reply.Parts[i].ID == id {
+				return &l.reply.Parts[i]
+			}
+		}
+		return nil
+	}
+	switch c.Type {
+	case contracts.ChunkPartAdded:
+		if c.Part != nil {
+			l.reply.Parts = append(l.reply.Parts, *c.Part)
+		}
+	case contracts.ChunkPartDelta:
+		if p := find(c.PartID); p != nil {
+			p.Text += c.Delta
+		}
+	case contracts.ChunkPartUpdated:
+		if c.Part != nil {
+			if p := find(c.Part.ID); p != nil {
+				*p = *c.Part
+			}
+		}
+	}
+}
+
+// Reply returns the assistant message as streamed so far.
+func (l *Loop) Reply() contracts.Message {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return contracts.Message{ID: "current-reply", Role: "assistant", Parts: append([]contracts.Part(nil), l.reply.Parts...)}
+}
 
 func (l *Loop) nextPartID() string {
 	l.parts++
@@ -279,69 +330,122 @@ func (l *Loop) nextPartID() string {
 }
 
 // Run calls the selected llm.provider with msgs, executes the tool calls it
-// asks for, and repeats until the model answers without tools or MaxSteps is
-// reached. Text and reasoning stream into parts as they arrive.
+// asks for, and repeats until the model answers without tools. There is no limit
+// on the number of steps: AfterStep decides when a run should not go on. Text and
+// reasoning stream into parts as they arrive.
 func (l *Loop) Run(ctx context.Context, msgs []contracts.ChatMessage) error {
-	maxSteps := l.MaxSteps
-	if maxSteps <= 0 {
-		maxSteps = DefaultMaxSteps
-	}
-	for step := 0; step < maxSteps; step++ {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		l.steps = step + 1
-		resp, err := l.complete(ctx, msgs)
+	nextCompact := 0 // the first step after which compacting is worth trying
+	for {
+		resp, err := l.modelCall(ctx, msgs)
 		if err != nil {
 			return err
-		}
-		if resp.Model != "" {
-			l.model = resp.Model
-		}
-		if resp.Upstream != "" {
-			l.upstream = resp.Upstream
-		}
-		if resp.Usage != nil {
-			l.usage.Add(resp.Usage)
-			if pt, ok := resp.Usage["prompt_tokens"].(float64); ok && pt > 0 {
-				l.contextUsed = int(pt)
-			}
 		}
 		if len(resp.ToolCalls) == 0 {
 			return nil
 		}
+		answered := len(msgs)
 		msgs = append(msgs, contracts.ChatMessage{Role: "assistant", Content: resp.Content, ToolCalls: resp.ToolCalls})
 		for _, tc := range resp.ToolCalls {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			out := l.callTool(ctx, tc)
+			l.recordCall(tc, out)
 			msgs = append(msgs, contracts.ChatMessage{Role: "tool", ToolCallID: tc.ID, Content: out.Output})
 		}
-	}
-	// The model still wanted to go on, so say that this is not the end of its answer.
-	l.stopped = contracts.StoppedMaxSteps
-	l.emit(contracts.RunChunk{Type: contracts.ChunkPartAdded, Part: &contracts.Part{
-		ID:   l.nextPartID(),
-		Type: contracts.PartNotice,
-		Text: "The response is incomplete. Send a message to continue. The limit can be changed in Settings > Agents > Maximum steps.",
-		Data: contracts.NoticeData{Title: fmt.Sprintf("Stopped: step limit reached (%d)", maxSteps), Status: contracts.NoticeError}.Map(),
-	}})
-	return nil
-}
 
-// StoppedNote tells the model that its previous reply was cut off by the step
-// limit, which it cannot see for itself; "" when it was not. For a tail note.
-func StoppedNote(sess contracts.Session) string {
-	for i := len(sess.Messages) - 1; i >= 0; i-- {
-		if m := sess.Messages[i]; m.Role == "assistant" {
-			if m.Meta[contracts.MetaStopped] == contracts.StoppedMaxSteps {
-				return "Your previous reply was cut off by the app: it reached the maximum number of steps for one reply before you had finished."
+		if l.AfterStep != nil {
+			note, stop := l.AfterStep(ctx, l.step)
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
-			return ""
+			if stop != "" {
+				return l.wrapUp(ctx, msgs, stop)
+			}
+			if note != "" {
+				l.tell("Agent redirected", contracts.NoticeDone, note, note)
+				msgs = append(msgs, appMessage(note))
+			}
+		}
+
+		if l.Recompact != nil && l.ContextLimit > 0 && l.step >= nextCompact && l.contextAfter(msgs, answered) >= l.ContextLimit {
+			// Not again right away: a failure, or a prompt that is large by itself,
+			// would otherwise compact after every step.
+			nextCompact = l.step + 5
+			fresh, err := l.Recompact(ctx)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err == nil && len(fresh) > 0 {
+				msgs = fresh
+			}
 		}
 	}
-	return ""
+}
+
+// modelCall is one step's model call, counted in the run's totals.
+func (l *Loop) modelCall(ctx context.Context, msgs []contracts.ChatMessage) (contracts.CompleteResult, error) {
+	if ctx.Err() != nil {
+		return contracts.CompleteResult{}, ctx.Err()
+	}
+	l.step++
+	l.steps++
+	resp, err := l.complete(ctx, msgs)
+	if err != nil {
+		return resp, err
+	}
+	if resp.Model != "" {
+		l.model = resp.Model
+	}
+	if resp.Upstream != "" {
+		l.upstream = resp.Upstream
+	}
+	if resp.Usage != nil {
+		l.usage.Add(resp.Usage)
+		if pt, ok := resp.Usage["prompt_tokens"].(float64); ok && pt > 0 {
+			l.contextUsed = int(pt)
+		}
+	}
+	return resp, nil
+}
+
+// wrapUp ends a run early: the agent is told why and gets one last call to report
+// to the user. Tools stay in the request, so the provider's prompt cache still
+// applies, but calls to them are not made.
+func (l *Loop) wrapUp(ctx context.Context, msgs []contracts.ChatMessage, reason string) error {
+	note := "The app has ended this run: " + reason + " Do not call any more tools. Tell the user what you finished, what is unfinished, what got in the way, and what you suggest next."
+	l.tell("Run stopped", contracts.NoticeError, reason, note)
+	_, err := l.modelCall(ctx, append(msgs, appMessage(note)))
+	return err
+}
+
+// tell adds a notice for the user that also carries a message to the agent.
+func (l *Loop) tell(title, status, detail, note string) {
+	data := contracts.NoticeData{Title: title, Status: status, AgentNote: note}
+	l.emit(contracts.RunChunk{Type: contracts.ChunkPartAdded, Part: &contracts.Part{ID: l.nextPartID(), Type: contracts.PartNotice, Text: detail, Data: data.Map()}})
+}
+
+// appMessage is a message from the app to the agent; SourceRules explains the mark.
+func appMessage(note string) contracts.ChatMessage {
+	return contracts.ChatMessage{Role: "user", Content: appMark + "\n" + note}
+}
+
+// contextAfter estimates the tokens the next request will use: what the last one
+// used, plus the messages added since (from index `from`), at 4 characters each.
+func (l *Loop) contextAfter(msgs []contracts.ChatMessage, from int) int {
+	if l.contextUsed == 0 {
+		from = 0 // the provider does not report usage
+	}
+	chars := 0
+	for _, m := range msgs[from:] {
+		if s, ok := m.Content.(string); ok {
+			chars += len(s)
+		}
+		for _, tc := range m.ToolCalls {
+			chars += len(tc.Function.Arguments)
+		}
+	}
+	return l.contextUsed + chars/4
 }
 
 // complete streams one llm.complete call into text and reasoning parts.
@@ -452,9 +556,6 @@ func (l *Loop) Finish() contracts.RunResult {
 		l.emit(contracts.RunChunk{Type: contracts.ChunkMeta, Key: contracts.MetaUpstream, Value: l.upstream})
 	}
 	l.emit(contracts.RunChunk{Type: contracts.ChunkMeta, Key: contracts.MetaSteps, Value: l.steps})
-	if l.stopped != "" {
-		l.emit(contracts.RunChunk{Type: contracts.ChunkMeta, Key: contracts.MetaStopped, Value: l.stopped})
-	}
 	return contracts.RunResult{OK: true, Model: l.model, Steps: l.steps}
 }
 

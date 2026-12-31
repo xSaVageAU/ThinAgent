@@ -5,6 +5,7 @@ const QUESTIONS = {
     fits_request: "matches request",
     needs_permission: "requires permission",
     unsafe: "unsafe",
+    stuck: "no progress",
 };
 
 export function activate(api) {
@@ -42,16 +43,16 @@ export function activate(api) {
             item.className = "ov-item" + (c.allowed ? "" : " blocked");
             const mark = document.createElement("span");
             mark.className = "ov-mark";
-            mark.textContent = c.allowed ? "✓" : "✕";
-            mark.title = c.allowed ? "Allowed" : "Blocked";
+            mark.textContent = c.outcome === "Redirected" ? "↻" : c.allowed ? "✓" : "✕";
+            mark.title = c.outcome ? c.outcome : c.allowed ? "Allowed" : "Blocked";
             const action = document.createElement("span");
             action.className = "ov-action";
             action.textContent = c.action || c.tool;
-            action.title = `${c.tool}: ${c.action}`;
+            action.title = c.outcome ? c.action : `${c.tool}: ${c.action}`;
             const note = document.createElement("span");
             note.className = "ov-note";
             const time = c.ms ? `${(c.ms / 1000).toFixed(1)}s` : "fixed rule";
-            note.textContent = c.allowed ? `Allowed · ${time}` : `Blocked: ${c.reason} · ${time}`;
+            note.textContent = c.outcome ? `${c.outcome} · ${time}` : c.allowed ? `Allowed · ${time}` : `Blocked: ${c.reason} · ${time}`;
             note.title = [
                 ...Object.entries(c.scores ?? {}).map(([k, v]) => `${QUESTIONS[k] ?? k}: ${Math.round(v * 100)}%`),
                 c.model ?? "",

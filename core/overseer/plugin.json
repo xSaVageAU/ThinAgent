@@ -2,10 +2,10 @@
   "id": "core.overseer",
   "name": "Overseer",
   "version": "0.1.0",
-  "description": "Reviews tool calls before execution and blocks unsafe actions.",
+  "description": "Reviews tool calls before execution and stops runs that make no progress.",
   "apiVersion": "0",
   "settingsPage": "tools",
-  "offNote": "Shell commands will run without review. File access will be limited to project folders.",
+  "offNote": "Shell commands will run without review, and stalled runs will not be detected. File access will be limited to project folders.",
   "ui": {
     "entry": "ui/index.js"
   },
@@ -15,6 +15,10 @@
       "version": 1,
       "priority": 10,
       "required": true
+    },
+    {
+      "interface": "agent.afterStep",
+      "version": 1
     }
   ],
   "consumes": [
@@ -31,6 +35,13 @@
   ],
   "contributes": {
     "settings": [
+      {
+        "key": "progressReview",
+        "type": "bool",
+        "label": "Detect stalled runs",
+        "description": "Redirect agents that repeat themselves or keep failing, and stop the run if there is still no progress.",
+        "default": true
+      },
       {
         "key": "checker",
         "type": "enum",

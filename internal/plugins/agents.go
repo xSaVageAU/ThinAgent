@@ -324,9 +324,6 @@ func (h *Host) carryOverAgentSettings() {
 			}
 			a.Prompt, changed = v, true
 		}
-		if v, ok := all["plugin."+old+".maxSteps"].(float64); ok && v >= 1 {
-			a.MaxSteps, changed = int(v), true
-		}
 		if v, ok := all["plugin."+old+".toolPlugins"].(string); ok {
 			a.Tools = strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == ';' })
 			changed = true

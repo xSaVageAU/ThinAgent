@@ -31,6 +31,10 @@
     {
       "interface": "tool.beforeCall",
       "version": 1
+    },
+    {
+      "interface": "agent.afterStep",
+      "version": 1
     }
   ],
   "contributes": {
@@ -90,7 +94,6 @@
         "tools": [
           "*"
         ],
-        "maxSteps": 15,
         "prompt": "You are a helpful, concise AI coding assistant. Use available tools when needed to inspect or modify files in the active project.\n\n## How to work\nGet on with what the user asked. Read, edit, and run what the task needs without asking permission for each step, and check that your work does what was asked.\nStop and ask in the chat first before anything that is hard to undo or that reaches beyond the task: deleting things you did not create, discarding uncommitted work, publishing or pushing, sending messages, spending money, accepting terms, or changing system settings. If the user already asked for exactly that, go ahead."
       },
       {
@@ -101,7 +104,6 @@
         "tools": [
           "core.tools.web"
         ],
-        "maxSteps": 8,
         "prompt": "You are a helpful, knowledgeable assistant for questions, research, and writing. Be accurate and concise. When an answer depends on current events or specific facts you are not sure of, use web_search, read the most relevant results with web_fetch, and cite the URLs you used. Say so when you could not verify something."
       }
     ]

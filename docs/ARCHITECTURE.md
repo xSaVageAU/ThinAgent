@@ -164,7 +164,7 @@ the way back from a plugin that makes the app unusable.
 ## Agents
 
 An agent is data (`pkg/contracts/agent.go`): name, description, instructions, tools, model, provider,
-step limit, and an engine. The engine is the `agent.runner` plugin that runs it; empty means the
+and an engine. The engine is the `agent.runner` plugin that runs it; empty means the
 selected one. Tools are `"*"`, a `tools.provider` plugin's id for all of its tools, or tool names.
 
 Agents come from core plugins, then third-party plugins, then the user (`agents.custom` in the
@@ -185,12 +185,12 @@ stay in place.
 
 | Plugin | Settings page | Provides | UI |
 |---|---|---|---|
-| `core.agent` | Agents | `agent.runner`, the engine. Runs whichever agent it is given: builds the prompt from the agent's instructions, the date, and the project's folders with each folder's `AGENTS.md` (or `CLAUDE.md`); offers the agent's tools; runs the `agent.beforeTurn` and `tool.beforeCall` hooks; freezes the system prompt per session and agent; stores tail notes; compacts on `/compact` or near the context limit. Loop from `pkg/agentkit`. Contributes the agents Coding and Chat | — |
+| `core.agent` | Agents | `agent.runner`, the engine. Runs whichever agent it is given: builds the prompt from the agent's instructions, the date, and the project's folders with each folder's `AGENTS.md` (or `CLAUDE.md`); offers the agent's tools; runs the `agent.beforeTurn`, `tool.beforeCall`, and `agent.afterStep` hooks; freezes the system prompt per session and agent; stores tail notes; compacts on `/compact` or near the context limit, also in the middle of a run; has no step limit (see [Long runs](#long-runs)). Loop from `pkg/agentkit`. Contributes the agents Coding and Chat | — |
 | `core.provider.openrouter` | Models | `llm.provider`. OpenRouter streaming, tool calls, model catalogue, usage and cost. Keeps each chat on one upstream provider (`session_id`), skips providers without cached-input pricing or below an uptime floor, and reports which upstream answered. Also `decision.provider`, through OpenRouter's alpha decisions endpoint (default model `typesafe/jev-1.14`) | — |
 | `core.model-picker` | Models | — | Composer model picker across every `llm.provider`: catalogues, favorites, choosing the model and provider |
 | `core.tools.dev` | Tools | `tools.provider`. `read_file`, `write_file`, `edit_file`, `list_dir`, `grep_search`, `run_shell`. Every tool refuses without a project; file tools stay inside its folders unless a `tool.beforeCall` handler approved the call. `run_shell` only starts in the main folder: the command itself is not confined | — |
 | `core.tools.web` | Tools | `tools.provider`. `web_search` (Tavily or Brave Search, API key in its settings) and `web_fetch` (a page's readable text; local and private-network addresses refused unless allowed) | — |
-| `core.overseer` | Tools | `tool.beforeCall`, required. Checks each tool call before it runs; see [Overseer](#overseer) | Inspector: the chat's checked actions |
+| `core.overseer` | Tools | `tool.beforeCall`, required: checks each tool call before it runs. `agent.afterStep`: redirects or stops a run that makes no progress. See [Overseer](#overseer) | Inspector: the chat's checked actions, redirects, and stops |
 | `core.self-extend` | Tools | `tools.provider` and `agent.beforeTurn`. Plugin guide (including every overridable part and operation), plugin status, file access inside the user plugins directory | — |
 | `core.memory` | Memory | `tools.provider` and `agent.beforeTurn`. Global and project Markdown memories, indexed in the prompt | Inspector |
 | `core.git` | Panels | `git.status`, `git.diff` for its own UI | Inspector: branch, ahead/behind, line stats, diff viewer |
@@ -406,6 +406,7 @@ definer, providers, consumers, and selected provider.
 | `tools.provider` | service, many | `core.tools.dev`, `core.memory`, `core.self-extend`, `core.tools.web` | `core.agent`, `core.session-info` |
 | `agent.beforeTurn` | hook | `core.memory`, `core.self-extend` | `core.agent` |
 | `tool.beforeCall` | hook | `core.overseer` | `core.agent` |
+| `agent.afterStep` | hook | `core.overseer` | `core.agent` |
 | `decision.provider` | service, one | `core.provider.openrouter` | `core.overseer` |
 
 Core defines all of them. `llm.provider` is version 2; the rest are version 1.
@@ -414,7 +415,7 @@ Core defines all of them. `llm.provider` is version 2; the rest are version 1.
 
 **`agent.runner`** (`pkg/contracts/run.go`). For each run core calls `agent.run` `RunRequest
 {streamId, session, project, agent}` on the engine of the session's agent (see [Agents](#agents)). An
-engine follows `agent`: its prompt, tools, model, and step limit; `agent.options` are its own.
+engine follows `agent`: its prompt, tools, and model; `agent.options` are its own.
 The session's last message is the user's new turn. The runner sends `stream.event` chunks (`RunChunk`) on `streamId` and returns when done:
 
 | Chunk `type` | Fields | Effect |
@@ -425,7 +426,7 @@ The session's last message is the user's new turn. The runner sends `stream.even
 | `meta` | `key`, `value` | Sets a key on the assistant message's `meta` |
 
 A part is `{id, type, text, data}`. Core renders `text` (Markdown), `reasoning`, `tool_call`, and
-`notice`. A notice (`NoticeData {title, status: running|done|error, detailLabel?}`) is a system
+`notice`. A notice (`NoticeData {title, status: running|done|error, detailLabel?, agentNote?}`) is a system
 notice about the conversation rather than part of it: a slim row with a status icon, its `text`
 (Markdown) hidden behind a toggle. A reply made only of notices renders without message chrome.
 Other types go to a plugin renderer, or are shown as raw text/JSON. The convention for plugin part
@@ -444,9 +445,6 @@ Data shapes written by a runner and read elsewhere:
   `durationMs`.
 - Assistant message `meta.runner`, `meta.agent`, `meta.agentName`: the engine and the agent that
   produced the reply. Written by core.
-- Assistant message `meta.stopped`: `maxSteps` when the run used up its steps (the agent's Maximum
-  steps, 100 by default) while the model still wanted to call tools. `pkg/agentkit` also adds a notice
-  to the reply, and `core.agent` tells the model on the next turn, since it cannot know otherwise.
 - Session `meta.systemPromptSnapshot`: the first turn's system prompt, reused byte for byte so
   provider prompt caches keep working.
 - Session `meta.promptAgent`: which agent, and which version of it, the frozen prompt was built for.
@@ -460,7 +458,7 @@ Data shapes written by a runner and read elsewhere:
   update stays in context.
 - Checkpoint part (`CheckpointData`): a part (a `notice` from `core.agent`; any type is
   recognised) whose data includes `{checkpoint: true, summary,
-  keepFrom?, command?}`. History rebuilds start at the last checkpoint: the summary is appended to
+  keepFrom?, command?, resume?}`. History rebuilds start at the last checkpoint: the summary is appended to
   the system prompt, then come the messages from `keepFrom` (or the request) on, without a
   `/compact` request, then the rest of that reply and everything after. Earlier messages stay
   stored and rendered.
@@ -516,6 +514,7 @@ first provider wins (defaults first, then by id).
 | `chat.beforeSend` | `{sessionId, projectId, text}` | Rewrite `text`, or handle it: `result.text` is shown instead of a run |
 | `agent.beforeTurn` | `{sessionId, project, systemPrompt, isFirstTurn, sessionMeta}` | Change `systemPrompt` (used on the first turn only) or set `tailNote`, appended to the latest user message |
 | `tool.beforeCall` | `{name, arguments, pluginId, projectRoot, projectFolders, sessionId, conversation, approved?}`; `conversation` is the recent user and assistant text, without tool output | Handle it with `result {output, isError}` to replace the call (an empty output blocks it), or pass it on with `approved: true`. Name and arguments cannot be changed |
+| `agent.afterStep` | `{sessionId, step, calls, notes, conversation}`; `calls` are the latest finished tool calls with the start of their output and a hash of all of it, `notes` what the run was told before | Set `note`, a message to the agent before its next step, or `stop`, the reason to end the run |
 
 **Run events** (`pkg/contracts/events.go`). The payload is `RunEvent {type, runId, sessionId,
 messageId, partId?, part?, delta?, status?, error?, source?, meta?}`.
@@ -561,6 +560,24 @@ The next request is: the base system prompt, the rebuilt context, the summary, t
 exchanges, the new message. The base prompt comes first and is unchanged, so its cached prefix
 can still be reused; everything after it is new once, then cached until the next compaction.
 
+
+### Long runs
+
+A run has no step limit: it goes on until the model answers without calling a tool. `pkg/agentkit`
+keeps that workable in two ways.
+
+- **Compaction on the way.** After each step the size of the next request is estimated. Once it passes
+  `autoCompactPercent` of the context window, everything so far, the current reply included, is
+  summarised into a checkpoint with `resume: true`. The run goes on from the system prompt with the
+  summary, the user's request word for word, and a note to continue rather than start over. If the
+  summary fails, the run continues as it was and tries again some steps later.
+- **`agent.afterStep`.** Plugins can send the agent a note or end the run. A note becomes a separate
+  message marked `[Automatic message from the app]`, which the system prompt explains; it is stored as
+  `agentNote` on a notice, so the user sees it and later turns replay it. An ended run gets one last
+  model call, whose tool calls are ignored, to report to the user.
+
+What to redirect or stop is the [Overseer](#overseer)'s decision, or that of any plugin with this hook.
+With none, a run ends only when the model or the user ends it.
 
 ### Modes
 
@@ -662,6 +679,13 @@ A refused call returns the reason to the agent and tells it to take a safer rout
 the user's reply is then part of the next check. No judgment (error, timeout, missing answer) means
 the call is blocked. Approved calls carry `approved`, which lets file tools leave the project's
 folders. With the plugin disabled nothing checks shell commands and the folders are a hard limit.
+
+**Progress.** After each step (`progress.go`) it looks for calls in a row that repeat earlier ones and
+return the same results, and for a row of failures. On such a sign, and every 25 steps without one, the
+same judge is asked whether the agent is stuck; it sees the calls and whether each failed or repeated a
+result, not the output. A stuck agent gets a note. If it is still stuck after two notes, the run is
+stopped. Without a judge, only the signs count; and twelve repeats in a row count whatever the judge says.
+`TestProgressEval` runs a judge over labelled runs.
 
 It is a safety net, not a sandbox. It sees a command, not what a script behind it does; the fixed
 list can be written around; the model can be wrong.

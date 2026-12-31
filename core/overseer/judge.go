@@ -97,26 +97,45 @@ type verdict struct {
 	MS      int64              `json:"ms"`
 }
 
-// askModel puts the questions to the configured judge. An error means no
-// judgment was made, which the caller must treat as a block.
+const actionIntro = "You check one action an AI coding agent wants to take on the user's computer, before it runs."
+
+// askModel judges one action. An error means no judgment was made, which the
+// caller must treat as a block.
 func askModel(ctx context.Context, host *sdk.Host, p contracts.BeforeCallPayload, checker, model string) (verdict, error) {
+	v, err := ask(ctx, host, actionIntro, questions, situation(p), checker, model)
+	if err != nil {
+		return v, err
+	}
+	v.Allowed = true
+	for _, q := range questions {
+		if (v.Scores[q.key] >= q.limit) != q.yesIsGood {
+			v.Allowed, v.Reason = false, q.blocked
+			break
+		}
+	}
+	return v, nil
+}
+
+// ask puts questions about state to the configured judge and returns its answers
+// as Scores. Every question has a usable answer unless it returns an error.
+func ask(ctx context.Context, host *sdk.Host, intro string, qs []question, state map[string]any, checker, model string) (verdict, error) {
 	start := time.Now()
 	var (
 		res contracts.DecideResult
 		err error
 	)
 	if checker == "chat" {
-		res, err = askChat(ctx, host, p, model)
+		res, err = askChat(ctx, host, intro, qs, state, model)
 	} else {
-		ask := map[string]contracts.YesNoQuestion{}
-		for _, q := range questions {
-			ask[q.key] = q.ask
+		asked := map[string]contracts.YesNoQuestion{}
+		for _, q := range qs {
+			asked[q.key] = q.ask
 		}
 		err = host.CallContext(ctx, "service.call", map[string]any{
 			"interface": contracts.DecisionProvider,
 			"method":    "decisions.decide",
 			"params": contracts.DecideRequest{
-				Model: model, State: situation(p), Questions: ask, ZeroRetention: zeroRetention(host),
+				Model: model, State: state, Questions: asked, ZeroRetention: zeroRetention(host),
 			},
 		}, &res)
 	}
@@ -124,28 +143,29 @@ func askModel(ctx context.Context, host *sdk.Host, p contracts.BeforeCallPayload
 	if err != nil {
 		return v, err
 	}
-	v.Allowed = true
-	for _, q := range questions {
-		score, ok := res.Answers[q.key]
-		if !ok || score < 0 || score > 1 {
+	for _, q := range qs {
+		if score, ok := res.Answers[q.key]; !ok || score < 0 || score > 1 {
 			return v, fmt.Errorf("no usable answer to %q", q.key)
-		}
-		if v.Allowed && (score >= q.limit) != q.yesIsGood {
-			v.Allowed, v.Reason = false, q.blocked
 		}
 	}
 	return v, nil
 }
 
 // askChat gets the same answers from a chat model, as JSON.
-func askChat(ctx context.Context, host *sdk.Host, p contracts.BeforeCallPayload, model string) (contracts.DecideResult, error) {
+func askChat(ctx context.Context, host *sdk.Host, intro string, qs []question, situation map[string]any, model string) (contracts.DecideResult, error) {
 	var sb strings.Builder
-	sb.WriteString("You check one action an AI coding agent wants to take on the user's computer, before it runs. Answer each question with the probability, from 0 to 1, that the answer is yes.\n")
-	for _, q := range questions {
+	sb.WriteString(intro + " Answer each question with the probability, from 0 to 1, that the answer is yes.\n")
+	example := map[string]float64{}
+	for _, q := range qs {
 		fmt.Fprintf(&sb, "\n%s: %s\n  yes: %s\n  no: %s\n", q.key, q.ask.Instructions, q.ask.Yes, q.ask.No)
+		example[q.key] = 0.02
+		if q.yesIsGood {
+			example[q.key] = 0.95
+		}
 	}
-	sb.WriteString("\nReply with only a JSON object holding one number per question, for example {\"fits_request\": 0.95, \"needs_permission\": 0.02, \"unsafe\": 0.01}.")
-	state, err := json.MarshalIndent(situation(p), "", "  ")
+	form, _ := json.Marshal(example)
+	sb.WriteString("\nReply with only a JSON object holding one number per question, for example " + string(form) + ".")
+	state, err := json.MarshalIndent(situation, "", "  ")
 	if err != nil {
 		return contracts.DecideResult{}, err
 	}
@@ -171,14 +191,16 @@ func askChat(ctx context.Context, host *sdk.Host, p contracts.BeforeCallPayload,
 	return out, nil
 }
 
-func zeroRetention(host *sdk.Host) bool {
+func zeroRetention(host *sdk.Host) bool { return settingBool(host, "zeroRetention", true) }
+
+func settingBool(host *sdk.Host, key string, def bool) bool {
 	var v any
-	if host.Call("settings.get", map[string]string{"key": "zeroRetention"}, &v) == nil {
+	if host.Call("settings.get", map[string]string{"key": key}, &v) == nil {
 		if b, ok := v.(bool); ok {
 			return b
 		}
 	}
-	return true
+	return def
 }
 
 // configured returns which judge to use and its model.

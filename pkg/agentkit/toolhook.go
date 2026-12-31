@@ -2,6 +2,8 @@ package agentkit
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 
 	"github.com/thinagent-project/thinagent/pkg/contracts"
@@ -41,6 +43,57 @@ func ToolHook(host *sdk.Host, loop *Loop) func(context.Context, *contracts.ToolC
 			out = contracts.ToolCallResult{Output: "Tool call blocked by hook.", IsError: true}
 		}
 		return out, true
+	}
+}
+
+// ---- After each step ----
+
+const (
+	maxStepCalls  = 60  // tool calls remembered for agent.afterStep
+	maxStepOutput = 600 // characters of each one's output
+)
+
+func (l *Loop) recordCall(tc contracts.ToolCall, res contracts.ToolCallResult) {
+	sum := sha256.Sum256([]byte(res.Output))
+	out := res.Output
+	if r := []rune(out); len(r) > maxStepOutput {
+		out = string(r[:maxStepOutput]) + "…"
+	}
+	l.calls = append(l.calls, contracts.StepCall{
+		Step: l.step, Name: tc.Function.Name, Arguments: tc.Function.Arguments,
+		IsError: res.IsError, Output: out, OutputHash: hex.EncodeToString(sum[:8]),
+	})
+	if n := len(l.calls); n > maxStepCalls {
+		l.calls = append([]contracts.StepCall(nil), l.calls[n-maxStepCalls:]...)
+	}
+}
+
+// StepHook returns a Loop.AfterStep that runs the agent.afterStep hook, so plugins
+// can steer a run or end it. When the hook cannot run, the agent goes on.
+func StepHook(host *sdk.Host, loop *Loop) func(context.Context, int) (note, stop string) {
+	conversation := Conversation(loop.Req.Session)
+	var notes []contracts.StepNote
+	return func(ctx context.Context, step int) (string, string) {
+		var res contracts.HookRunResult
+		if err := host.CallContext(ctx, "hook.run", contracts.HookRunRequest{
+			Hook: contracts.AgentAfterStep,
+			Payload: contracts.AfterStepPayload{
+				SessionID:    loop.Req.Session.ID,
+				Step:         step,
+				Calls:        loop.calls,
+				Notes:        notes,
+				Conversation: conversation,
+			},
+		}, &res); err != nil || res.Handled {
+			return "", ""
+		}
+		note, _ := res.Result["note"].(string)
+		stop, _ := res.Result["stop"].(string)
+		note, stop = strings.TrimSpace(note), strings.TrimSpace(stop)
+		if note != "" {
+			notes = append(notes, contracts.StepNote{Step: step, Text: note})
+		}
+		return note, stop
 	}
 }
 

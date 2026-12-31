@@ -210,8 +210,6 @@ function agentForm(container) {
     const model = text("model", "Use selected model");
     model.setAttribute("list", "agent-models");
 
-    const steps = el("input", {type: "number", className: "text", min: 0, max: 500, value: a.maxSteps || "", placeholder: "Default"});
-    steps.addEventListener("input", () => (a.maxSteps = Math.max(0, Number.parseInt(steps.value, 10) || 0)));
 
     const providersOf = (iface) => getReport().interfaces.find((i) => i.name === iface)?.providers ?? [];
     const pickPlugin = (key, iface, none) => {
@@ -253,7 +251,6 @@ function agentForm(container) {
             field("Tools", toolPicker(form)),
             field("Model", el("div", {}, model, models)),
             ...(provider ? [field("Model provider", provider)] : []),
-            field("Maximum steps", steps, undefined, "Maximum number of model calls per response."),
             ...(engine ? [field("Engine", engine, undefined, "Plugin that executes this agent.")] : [])),
         problem,
         el("div", {className: "pd-actions"}, cancel, save));

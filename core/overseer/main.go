@@ -1,4 +1,7 @@
-// Core plugin: Overseer. Checks each tool call before it runs (the
+// Core plugin: Overseer. Checks actions, and whether a run gets anywhere
+// (progress.go).
+//
+// Actions: each tool call is checked before it runs (the
 // tool.beforeCall hook, as a required handler): clearly harmless calls run at
 // once, a few disasters are never allowed, and the rest is judged by a model
 // against what the user asked for. No judgment means no action.
@@ -30,6 +33,16 @@ func handle(ctx context.Context, host *sdk.Host, method string, params json.RawM
 		if err := json.Unmarshal(params, &req); err != nil {
 			return nil, err
 		}
+		if req.Hook == contracts.AgentAfterStep {
+			if !settingBool(host, "progressReview", true) {
+				return contracts.HookResponse{}, nil
+			}
+			step, err := decodeStep(req.Payload)
+			if err != nil {
+				return nil, err
+			}
+			return reviewProgress(ctx, host, step)
+		}
 		if req.Hook != contracts.ToolBeforeCall {
 			return contracts.HookResponse{}, nil
 		}
@@ -60,6 +73,17 @@ func handle(ctx context.Context, host *sdk.Host, method string, params json.RawM
 			return nil, err
 		}
 		return v, nil
+
+	case "overseer.judgeProgress": // the same for progress reviews
+		var req struct {
+			Payload contracts.AfterStepPayload `json:"payload"`
+			Checker string                     `json:"checker"`
+			Model   string                     `json:"model"`
+		}
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, err
+		}
+		return ask(ctx, host, progressIntro, progressQuestions, progressSituation(req.Payload), req.Checker, req.Model)
 
 	default:
 		return nil, &rpc.Error{Code: -32601, Message: "unknown method: " + method}
@@ -121,6 +145,7 @@ type record struct {
 	Action    string             `json:"action"`
 	Allowed   bool               `json:"allowed"`
 	Reason    string             `json:"reason,omitempty"`
+	Outcome   string             `json:"outcome,omitempty"` // of a progress review: Redirected or Stopped
 	Model     string             `json:"model,omitempty"`
 	Scores    map[string]float64 `json:"scores,omitempty"`
 	MS        int64              `json:"ms,omitempty"`

@@ -27,8 +27,8 @@ func WindowOf(sess contracts.Session) Window {
 		if msgs[c].Role != "assistant" {
 			continue
 		}
-		for pi, p := range msgs[c].Parts {
-			cp, ok := contracts.ParseCheckpointData(p.Data)
+		for pi := len(msgs[c].Parts) - 1; pi >= 0; pi-- { // a long reply can have several
+			cp, ok := contracts.ParseCheckpointData(msgs[c].Parts[pi].Data)
 			if !ok {
 				continue
 			}
@@ -51,7 +51,11 @@ func WindowOf(sess contracts.Session) Window {
 				}
 				out = append(out, msgs[i])
 			}
-			if rest := msgs[c].Parts[pi+1:]; len(rest) > 0 {
+			rest := msgs[c].Parts[pi+1:]
+			if cp.Resume {
+				rest = append([]contracts.Part{{Type: contracts.PartNotice, Data: contracts.NoticeData{AgentNote: resumeNote}.Map()}}, rest...)
+			}
+			if len(rest) > 0 {
 				tail := msgs[c]
 				tail.Parts = rest
 				tail.Text = ""
@@ -63,6 +67,9 @@ func WindowOf(sess contracts.Session) Window {
 	}
 	return Window{Messages: msgs}
 }
+
+// resumeNote follows the request after a compaction in the middle of a reply.
+const resumeNote = "Your context was compacted while you were working on the request above. The summary in the system prompt includes the work you have already done on it. Continue from there; do not start over."
 
 // SummaryHeading introduces a checkpoint summary in the system prompt.
 const SummaryHeading = "## Summary of the conversation so far\n\n" +
@@ -261,6 +268,9 @@ type CompactOptions struct {
 	Focus     string // what the summary should concentrate on (from "/compact <focus>")
 	Model     string // summary model; empty = the loop's model
 	Command   bool   // the latest user message is the /compact request itself
+	// Resume compacts in the middle of a reply: sess ends with the reply so far
+	// (Loop.Reply), which is summarised too. The request is kept, KeepTurns ignored.
+	Resume bool
 }
 
 const summarySystemPrompt = `You compact a conversation between a user and an AI assistant so that the assistant can continue it in a fresh context window. Your summary replaces the conversation: anything you leave out is lost.
@@ -314,6 +324,10 @@ func Transcript(earlierSummary string, msgs []contracts.Message) string {
 						sb.WriteString(t)
 						sb.WriteString("\n\n")
 					}
+				case contracts.PartNotice:
+					if note, _ := p.Data["agentNote"].(string); note != "" {
+						fmt.Fprintf(&sb, "[the app to the assistant] %s\n\n", note)
+					}
 				case contracts.PartToolCall:
 					d := contracts.ParseToolCallData(p.Data)
 					out := strings.TrimSpace(d.Output)
@@ -355,6 +369,9 @@ func (l *Loop) Compact(ctx context.Context, sess contracts.Session, opts Compact
 		for keep > 0 && prior[keep].Role != "user" {
 			keep--
 		}
+	}
+	if opts.Resume {
+		keep, opts.KeepTurns = len(prior), 0
 	}
 	toSummarize := prior[:keep]
 	if len(toSummarize) == 0 {
@@ -436,7 +453,11 @@ func (l *Loop) Compact(ctx context.Context, sess contracts.Session, opts Compact
 	cp.Checkpoint = true
 	cp.Summary = summary
 	cp.Command = opts.Command
-	title := fmt.Sprintf("Conversation compacted · %d earlier message%s summarised", len(toSummarize), plural(len(toSummarize)))
+	cp.Resume = opts.Resume
+	title := "Conversation compacted, run continued"
+	if !opts.Resume {
+		title = fmt.Sprintf("Conversation compacted · %d earlier message%s summarised", len(toSummarize), plural(len(toSummarize)))
+	}
 	if cp.KeepFrom != "" {
 		title += fmt.Sprintf(", last %d exchange%s kept", opts.KeepTurns, plural(opts.KeepTurns))
 	}

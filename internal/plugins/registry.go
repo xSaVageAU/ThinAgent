@@ -40,6 +40,8 @@ var coreDefines = []InterfaceDef{
 		Label: "Before agent turn", Description: "Change the system prompt (first turn) or add a note to the latest user message"},
 	{Interface: contracts.ToolBeforeCall, Kind: KindHook, Version: contracts.ToolBeforeCallVersion,
 		Label: "Before tool call", Description: "Block, replace, or approve a tool call before it runs"},
+	{Interface: contracts.AgentAfterStep, Kind: KindHook, Version: contracts.AgentAfterStepVersion,
+		Label: "After agent step", Description: "Give a running agent a note, or end its run"},
 	{Interface: contracts.EventRunStarted, Kind: KindEvent, Version: contracts.RunEventsVersion, Label: "Run started", Description: "A run started"},
 	{Interface: contracts.EventPartAdded, Kind: KindEvent, Version: contracts.RunEventsVersion, Label: "Message part added", Description: "A message part was added"},
 	{Interface: contracts.EventPartDelta, Kind: KindEvent, Version: contracts.RunEventsVersion, Label: "Message part delta", Description: "Text was appended to a part"},

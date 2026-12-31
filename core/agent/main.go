@@ -98,7 +98,6 @@ func run(ctx context.Context, host *sdk.Host, req contracts.RunRequest) (any, er
 		Host:     host,
 		Streams:  &streams,
 		Req:      req,
-		MaxSteps: ag.MaxSteps,
 		Provider: ag.Provider,
 		Model:    ag.Model,
 	}
@@ -114,7 +113,8 @@ func run(ctx context.Context, host *sdk.Host, req contracts.RunRequest) (any, er
 		lastText = u.Text
 	}
 	focus, isCommand := agentkit.ParseCompactCommand(lastText)
-	if isCommand || agentkit.ShouldCompact(sess, agentkit.ContextLength(ctx, host, ag.Provider, ag.Model, cs.ContextWindow), cs.AutoPercent) {
+	window := agentkit.ContextLength(ctx, host, ag.Provider, ag.Model, cs.ContextWindow)
+	if isCommand || agentkit.ShouldCompact(sess, window, cs.AutoPercent) {
 		cp, did, err := loop.Compact(ctx, sess, agentkit.CompactOptions{
 			KeepTurns: cs.KeepTurns,
 			Focus:     focus,
@@ -136,39 +136,70 @@ func run(ctx context.Context, host *sdk.Host, req contracts.RunRequest) (any, er
 	}
 
 	loop.Tools = agentkit.DiscoverTools(ctx, host, ag)
+	msgs := prompt(ctx, host, req.Project, ag, loop.Tools, &sess)
 
+	loop.BeforeToolCall = agentkit.ToolHook(host, loop) // plugins may block or approve a call
+	loop.AfterStep = agentkit.StepHook(host, loop)      // plugins may steer the run or end it
+	// A long run can fill the context window before it is done, so it is compacted
+	// on the way, under the same setting.
+	if cs.AutoPercent > 0 {
+		loop.ContextLimit = window * cs.AutoPercent / 100
+		loop.Recompact = func(ctx context.Context) ([]contracts.ChatMessage, error) {
+			// The reply so far includes the checkpoint of a compaction above, if any.
+			soFar := req.Session
+			soFar.Meta = sess.Meta
+			soFar.Messages = append(append([]contracts.Message(nil), req.Session.Messages...), loop.Reply())
+			if _, did, err := loop.Compact(ctx, soFar, agentkit.CompactOptions{Model: cs.SummaryModel, Resume: true}); err != nil || !did {
+				return nil, err
+			}
+			// Loop.Reply now ends with the checkpoint, as the stored reply will.
+			soFar.Messages[len(soFar.Messages)-1] = loop.Reply()
+			agentkit.ResetSessionMeta(ctx, host, &soFar, contracts.SessionMetaSystemPromptSnapshot, contracts.SessionMetaTailNotes)
+			fresh := prompt(ctx, host, req.Project, ag, loop.Tools, &soFar)
+			sess.Meta = soFar.Meta
+			return fresh, nil
+		}
+	}
+	if err := loop.Run(ctx, msgs); err != nil {
+		return nil, err
+	}
+	return loop.Finish(), nil
+}
+
+// prompt builds the messages for the model from the session, and stores in its
+// meta what later turns need to build the same ones again.
+func prompt(ctx context.Context, host *sdk.Host, proj *contracts.Project, ag *contracts.Agent, tools agentkit.Toolset, sess *contracts.Session) []contracts.ChatMessage {
 	// Preserve KV prompt caching: freeze the system prompt on the first turn, and
 	// on later turns keep it byte-for-byte identical while appending any context
 	// deltas to the latest user message via "tailNote" (stored, so later turns
 	// replay it identically). Switching agents, or editing this one, starts over.
 	snapshot, _ := sess.Meta[contracts.SessionMetaSystemPromptSnapshot].(string)
-	built, known := readPromptAgent(sess)
+	built, known := readPromptAgent(*sess)
 	isFirstTurn := snapshot == "" || (known && built.Key != promptKey(ag))
 	sysPrompt := snapshot
-	instr := agentkit.LoadInstructions(req.Project)
+	instr := agentkit.LoadInstructions(proj)
 	var notes []string
 	if isFirstTurn {
-		sysPrompt = systemPrompt(ag, len(loop.Tools.Defs) > 0, req.Project, instr)
-		agentkit.RecordProject(ctx, host, &sess, req.Project, instr)
+		sysPrompt = systemPrompt(ag, len(tools.Defs) > 0, proj, instr)
+		agentkit.RecordProject(ctx, host, sess, proj, instr)
 	} else {
-		notes = append(notes, agentkit.ProjectNote(ctx, host, &sess, req.Project, instr))
+		notes = append(notes, agentkit.ProjectNote(ctx, host, sess, proj, instr))
 		if known && built.Date != today() {
 			notes = append(notes, "Today's date is now "+today()+".")
 		}
 	}
-	notes = append(notes, agentkit.StoppedNote(sess))
 	if mark := (promptAgent{Key: promptKey(ag), Date: today()}); mark != built {
-		agentkit.SetSessionMeta(ctx, host, &sess, contracts.SessionMetaPromptAgent, map[string]any{"key": mark.Key, "date": mark.Date})
+		agentkit.SetSessionMeta(ctx, host, sess, contracts.SessionMetaPromptAgent, map[string]any{"key": mark.Key, "date": mark.Date})
 	}
 
 	var hookRes contracts.HookRunResult
 	_ = host.CallContext(ctx, "hook.run", contracts.HookRunRequest{
 		Hook: contracts.AgentBeforeTurn,
 		// A tool plugin this agent may not use should not talk about its tools.
-		Skip: loop.Tools.Unused,
+		Skip: tools.Unused,
 		Payload: contracts.BeforeTurnPayload{
 			SessionID:    sess.ID,
-			Project:      req.Project,
+			Project:      proj,
 			SystemPrompt: sysPrompt,
 			IsFirstTurn:  isFirstTurn,
 			SessionMeta:  sess.Meta,
@@ -187,17 +218,12 @@ func run(ctx context.Context, host *sdk.Host, req contracts.RunRequest) (any, er
 	}
 
 	if isFirstTurn && sess.ID != "" {
-		agentkit.SetSessionMeta(ctx, host, &sess, contracts.SessionMetaSystemPromptSnapshot, sysPrompt)
+		agentkit.SetSessionMeta(ctx, host, sess, contracts.SessionMetaSystemPromptSnapshot, sysPrompt)
 	}
-	if u := agentkit.LastUser(sess); u != nil {
-		agentkit.SetTailNote(ctx, host, &sess, u.ID, joinNotes(notes))
+	if u := agentkit.LastUser(*sess); u != nil {
+		agentkit.SetTailNote(ctx, host, sess, u.ID, joinNotes(notes))
 	}
-
-	loop.BeforeToolCall = agentkit.ToolHook(host, loop) // plugins may block or approve a call
-	if err := loop.Run(ctx, agentkit.History(sess, sysPrompt)); err != nil {
-		return nil, err
-	}
-	return loop.Finish(), nil
+	return agentkit.History(*sess, sysPrompt)
 }
 
 func joinNotes(notes []string) string {

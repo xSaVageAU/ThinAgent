@@ -15,7 +15,6 @@
           "list_dir",
           "grep_search"
         ],
-        "maxSteps": 25,
         "prompt": "You review code. Read what matters before you judge it. Report real problems first, each with its file and line, what goes wrong, and when. Say so when you find none. You cannot change files."
       }
     ]

@@ -82,14 +82,6 @@ export class Agent {
         }
         if (/** @type {any} */(false)) {
             /**
-             * MaxSteps bounds the model calls of one turn; 0 uses the engine's default.
-             * @member
-             * @type {number | undefined}
-             */
-            this["maxSteps"] = undefined;
-        }
-        if (/** @type {any} */(false)) {
-            /**
              * Tab makes this the default agent of a tab, "chats" or "projects", until the
              * user picks another.
              * @member
@@ -116,13 +108,13 @@ export class Agent {
      */
     static createFrom($$source = {}) {
         const $$createField7_0 = $$createType0;
-        const $$createField10_0 = $$createType1;
+        const $$createField9_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("tools" in $$parsedSource) {
             $$parsedSource["tools"] = $$createField7_0($$parsedSource["tools"]);
         }
         if ("options" in $$parsedSource) {
-            $$parsedSource["options"] = $$createField10_0($$parsedSource["options"]);
+            $$parsedSource["options"] = $$createField9_0($$parsedSource["options"]);
         }
         return new Agent(/** @type {Partial<Agent>} */($$parsedSource));
     }

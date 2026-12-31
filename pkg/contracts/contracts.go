@@ -16,6 +16,7 @@ const (
 	ChatBeforeSend   = "chat.beforeSend"  // hook, run by core before commands and the agent
 	AgentBeforeTurn  = "agent.beforeTurn" // hook, run by an agent engine
 	ToolBeforeCall   = "tool.beforeCall"  // hook, run by an agent engine
+	AgentAfterStep   = "agent.afterStep"  // hook, run by an agent engine
 	EventRunStarted  = "run.started"      // event
 	EventPartAdded   = "part.added"       // event
 	EventPartDelta   = "part.delta"       // event
@@ -32,4 +33,5 @@ const (
 	ToolsProviderVersion   = 1
 	AgentBeforeTurnVersion = 1
 	ToolBeforeCallVersion  = 1
+	AgentAfterStepVersion  = 1
 )

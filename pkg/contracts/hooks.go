@@ -79,6 +79,41 @@ type BeforeCallPayload struct {
 	Approved     bool               `json:"approved,omitempty"`
 }
 
+// agent.afterStep (defined by core, run by an engine after each step whose tool
+// calls are done, before the next model call) payload. There is no limit on the
+// number of steps; this hook is where a run is steered or ended. A provider may set
+//   - Note, to tell the agent something before it goes on, or
+//   - Stop, the reason to end the run: the agent gets one last model call, without
+//     tools, to report to the user.
+//
+// Handled is ignored. A provider that fails is skipped, so the run goes on.
+type AfterStepPayload struct {
+	SessionID    string             `json:"sessionId,omitempty"`
+	Step         int                `json:"step"`                   // model calls so far in this run
+	Calls        []StepCall         `json:"calls"`                  // the latest tool calls, oldest first
+	Notes        []StepNote         `json:"notes,omitempty"`        // earlier notes of this run
+	Conversation []ConversationTurn `json:"conversation,omitempty"` // as in BeforeCallPayload
+	Note         string             `json:"note,omitempty"`
+	Stop         string             `json:"stop,omitempty"`
+}
+
+// StepCall is one finished tool call.
+type StepCall struct {
+	Step      int    `json:"step"`
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+	IsError   bool   `json:"isError,omitempty"`
+	Output    string `json:"output,omitempty"` // the beginning only
+	// OutputHash is the same for two calls with the same complete output.
+	OutputHash string `json:"outputHash"`
+}
+
+// StepNote is a note given to the agent after a step.
+type StepNote struct {
+	Step int    `json:"step"`
+	Text string `json:"text"`
+}
+
 // ConversationTurn is one message's text.
 type ConversationTurn struct {
 	Role string `json:"role"` // "user" | "assistant"

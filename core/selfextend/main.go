@@ -392,7 +392,7 @@ The older contributes.roles / contributes.hooks / contributes.events lists still
   "settingsPage": "tools",                       // also show this plugin's settings on a Settings page: agents, models, tools, memory, panels, connections, or a new name
   "provides": [                                  // interfaces this plugin implements
     { "interface": "tools.provider", "version": 1, "description": "..." }, // or "llm.provider", or "agent.runner"
-    { "interface": "agent.beforeTurn", "version": 1, "priority": 50 },     // hook handler; or "chat.beforeSend", "tool.beforeCall"
+    { "interface": "agent.beforeTurn", "version": 1, "priority": 50 },     // hook handler; or "chat.beforeSend", "tool.beforeCall", "agent.afterStep" (steer or end a run)
     { "interface": "run.finished", "version": 1 }                          // event subscription
   ],
   "consumes": [                                  // interfaces this plugin calls or runs
@@ -405,7 +405,7 @@ The older contributes.roles / contributes.hooks / contributes.events lists still
   "contributes": {
     "themes":   [{ "id": "nord", "label": "Nord", "dark": true, "vars": { "bg": "#2e3440", ... } }],
     "commands": [{ "name": "ping", "description": "Reply pong" }], // add "runner": true to only list it (the agent runner handles it)
-    "agents":   [{ "id": "reviewer", "name": "Reviewer", "description": "...", "prompt": "You review code...", "tools": ["read_file", "core.tools.web"], "model": "", "maxSteps": 20 }],
+    "agents":   [{ "id": "reviewer", "name": "Reviewer", "description": "...", "prompt": "You review code...", "tools": ["read_file", "core.tools.web"], "model": ""}],
                                                                    // tools: "*", a plugin id for all its tools, or tool names; "engine" pins an agent.runner plugin; "options" are passed to it
     "events":   ["*"],                                                 // subscribe to every run event
     "settings": [
