@@ -99,10 +99,11 @@
       {
         "id": "chat",
         "name": "Chat",
-        "description": "General conversation with web search.",
+        "description": "General conversation with web search and MCP tools.",
         "tab": "chats",
         "tools": [
-          "core.tools.web"
+          "core.tools.web",
+          "core.mcp"
         ],
         "prompt": "You are a helpful, knowledgeable assistant for questions, research, and writing. Be accurate and concise. When an answer depends on current events or specific facts you are not sure of, use web_search, read the most relevant results with web_fetch, and cite the URLs you used. Say so when you could not verify something."
       }

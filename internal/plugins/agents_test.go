@@ -135,7 +135,7 @@ func TestBuiltInAndCustomAgents(t *testing.T) {
 	if err := h.DoInto(context.Background(), "", "agents.delete", map[string]string{"id": "chat"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if a, _ := h.Agents().Agent("chat"); a.Changed || len(a.Tools) != 1 {
+	if a, _ := h.Agents().Agent("chat"); a.Changed || len(a.Tools) != 2 {
 		t.Fatalf("after undo = %+v", a)
 	}
 }

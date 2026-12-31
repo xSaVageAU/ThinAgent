@@ -10,7 +10,7 @@ Minimal Windows desktop AI agent app (Go + Wails v3, vanilla JS frontend). Three
 - **core** (`internal/`, `frontend/`): window, projects/sessions, runs, agents, settings, secrets, plugin
   host.
 - **core plugins** (`core/`): the default product's parts, compiled into the exe: agent engine, model
-  provider, tools, Git, memory, stats, A2A server, self-extension.
+  provider, tools, MCP client, Git, memory, stats, A2A server, self-extension.
 - **third-party plugins**: folders in the user's data folder. `examples/plugins/` has some to copy.
 
 ## Rules of the road

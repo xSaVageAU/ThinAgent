@@ -15,7 +15,7 @@ flowchart LR
     subgraph CP["core plugins (compiled in)"]
       Engine["core.agent"]
       LLM["core.provider.openrouter"]
-      Tools["core.tools.dev · core.tools.web<br/>core.memory · core.self-extend"]
+      Tools["core.tools.dev · core.tools.web · core.mcp<br/>core.memory · core.self-extend"]
       Overseer["core.overseer"]
       Other["core.git · core.session-info<br/>core.model-picker · core.a2a.server"]
     end
@@ -169,7 +169,7 @@ selected one. Tools are `"*"`, a `tools.provider` plugin's id for all of its too
 
 Agents come from core plugins, then third-party plugins, then the user (`agents.custom` in the
 settings); a later one takes the place of an earlier one with the same id. `core.agent` contributes
-**Coding** (all tools, the default for Projects) and **Chat** (web tools, the default for Chats). A
+**Coding** (all tools, the default for Projects) and **Chat** (web and MCP tools, the default for Chats). A
 third-party engine that no agent uses is listed as an agent of its own.
 
 A chat's agent is its session's `meta.agent`, else the default of its tab: the user's choice
@@ -190,6 +190,7 @@ stay in place.
 | `core.model-picker` | Models | — | Composer model picker across every `llm.provider`: catalogues, favorites, choosing the model and provider |
 | `core.tools.dev` | Tools | `tools.provider`. `read_file`, `write_file`, `edit_file`, `list_dir`, `grep_search`, `run_shell`. Every tool refuses without a project; file tools stay inside its folders unless a `tool.beforeCall` handler approved the call. `run_shell` only starts in the main folder: the command itself is not confined | — |
 | `core.tools.web` | Tools | `tools.provider`. `web_search` (Tavily or Brave Search, API key in its settings) and `web_fetch` (a page's readable text; local and private-network addresses refused unless allowed) | — |
+| `core.mcp` | Integrations | `tools.provider`. The tools of the MCP servers the user added. See [MCP servers](#mcp-servers) | Its Settings card: the list of servers |
 | `core.overseer` | Tools | `tool.beforeCall`, required: checks each tool call before it runs. `agent.afterStep`: redirects or stops a run that makes no progress. See [Overseer](#overseer) | Inspector: the chat's checked actions, redirects, and stops |
 | `core.self-extend` | Tools | `tools.provider` and `agent.beforeTurn`. Plugin guide (including every overridable part and operation), plugin status, file access inside the user plugins directory | — |
 | `core.memory` | Memory | `tools.provider` and `agent.beforeTurn`. Global and project Markdown memories, indexed in the prompt | Inspector |
@@ -403,7 +404,7 @@ definer, providers, consumers, and selected provider.
 | `chat.beforeSend` | hook | none | core |
 | `run.started`, `part.added`, `part.delta`, `part.updated`, `run.finished` | event | `core.a2a.server` | — |
 | `llm.provider` | service, one | `core.provider.openrouter` | `core.agent`, `core.model-picker`, `core.overseer` |
-| `tools.provider` | service, many | `core.tools.dev`, `core.memory`, `core.self-extend`, `core.tools.web` | `core.agent`, `core.session-info` |
+| `tools.provider` | service, many | `core.tools.dev`, `core.memory`, `core.self-extend`, `core.tools.web`, `core.mcp` | `core.agent`, `core.session-info` |
 | `agent.beforeTurn` | hook | `core.memory`, `core.self-extend` | `core.agent` |
 | `tool.beforeCall` | hook | `core.overseer` | `core.agent` |
 | `agent.afterStep` | hook | `core.overseer` | `core.agent` |
@@ -505,7 +506,8 @@ unanswered fails the call.
 function tools); `tools.call ToolCallRequest {name, arguments, projectRoot, projectId,
 projectFolders?, approved?}` (`projectRoot` is the main folder, `projectFolders` the others;
 `approved` means a `tool.beforeCall` handler cleared this exact call) → `{output, isError}`. A runner merges the tools of every provider; when two offer the same name the
-first provider wins (defaults first, then by id).
+first provider wins (defaults first, then by id). A provider whose tools change while it runs may
+`ui.emit` `tools.updated`; `core.session-info` listens for it.
 
 **Hooks** (`pkg/contracts/hooks.go`).
 
@@ -684,6 +686,27 @@ it starts those sessions as their owner (`ownerLabel` names the delegating agent
 default sidebar lists them apart. On start it claims sessions delegated before owners existed
 (those with only `meta["a2a.source"]`).
 
+## MCP servers
+
+`core.mcp` (`core/mcpclient`) is a Model Context Protocol client, built on the official Go SDK. The
+user adds servers under Settings > Integrations, with a form or by importing the `mcpServers` JSON that
+other MCP clients use. A server is a local program (stdio) or remote (streamable HTTP, or the older SSE).
+
+- **Tools** are offered as `mcp__<server>__<tool>`, shortened with a hash above 64 characters. An agent
+  gets them through `*`, `core.mcp`, or a tool's name; each can be turned off in the server list. The
+  [Overseer](#overseer) judges every call with its model, since what a server says about its own tools
+  is not proof. Results are text, up to 32 KB; images and audio are only mentioned.
+- **Connections** start with the plugin. A run waits up to 15 seconds for servers that are starting.
+  Nothing polls: a lost connection is made again by the next call or run, a failed one at most every 30
+  seconds. Local servers run in a Windows job object, so their child processes end with them, also when
+  the app crashes.
+- **Storage:** the setting `plugin.core.mcp.servers` has everything but the values of environment
+  variables and headers, the OAuth client secret, and tokens, which are in the secrets store. Arguments
+  and URLs are not encrypted. No method of the plugin returns a secret.
+- **Sign-in** follows the MCP authorization specification: discovery, automatic client registration or
+  a configured client ID, PKCE, refresh. The browser opens only on the button Sign in, and returns to
+  `http://localhost:19421/callback`. Servers with an `Authorization` header, and SSE ones, do not use it.
+
 ## Overseer
 
 `core.overseer` checks the tool calls of every agent `core.agent` runs, so the user is not asked to approve
@@ -729,3 +752,5 @@ with real calls. Run it after changing the questions, the limits, or the default
 4. **An interface override lasts as long as the page.** Core loads the interface first and plugins
    after it, so on start core's own version shows for a moment.
 5. **Some of the frontend is still one file.** `main.js` holds the sidebar, thread, and composer.
+6. **MCP support is tools only.** Prompts, resources, server instructions, and requests from a server to
+   the user (elicitation) are not used.

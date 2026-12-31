@@ -11,6 +11,7 @@ import (
 	"github.com/thinagent-project/thinagent/core/agent"
 	"github.com/thinagent-project/thinagent/core/devtools"
 	"github.com/thinagent-project/thinagent/core/git"
+	"github.com/thinagent-project/thinagent/core/mcpclient"
 	"github.com/thinagent-project/thinagent/core/memory"
 	"github.com/thinagent-project/thinagent/core/modelpicker"
 	"github.com/thinagent-project/thinagent/core/openrouter"
@@ -29,6 +30,7 @@ func Plugins() []sdk.Core {
 		modelpicker.Plugin,
 		devtools.Plugin,
 		webtools.Plugin,
+		mcpclient.Plugin,
 		overseer.Plugin,
 		memory.Plugin,
 		selfextend.Plugin,

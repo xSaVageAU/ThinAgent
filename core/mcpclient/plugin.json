@@ -1,0 +1,32 @@
+{
+  "id": "core.mcp",
+  "name": "MCP Servers",
+  "version": "0.1.0",
+  "description": "Tools from Model Context Protocol (MCP) servers, local or remote.",
+  "apiVersion": "0",
+  "settingsPage": "connections",
+  "ui": {
+    "entry": "ui/index.js"
+  },
+  "provides": [
+    {
+      "interface": "tools.provider",
+      "version": 1,
+      "description": "Tools of the connected MCP servers"
+    }
+  ],
+  "contributes": {
+    "settings": [
+      {
+        "key": "callTimeout",
+        "type": "number",
+        "label": "Tool call timeout (seconds)",
+        "description": "Maximum duration of one MCP tool call.",
+        "default": 300,
+        "min": 30,
+        "max": 3600,
+        "step": 30
+      }
+    ]
+  }
+}

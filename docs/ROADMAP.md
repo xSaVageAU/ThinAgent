@@ -37,6 +37,7 @@ Direction, not yet tasks.
 - Installer that lets the user choose the app and data folders.
 - Core plugins: agent engine, OpenRouter provider with a provider-agnostic model picker, dev
   tools, Git, memory, session stats, A2A server with the `cmd/a2a-mcp` bridge, self-extension.
+- MCP client: tools from local and remote MCP servers, with sign-in.
 - Cleanup: Windows-only, demo plugins removed, Markdown/tool cards/Copy in core, rename to
   ThinAgent, one folder per session.
 - [Chat quality-of-life](archive/tasks/2026-12-10-chat-qol.md): retry, inline rename,

@@ -42,6 +42,17 @@ export function activate(api) {
     /** @type {{pluginId: string, pluginName: string, tools: {name: string, description?: string}[]}[]} */
     let toolGroups = [];
     let toolsSeq = 0;
+    /** @type {Map<string, () => void>} provider id -> its tools.updated subscription */
+    const toolSubs = new Map();
+    /** A provider emits "tools.updated" when its tools change while it runs. */
+    function watchTools(ids) {
+        for (const [id, off] of toolSubs) {
+            if (ids.includes(id)) continue;
+            off();
+            toolSubs.delete(id);
+        }
+        for (const id of ids) if (!toolSubs.has(id)) toolSubs.set(id, api.events.on("tools.updated", loadTools, {plugin: id}));
+    }
     async function loadTools() {
         const seq = ++toolsSeq;
         let providers = [];
@@ -50,6 +61,7 @@ export function activate(api) {
         } catch {
             providers = [];
         }
+        watchTools(providers.map((p) => p.pluginId));
         const groups = await Promise.all(providers.map(async (p) => {
             try {
                 const res = await api.services.call({pluginId: p.pluginId}, "tools.list");
