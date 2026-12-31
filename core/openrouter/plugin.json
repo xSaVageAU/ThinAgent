@@ -2,10 +2,10 @@
   "id": "core.provider.openrouter",
   "name": "OpenRouter",
   "version": "0.1.0",
-  "description": "Chat with models from many companies through one OpenRouter account.",
+  "description": "OpenRouter model provider.",
   "apiVersion": "0",
   "settingsPage": "models",
-  "offNote": "Agents cannot reach a model until another model provider is active.",
+  "offNote": "Models will be unavailable unless another model provider is enabled.",
   "provides": [
     {
       "interface": "llm.provider",
@@ -26,7 +26,7 @@
         "key": "apiKey",
         "type": "secret",
         "label": "API Key",
-        "description": "Your OpenRouter key (sk-or-...). Stored encrypted via Windows DPAPI."
+        "description": "OpenRouter API key (sk-or-...). Stored encrypted via Windows DPAPI."
       },
       {
         "key": "model",
@@ -55,22 +55,22 @@
       {
         "key": "stickyRouting",
         "type": "bool",
-        "label": "Keep each chat on one provider",
-        "description": "Send the chat id so OpenRouter routes a conversation to the same upstream provider, which keeps its prompt cache warm. OpenRouter still switches if that provider fails.",
+        "label": "Sticky provider routing",
+        "description": "Route each chat to the same upstream provider to preserve prompt caching. Falls back if the provider fails.",
         "default": true
       },
       {
         "key": "cachingProvidersOnly",
         "type": "bool",
-        "label": "Only providers with prompt caching",
-        "description": "Skip upstream providers that do not charge less for cached input (never skips every provider).",
+        "label": "Require prompt caching",
+        "description": "Exclude upstream providers without cached input pricing.",
         "default": true
       },
       {
         "key": "minUptime",
         "type": "number",
         "label": "Minimum provider uptime (%)",
-        "description": "Skip upstream providers whose uptime over the last 30 minutes is below this. 0 turns the check off.",
+        "description": "Exclude upstream providers below this 30-minute uptime. Set to 0 to disable.",
         "default": 95,
         "min": 0,
         "max": 100,
@@ -79,8 +79,8 @@
       {
         "key": "minThroughput",
         "type": "number",
-        "label": "Preferred minimum speed (tokens/s)",
-        "description": "Rank slower upstream providers lower without excluding them. 0 turns the preference off.",
+        "label": "Preferred minimum throughput (tokens/s)",
+        "description": "Deprioritise upstream providers below this throughput. Set to 0 to disable.",
         "default": 0,
         "min": 0,
         "max": 500,

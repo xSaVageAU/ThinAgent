@@ -98,7 +98,7 @@ export function registerMode(def) {
 }
 
 /** Switch to a mode key ("<pluginId>:<id>"); "" returns to the default shell. */
-export const activateMode = action("mode.show", "Switch to a full-window mode, or back", (key = "") => {
+export const activateMode = action("mode.show", "Switch workspace mode", (key = "") => {
     const next = key && modes.has(key) ? key : "";
     if (next === activeId) return;
 

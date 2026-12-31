@@ -2,7 +2,7 @@
   "id": "core.memory",
   "name": "Memory",
   "version": "0.1.0",
-  "description": "Notes the agent keeps between chats, for you and for each project.",
+  "description": "Persistent global and project memory.",
   "apiVersion": "0",
   "settingsPage": "memory",
   "ui": {
@@ -25,8 +25,8 @@
       {
         "key": "autoSaveGuidance",
         "type": "bool",
-        "label": "Encourage saving memories",
-        "description": "Instruct the agent to proactively save durable learnings, gotchas, and user preferences.",
+        "label": "Automatic memory",
+        "description": "Allow agents to save memories without being asked.",
         "default": true
       }
     ]

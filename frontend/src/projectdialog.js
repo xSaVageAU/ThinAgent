@@ -9,7 +9,7 @@ import {el} from "./widgets.js";
  * @param {{id: string, name: string, rootPath: string, folders?: string[]}} project
  * @param {{pickFolder: () => Promise<string>, save: (name: string, folders: string[]) => Promise<void>}} actions
  */
-export const openProjectDialog = view("project.dialog", "Dialog for a project's name and folders", (project, {pickFolder, save}) => {
+export const openProjectDialog = view("project.dialog", "Edit project dialog", (project, {pickFolder, save}) => {
     let folders = [project.rootPath, ...(project.folders ?? [])].filter(Boolean);
 
     const name = el("input", {type: "text", className: "pd-name", value: project.name, ariaLabel: "Project name"});
@@ -28,10 +28,10 @@ export const openProjectDialog = view("project.dialog", "Dialog for a project's 
                     el("div", {className: "pd-base", textContent: path.split(/[\\/]/).filter(Boolean).pop() ?? path}),
                     el("div", {className: "pd-full", textContent: path})));
             if (i === 0) {
-                row.append(el("span", {className: "pd-main", textContent: "Main", title: "Commands start in this folder"}));
+                row.append(el("span", {className: "pd-main", textContent: "Main", title: "Working directory for shell commands"}));
             } else {
                 row.append(el("button", {
-                    type: "button", className: "btn-subtle", textContent: "Make main",
+                    type: "button", className: "btn-subtle", textContent: "Set as main",
                     onclick: () => {
                         folders = [path, ...folders.filter((f) => f !== path)];
                         renderFolders();
@@ -70,7 +70,7 @@ export const openProjectDialog = view("project.dialog", "Dialog for a project's 
         el("label", {className: "pd-label"}, "Name", name),
         el("div", {className: "pd-head"}, el("span", {className: "pd-label", textContent: "Folders"}), add),
         list,
-        el("div", {className: "hint", textContent: "The agent is told about every folder and reads its AGENTS.md or CLAUDE.md. Changes apply from the next message in each chat."}),
+        el("div", {className: "hint", textContent: "Agents can access every folder and load its AGENTS.md or CLAUDE.md. Changes apply from the next message."}),
         problem,
         el("div", {className: "pd-actions"},
             el("button", {type: "button", className: "btn-subtle", textContent: "Cancel", onclick: () => dialog.close()}),

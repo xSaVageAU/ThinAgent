@@ -1,7 +1,7 @@
 # Example plugins
 
 Small plugins to copy from. They are not part of the app: to try one, copy its folder into the
-plugins folder (Plugins > Open the plugins folder). It starts at once.
+plugins folder (Plugins > Open plugins folder). It loads automatically.
 
 | Folder | Shows how to |
 |---|---|

@@ -2,14 +2,14 @@
   "id": "example.reviewer",
   "name": "Reviewer",
   "version": "0.1.0",
-  "description": "An agent that reads code and points out problems, and cannot change anything. A plugin can be just this one file.",
+  "description": "Sample agent: read-only code review.",
   "apiVersion": "0",
   "contributes": {
     "agents": [
       {
         "id": "reviewer",
         "name": "Reviewer",
-        "description": "Reads your code and points out problems. Changes nothing.",
+        "description": "Read-only code review.",
         "tools": [
           "read_file",
           "list_dir",

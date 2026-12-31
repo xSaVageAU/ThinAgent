@@ -1,17 +1,17 @@
 {
   "id": "core.agent",
-  "name": "Agent engine",
+  "name": "Agent Engine",
   "version": "0.1.0",
-  "description": "Runs your agents: sends the conversation to the model, calls tools, and keeps long chats within the context window.",
+  "description": "Agent execution, tool calling, and context compaction.",
   "apiVersion": "0",
   "settingsPage": "agents",
-  "offNote": "Nothing will answer your messages until another plugin that runs agents is active.",
+  "offNote": "Agents will be unavailable unless another agent engine is enabled.",
   "provides": [
     {
       "interface": "agent.runner",
       "version": 1,
       "default": true,
-      "description": "The built-in engine"
+      "description": "Built-in engine"
     }
   ],
   "consumes": [
@@ -38,8 +38,8 @@
       {
         "key": "autoCompactPercent",
         "type": "number",
-        "label": "Auto-compact at (% of context)",
-        "description": "Compact the conversation into a summary when the last reply used this share of the model's context window. 0 turns automatic compaction off; /compact always works.",
+        "label": "Auto-compact threshold (% of context)",
+        "description": "Context usage that triggers automatic compaction. Set to 0 to disable.",
         "default": 80,
         "min": 0,
         "max": 95,
@@ -48,8 +48,8 @@
       {
         "key": "keepTurns",
         "type": "number",
-        "label": "Exchanges kept after compaction",
-        "description": "Most recent user/assistant exchanges kept word for word; everything before them is summarised.",
+        "label": "Retained exchanges",
+        "description": "Number of recent exchanges excluded from compaction.",
         "default": 2,
         "min": 0,
         "max": 10,
@@ -59,14 +59,14 @@
         "key": "summaryModel",
         "type": "string",
         "label": "Summary model",
-        "description": "Model id used to write compaction summaries. Empty uses the current model.",
+        "description": "Model ID for compaction summaries. Leave empty to use the current model.",
         "default": ""
       },
       {
         "key": "contextWindow",
         "type": "number",
-        "label": "Context window fallback (tokens)",
-        "description": "Used for auto-compaction when the LLM provider does not report the model's context length.",
+        "label": "Fallback context window (tokens)",
+        "description": "Used when the model provider does not report a context length.",
         "default": 128000,
         "min": 8000,
         "max": 2000000,
@@ -76,7 +76,7 @@
     "commands": [
       {
         "name": "compact",
-        "description": "Summarise the conversation so far to free up context",
+        "description": "Compact conversation context",
         "usage": "/compact [what to focus on]",
         "runner": true
       }
@@ -85,7 +85,7 @@
       {
         "id": "coding",
         "name": "Coding",
-        "description": "Works in your project's folders with every tool.",
+        "description": "Software development with full tool access.",
         "tab": "projects",
         "tools": [
           "*"
@@ -96,7 +96,7 @@
       {
         "id": "chat",
         "name": "Chat",
-        "description": "Answers, research, and writing, with web search.",
+        "description": "General conversation with web search.",
         "tab": "chats",
         "tools": [
           "core.tools.web"

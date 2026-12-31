@@ -17,28 +17,28 @@ func (h *Host) UseChat(svc *chat.Service) {
 	type id struct {
 		ID string `json:"id"`
 	}
-	h.handle("sessions.list", "List the chats", typed(func(_ context.Context, _ string, _ none) (any, error) {
+	h.handle("sessions.list", "List chats", typed(func(_ context.Context, _ string, _ none) (any, error) {
 		return svc.ListSessions()
 	}))
-	h.handle("session.get", "Open a chat", typed(func(_ context.Context, _ string, a id) (any, error) {
+	h.handle("session.get", "Get chat", typed(func(_ context.Context, _ string, a id) (any, error) {
 		return svc.GetSession(a.ID)
 	}))
-	h.handle("session.rename", "Rename a chat", typed(func(_ context.Context, _ string, a struct {
+	h.handle("session.rename", "Rename chat", typed(func(_ context.Context, _ string, a struct {
 		ID    string `json:"id"`
 		Title string `json:"title"`
 	}) (any, error) {
 		return done(svc.RenameSession(a.ID, a.Title))
 	}))
-	h.handle("session.delete", "Delete a chat", typed(func(_ context.Context, _ string, a id) (any, error) {
+	h.handle("session.delete", "Delete chat", typed(func(_ context.Context, _ string, a id) (any, error) {
 		return done(svc.DeleteSession(a.ID))
 	}))
-	h.handle("session.move", "Move a chat to another project", typed(func(_ context.Context, _ string, a struct {
+	h.handle("session.move", "Move chat to project", typed(func(_ context.Context, _ string, a struct {
 		ID        string `json:"id"`
 		ProjectID string `json:"projectId"`
 	}) (any, error) {
 		return done(svc.MoveSession(a.ID, a.ProjectID))
 	}))
-	h.handle("session.setMeta", "Store a value with a chat", typed(func(_ context.Context, _ string, a struct {
+	h.handle("session.setMeta", "Set chat metadata", typed(func(_ context.Context, _ string, a struct {
 		ID    string `json:"id"`
 		Key   string `json:"key"`
 		Value any    `json:"value"`
@@ -46,7 +46,7 @@ func (h *Host) UseChat(svc *chat.Service) {
 		return done(svc.SetSessionMeta(a.ID, a.Key, a.Value))
 	}))
 
-	h.handle("projects.list", "List the projects", typed(func(_ context.Context, _ string, _ none) (any, error) {
+	h.handle("projects.list", "List projects", typed(func(_ context.Context, _ string, _ none) (any, error) {
 		return svc.ListProjects()
 	}))
 	type project struct {
@@ -55,35 +55,35 @@ func (h *Host) UseChat(svc *chat.Service) {
 		RootPath string   `json:"rootPath"`
 		Folders  []string `json:"folders"`
 	}
-	h.handle("projects.create", "Add a project", typed(func(_ context.Context, _ string, a project) (any, error) {
+	h.handle("projects.create", "Create project", typed(func(_ context.Context, _ string, a project) (any, error) {
 		return svc.CreateProject(a.Name, a.RootPath)
 	}))
-	h.handle("project.update", "Change a project's name and folders", typed(func(_ context.Context, _ string, a project) (any, error) {
+	h.handle("project.update", "Update project", typed(func(_ context.Context, _ string, a project) (any, error) {
 		return svc.UpdateProject(a.ID, a.Name, a.Folders)
 	}))
-	h.handle("project.delete", "Remove a project", typed(func(_ context.Context, _ string, a id) (any, error) {
+	h.handle("project.delete", "Delete project", typed(func(_ context.Context, _ string, a id) (any, error) {
 		return done(svc.DeleteProject(a.ID))
 	}))
-	h.handle("project.pickFolder", "Ask the user for a folder", typed(func(_ context.Context, _ string, _ none) (any, error) {
+	h.handle("project.pickFolder", "Show folder picker", typed(func(_ context.Context, _ string, _ none) (any, error) {
 		return svc.PickProjectFolder()
 	}))
 
-	h.handle("chat.startRun", "Send a message and start a reply", typed(func(_ context.Context, caller string, a contracts.StartRunRequest) (any, error) {
+	h.handle("chat.startRun", "Start run", typed(func(_ context.Context, caller string, a contracts.StartRunRequest) (any, error) {
 		opts := &contracts.StartRunOptions{Agent: a.Agent, OwnerLabel: a.OwnerLabel}
 		if a.Owned {
 			opts.Owner = caller
 		}
 		return svc.StartRun(a.SessionID, a.ProjectID, a.Text, opts)
 	}))
-	h.handle("chat.retryRun", "Run the last message again", typed(func(_ context.Context, _ string, a contracts.StartRunRequest) (any, error) {
+	h.handle("chat.retryRun", "Retry run", typed(func(_ context.Context, _ string, a contracts.StartRunRequest) (any, error) {
 		return svc.RetryRun(a.SessionID, &contracts.StartRunOptions{Agent: a.Agent})
 	}))
-	h.handle("chat.cancelRun", "Stop a reply", typed(func(_ context.Context, _ string, a struct {
+	h.handle("chat.cancelRun", "Cancel run", typed(func(_ context.Context, _ string, a struct {
 		RunID string `json:"runId"`
 	}) (any, error) {
 		return done(svc.CancelRun(a.RunID))
 	}))
-	h.handle("chat.activeRuns", "List the replies being written", typed(func(_ context.Context, _ string, _ none) (any, error) {
+	h.handle("chat.activeRuns", "List active runs", typed(func(_ context.Context, _ string, _ none) (any, error) {
 		return svc.ActiveRuns(), nil
 	}))
 }
@@ -105,28 +105,28 @@ func (h *Host) Storage(store chat.Storage) chat.Storage {
 	h.handle("storage.sessions.list", "Storage: list chats", typed(func(_ context.Context, _ string, _ none) (any, error) {
 		return store.List()
 	}))
-	h.handle("storage.session.get", "Storage: read a chat", typed(func(_ context.Context, _ string, a key) (any, error) {
+	h.handle("storage.session.get", "Storage: read chat", typed(func(_ context.Context, _ string, a key) (any, error) {
 		return store.Get(a.ID)
 	}))
-	h.handle("storage.session.save", "Storage: write a chat", typed(func(_ context.Context, _ string, a chat.Session) (any, error) {
+	h.handle("storage.session.save", "Storage: write chat", typed(func(_ context.Context, _ string, a chat.Session) (any, error) {
 		return done(store.Save(a))
 	}))
-	h.handle("storage.session.setMeta", "Storage: write one value of a chat", typed(func(_ context.Context, _ string, a key) (any, error) {
+	h.handle("storage.session.setMeta", "Storage: write chat metadata", typed(func(_ context.Context, _ string, a key) (any, error) {
 		return done(store.SetSessionMeta(a.ID, a.Key, a.Value))
 	}))
-	h.handle("storage.session.delete", "Storage: delete a chat", typed(func(_ context.Context, _ string, a key) (any, error) {
+	h.handle("storage.session.delete", "Storage: delete chat", typed(func(_ context.Context, _ string, a key) (any, error) {
 		return done(store.Delete(a.ID))
 	}))
 	h.handle("storage.projects.list", "Storage: list projects", typed(func(_ context.Context, _ string, _ none) (any, error) {
 		return store.ListProjects()
 	}))
-	h.handle("storage.project.get", "Storage: read a project", typed(func(_ context.Context, _ string, a key) (any, error) {
+	h.handle("storage.project.get", "Storage: read project", typed(func(_ context.Context, _ string, a key) (any, error) {
 		return store.GetProject(a.ID)
 	}))
-	h.handle("storage.project.save", "Storage: write a project", typed(func(_ context.Context, _ string, a chat.Project) (any, error) {
+	h.handle("storage.project.save", "Storage: write project", typed(func(_ context.Context, _ string, a chat.Project) (any, error) {
 		return done(store.SaveProject(a))
 	}))
-	h.handle("storage.project.delete", "Storage: delete a project", typed(func(_ context.Context, _ string, a key) (any, error) {
+	h.handle("storage.project.delete", "Storage: delete project", typed(func(_ context.Context, _ string, a key) (any, error) {
 		return done(store.DeleteProject(a.ID))
 	}))
 	return storage{h, store}

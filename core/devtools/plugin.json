@@ -1,8 +1,8 @@
 {
   "id": "core.tools.dev",
-  "name": "Files and shell",
+  "name": "Filesystem & Shell",
   "version": "0.1.0",
-  "description": "Lets agents read and edit files and run commands in the project.",
+  "description": "File access, search, and shell commands within projects.",
   "apiVersion": "0",
   "settingsPage": "tools",
   "provides": [
@@ -18,7 +18,7 @@
         "key": "shellTimeoutSec",
         "type": "number",
         "label": "Shell timeout (seconds)",
-        "description": "Maximum time a shell command can run before being killed.",
+        "description": "Maximum execution time for shell commands.",
         "default": 30,
         "min": 5,
         "max": 300,

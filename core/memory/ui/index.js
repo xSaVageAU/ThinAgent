@@ -118,12 +118,12 @@ dialog.mem-modal::backdrop {
         if (projectId) {
             const optP = document.createElement("option");
             optP.value = "project";
-            optP.textContent = "Project (this workspace only)";
+            optP.textContent = "Project";
             scopeSel.append(optP);
         }
         const optG = document.createElement("option");
         optG.value = "global";
-        optG.textContent = "Global (all projects)";
+        optG.textContent = "Global";
         scopeSel.append(optG);
         scopeSel.value = existing?.scope || (projectId ? "project" : "global");
         scopeSel.disabled = isEdit;
@@ -143,10 +143,10 @@ dialog.mem-modal::backdrop {
         const sumWrap = document.createElement("div");
         sumWrap.className = "mem-field";
         const sLbl = document.createElement("label");
-        sLbl.textContent = "1-line summary (shown in the prompt index)";
+        sLbl.textContent = "Summary";
         const sIn = document.createElement("input");
         sIn.type = "text";
-        sIn.placeholder = "Concise reminder shown to the agent every turn";
+        sIn.placeholder = "Included in every prompt";
         sIn.value = existing?.summary ?? "";
         sumWrap.append(sLbl, sIn);
 
@@ -155,7 +155,7 @@ dialog.mem-modal::backdrop {
         const bLbl = document.createElement("label");
         bLbl.textContent = "Details (Markdown)";
         const bIn = document.createElement("textarea");
-        bIn.placeholder = "Full details loaded on demand via memory_read...";
+        bIn.placeholder = "Loaded on demand";
         bIn.value = existing?.content ?? "";
         bodyWrap.append(bLbl, bIn);
 
@@ -235,7 +235,7 @@ dialog.mem-modal::backdrop {
         if (proj.length === 0 && glob.length === 0) {
             const empty = document.createElement("div");
             empty.className = "inspector-empty";
-            empty.textContent = "No memories yet. Tell the agent to remember something or click + Add.";
+            empty.textContent = "No saved memories.";
             el.append(empty);
             return;
         }

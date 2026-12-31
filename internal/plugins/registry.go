@@ -35,16 +35,16 @@ var coreDefines = []InterfaceDef{
 		Label: "Tools", SettingsPage: "tools",
 		Description: "Tools an agent can call (tools.list, tools.call)"},
 	{Interface: contracts.ChatBeforeSend, Kind: KindHook, Version: contracts.ChatBeforeSendVersion,
-		Label: "Before a message is sent", Description: "Rewrite or answer the user's text before commands and the agent"},
+		Label: "Before message send", Description: "Rewrite or answer the user's text before commands and the agent"},
 	{Interface: contracts.AgentBeforeTurn, Kind: KindHook, Version: contracts.AgentBeforeTurnVersion,
-		Label: "Before the agent starts", Description: "Change the system prompt (first turn) or add a note to the latest user message"},
+		Label: "Before agent turn", Description: "Change the system prompt (first turn) or add a note to the latest user message"},
 	{Interface: contracts.ToolBeforeCall, Kind: KindHook, Version: contracts.ToolBeforeCallVersion,
-		Label: "Before a tool runs", Description: "Block, replace, or approve a tool call before it runs"},
-	{Interface: contracts.EventRunStarted, Kind: KindEvent, Version: contracts.RunEventsVersion, Label: "A reply started", Description: "A run started"},
-	{Interface: contracts.EventPartAdded, Kind: KindEvent, Version: contracts.RunEventsVersion, Label: "Part of a reply added", Description: "A message part was added"},
-	{Interface: contracts.EventPartDelta, Kind: KindEvent, Version: contracts.RunEventsVersion, Label: "Reply text streaming", Description: "Text was appended to a part"},
-	{Interface: contracts.EventPartUpdated, Kind: KindEvent, Version: contracts.RunEventsVersion, Label: "Part of a reply changed", Description: "A part was replaced"},
-	{Interface: contracts.EventRunFinished, Kind: KindEvent, Version: contracts.RunEventsVersion, Label: "A reply finished", Description: "A run finished"},
+		Label: "Before tool call", Description: "Block, replace, or approve a tool call before it runs"},
+	{Interface: contracts.EventRunStarted, Kind: KindEvent, Version: contracts.RunEventsVersion, Label: "Run started", Description: "A run started"},
+	{Interface: contracts.EventPartAdded, Kind: KindEvent, Version: contracts.RunEventsVersion, Label: "Message part added", Description: "A message part was added"},
+	{Interface: contracts.EventPartDelta, Kind: KindEvent, Version: contracts.RunEventsVersion, Label: "Message part delta", Description: "Text was appended to a part"},
+	{Interface: contracts.EventPartUpdated, Kind: KindEvent, Version: contracts.RunEventsVersion, Label: "Message part updated", Description: "A part was replaced"},
+	{Interface: contracts.EventRunFinished, Kind: KindEvent, Version: contracts.RunEventsVersion, Label: "Run finished", Description: "A run finished"},
 }
 
 // coreConsumes are the interfaces the app itself calls.
@@ -127,7 +127,7 @@ func (h *Host) definitionsLocked() (map[string]definition, []Problem) {
 		for _, d := range p.Manifest.Defines {
 			if prev, dup := defs[d.Interface]; dup {
 				problems = append(problems, Problem{p.Manifest.ID, d.Interface,
-					fmt.Sprintf("defines %s, which %s already defines; this definition is ignored", d.Interface, prev.Definer)})
+					fmt.Sprintf("duplicate definition of %s, already defined by %s", d.Interface, prev.Definer)})
 				continue
 			}
 			defs[d.Interface] = definition{d, p.Manifest.ID}
@@ -320,7 +320,7 @@ func (h *Host) runHook(ctx context.Context, hook string, payload map[string]any,
 		}
 		perr := json.Unmarshal(raw, &resp)
 		if perr != nil && e.required {
-			return nil, false, e.pluginID, fmt.Errorf("%s: unreadable hook response: %w", e.pluginID, perr)
+			return nil, false, e.pluginID, fmt.Errorf("%s: invalid hook response: %w", e.pluginID, perr)
 		}
 		if perr == nil {
 			if resp.Handled {
@@ -457,13 +457,13 @@ func (h *Host) reportLocked() InterfaceReport {
 			d, defined := defs[n]
 			switch {
 			case !defined:
-				add(p, n, "provides %s, which nothing running defines", n)
+				add(p, n, "provides undefined interface %s", n)
 				continue
 			case !versionOK(defs, n, pv.Version):
-				add(p, n, "provides %s version %d, but %s defines version %d; it is not used", n, pv.Version, d.Definer, d.Version)
+				add(p, n, "incompatible version: provides %s version %d, but %s requires version %d", n, pv.Version, d.Definer, d.Version)
 				continue
 			case p.proc == nil:
-				add(p, n, "provides %s but has no running backend", n)
+				add(p, n, "provides %s, but the backend is not running", n)
 				continue
 			}
 			if d.Kind != KindHook {
@@ -483,9 +483,9 @@ func (h *Host) reportLocked() InterfaceReport {
 				runners = append(runners, c)
 			}
 			if len(runners) == 0 && len(idle) == 0 {
-				add(p, n, "handles the hook %s, but nothing running runs it", n)
+				add(p, n, "registers hook %s, but no running plugin invokes it", n)
 			} else if len(runners) == 0 {
-				add(p, n, "handles the hook %s, but it is only run by %s", n, strings.Join(idle, ", "))
+				add(p, n, "registers hook %s, but it is only invoked by %s", n, strings.Join(idle, ", "))
 			}
 		}
 		for _, c := range p.Manifest.Consumes {
@@ -494,12 +494,12 @@ func (h *Host) reportLocked() InterfaceReport {
 			switch {
 			case !defined:
 				if !c.Optional {
-					add(p, n, "needs %s, which nothing running defines", n)
+					add(p, n, "missing dependency: %s is not defined", n)
 				}
 			case !versionOK(defs, n, c.Version):
-				add(p, n, "needs %s version %d, but %s defines version %d", n, c.Version, d.Definer, d.Version)
+				add(p, n, "incompatible dependency: requires %s version %d, but %s provides version %d", n, c.Version, d.Definer, d.Version)
 			case d.Kind == KindService && !c.Optional && len(h.providersLocked(n, defs)) == 0:
-				add(p, n, "needs %s, which nothing running provides", n)
+				add(p, n, "missing dependency: no running provider for %s", n)
 			}
 		}
 	}

@@ -73,10 +73,10 @@ export function initAgentPicker({bar, current, picked, tab, pick}) {
         const own = picked();
         const def = agentById(list.defaults[tab()]);
         menu.replaceChildren(
-            ...(def ? [item(`Default (${def.name})`, `What new chats in ${tab() === "projects" ? "Projects" : "Chats"} use`, !own, () => pick(""))] : []),
-            ...list.agents.map((a) => item(a.name, a.runsOn ? a.description ?? "" : `Needs ${pluginName(a.engine)}, which is not running`, own === a.id, () => pick(a.id), !a.runsOn)),
+            ...(def ? [item(`Default (${def.name})`, `Default agent for ${tab() === "projects" ? "Projects" : "Chats"}`, !own, () => pick(""))] : []),
+            ...list.agents.map((a) => item(a.name, a.runsOn ? a.description ?? "" : `Unavailable: requires ${pluginName(a.engine)}`, own === a.id, () => pick(a.id), !a.runsOn)),
             el("hr"),
-            el("button", {type: "button", role: "menuitem", textContent: "Edit agents…", onclick: () => {
+            el("button", {type: "button", role: "menuitem", textContent: "Manage agents…", onclick: () => {
                 close();
                 openSettings("agents");
             }}));
@@ -98,11 +98,11 @@ export function initAgentPicker({bar, current, picked, tab, pick}) {
         button.focus();
     });
 
-    const sync = view("chat.agentPicker", "The agent button under the message box; gets the button and the agent", (btn, agent) => {
+    const sync = view("chat.agentPicker", "Agent selector button; receives the button and the agent", (btn, agent) => {
         label.textContent = agent?.name ?? "No agent";
         btn.classList.toggle("warn", !agent || !agent.runsOn);
-        btn.title = !agent ? "No agent can run. Turn on an agent engine in Settings > Agents."
-            : agent.missing ? "This agent no longer exists. Choose another one."
+        btn.title = !agent ? "No agent engine is running. Enable one in Settings > Agents."
+            : agent.missing ? "Agent not found. Select another agent."
                 : `Agent: ${agent.name}${agent.description ? `. ${agent.description}` : ""}`;
     });
     return () => sync(button, current());
@@ -156,7 +156,7 @@ function toolPicker(form) {
     };
     drawTools = () => {
         a.tools ??= [];
-        const rows = [check("Every tool", "including those of plugins you add later", allTools(a), (on) => {
+        const rows = [check("All tools", "includes tools from plugins installed later", allTools(a), (on) => {
             a.tools = on ? ["*"] : [];
             drawTools();
         })];
@@ -166,7 +166,7 @@ function toolPicker(form) {
                 known.add(p.id);
                 p.replaces.forEach((r) => known.add(r));
                 const whole = has(p.id) || p.replaces.some(has);
-                rows.push(check(p.name, `all ${p.tools.length}`, whole, (on) => {
+                rows.push(check(p.name, `${p.tools.length} tools`, whole, (on) => {
                     const drop = new Set([p.id, ...p.replaces, ...p.tools.map((t) => t.name)]);
                     a.tools = a.tools.filter((t) => !drop.has(t));
                     if (on) a.tools.push(p.id);
@@ -179,7 +179,7 @@ function toolPicker(form) {
             }
             if (form.tools === null) rows.push(el("div", {className: "hint", textContent: "Loading tools…"}));
             // Kept, so an agent does not lose tools whose plugin is off right now.
-            else for (const t of a.tools) if (!known.has(t)) rows.push(check(pluginName(t), "not available now", true, (on) => set(t, on), "provider"));
+            else for (const t of a.tools) if (!known.has(t)) rows.push(check(pluginName(t), "unavailable", true, (on) => set(t, on), "provider"));
         }
         box.replaceChildren(...rows);
     };
@@ -207,10 +207,10 @@ function agentForm(container) {
     const models = el("datalist", {id: "agent-models"});
     drawModels = () => models.replaceChildren(...form.models.map((m) => el("option", {value: m.id, label: m.name ?? m.id})));
     drawModels();
-    const model = text("model", "The model chosen under the message box");
+    const model = text("model", "Use selected model");
     model.setAttribute("list", "agent-models");
 
-    const steps = el("input", {type: "number", className: "text", min: 0, max: 500, value: a.maxSteps || "", placeholder: "The engine's default"});
+    const steps = el("input", {type: "number", className: "text", min: 0, max: 500, value: a.maxSteps || "", placeholder: "Default"});
     steps.addEventListener("input", () => (a.maxSteps = Math.max(0, Number.parseInt(steps.value, 10) || 0)));
 
     const providersOf = (iface) => getReport().interfaces.find((i) => i.name === iface)?.providers ?? [];
@@ -218,8 +218,8 @@ function agentForm(container) {
         const ids = [...new Set([...providersOf(iface), ...(a[key] ? [a[key]] : [])])];
         return ids.length > 1 || a[key] ? choose(key, [{id: "", label: none}, ...ids.map((id) => ({id, label: pluginName(id)}))]) : null;
     };
-    const provider = pickPlugin("provider", "llm.provider", "The selected provider");
-    const engine = pickPlugin("engine", "agent.runner", "The selected engine");
+    const provider = pickPlugin("provider", "llm.provider", "Default provider");
+    const engine = pickPlugin("engine", "agent.runner", "Default engine");
 
     const done = () => {
         editing = drawTools = drawModels = null;
@@ -247,44 +247,44 @@ function agentForm(container) {
     container.append(
         el("div", {className: "settings-card"},
             field("Name", text("name")),
-            field("Description", text("description", "Shown when choosing an agent")),
-            field("Instructions", prompt, undefined, "What the agent is told at the start of every chat. A change applies from the next message.")),
+            field("Description", text("description", "Shown in the agent selector")),
+            field("System prompt", prompt, undefined, "Changes apply from the next message.")),
         el("div", {className: "settings-card"},
             field("Tools", toolPicker(form)),
             field("Model", el("div", {}, model, models)),
             ...(provider ? [field("Model provider", provider)] : []),
-            field("Most steps per reply", steps, undefined, "How often the agent may call the model again after using tools."),
-            ...(engine ? [field("Engine", engine, undefined, "The plugin that runs this agent.")] : [])),
+            field("Maximum steps", steps, undefined, "Maximum number of model calls per response."),
+            ...(engine ? [field("Engine", engine, undefined, "Plugin that executes this agent.")] : [])),
         problem,
         el("div", {className: "pd-actions"}, cancel, save));
 }
 
 function agentRow(a) {
     const badges = TABS.filter((t) => list.defaults[t.id] === a.id).map((t) => ({text: `Default for ${t.label}`, on: true}));
-    if (a.changed) badges.push({text: "Changed by you"});
-    else if (a.source === "user") badges.push({text: "Yours"});
-    else if (a.source === "plugin") badges.push({text: `From ${pluginName(a.pluginId)}`});
+    if (a.changed) badges.push({text: "Modified"});
+    else if (a.source === "user") badges.push({text: "Custom"});
+    else if (a.source === "plugin") badges.push({text: `Plugin: ${pluginName(a.pluginId)}`});
     const button = (label, onclick, title = "") => el("button", {type: "button", className: "btn-subtle", textContent: label, title, onclick});
     const remove = async () => {
         const undo = a.changed;
-        const ok = await confirmDialog(undo ? `Undo your changes to ${a.name}?` : `Delete ${a.name}?`,
-            undo ? "It goes back to how it came." : "Chats that use it will ask you to choose another agent.", undo ? "Undo changes" : "Delete");
+        const ok = await confirmDialog(undo ? `Reset ${a.name} to default?` : `Delete ${a.name}?`,
+            undo ? "Your changes to this agent will be discarded." : "Chats that use this agent will require a new agent selection.", undo ? "Reset" : "Delete");
         if (!ok) return;
         await operation("agents.delete", {id: a.id}).catch(console.error);
         await refreshAgents();
     };
-    const tools = allTools(a) ? "Every tool" : a.tools?.length ? `Tools: ${a.tools.map(pluginName).join(", ")}` : "No tools";
+    const tools = allTools(a) ? "All tools" : a.tools?.length ? `Tools: ${a.tools.map(pluginName).join(", ")}` : "No tools";
     const row = el("div", {className: "agent-row"},
         el("div", {className: "agent-text"},
             el("div", {className: "plugin-title"}, a.name, ...badges.map((b) => el("span", {className: "badge" + (b.on ? " on" : ""), textContent: b.text}))),
-            el("div", {className: "hint", textContent: a.runsOn ? a.description ?? "" : `Cannot run: needs ${a.engine ? pluginName(a.engine) : "an agent engine"}`}),
+            el("div", {className: "hint", textContent: a.runsOn ? a.description ?? "" : `Unavailable: requires ${a.engine ? pluginName(a.engine) : "an agent engine"}`}),
             el("div", {className: "hint", textContent: [tools, a.model].filter(Boolean).join(" · ")})),
         button("Edit", () => edit(a)),
         button("Duplicate", () => {
             const {id, tab, ...copy} = a;
             edit({...copy, name: `${a.name} copy`}, true);
         }));
-    if (a.changed || a.source === "user") row.append(button(a.changed ? "Undo changes" : "Delete", remove));
+    if (a.changed || a.source === "user") row.append(button(a.changed ? "Reset" : "Delete", remove));
     row.dataset.agent = a.id;
     return row;
 }
@@ -297,7 +297,7 @@ function renderAgents(container) {
         return;
     }
     const defaults = TABS.map((t) => {
-        const s = el("select", {className: "text", ariaLabel: `Agent for ${t.label}`},
+        const s = el("select", {className: "text", ariaLabel: `Default agent for ${t.label}`},
             ...list.agents.filter((a) => a.runsOn || a.id === list.defaults[t.id]).map((a) => el("option", {value: a.id, textContent: a.name})));
         s.value = list.defaults[t.id] ?? "";
         s.addEventListener("change", async () => {
@@ -305,15 +305,15 @@ function renderAgents(container) {
             await operation("agents.setDefault", {tab: t.id, id: s.value}).catch(console.error);
             await refreshAgents();
         });
-        return field(`${t.label} use`, s);
+        return field(`Default agent for ${t.label}`, s);
     });
     const add = el("button", {type: "button", className: "btn-subtle", textContent: "+ New agent", onclick: () => edit({name: "", tools: ["*"]}, true)});
     container.append(
         el("div", {className: "settings-card two-col"}, ...defaults),
         el("div", {className: "settings-group"},
-            el("div", {className: "group-head"}, el("div", {className: "section-title", textContent: "Your agents"}), add),
+            el("div", {className: "group-head"}, el("div", {className: "section-title", textContent: "Agents"}), add),
             el("div", {className: "settings-card agent-list"}, ...list.agents.map(agentRow),
-                ...(list.agents.length ? [] : [el("div", {className: "hint", textContent: "No agents. Create one, or turn the engine below back on."})]))),
+                ...(list.agents.length ? [] : [el("div", {className: "hint", textContent: "No agents available."})]))),
         el("div", {className: "settings-group"},
             el("div", {className: "section-title", textContent: "Engine"}), ...providerChoices("agents"), ...pluginCards("agents")));
 }
@@ -321,7 +321,7 @@ function renderAgents(container) {
 registerSettingsSection({
     id: "agents",
     label: "Agents",
-    subtitle: "Who answers you: instructions, tools, and a model. Choose one for a chat under the message box.",
+    subtitle: "Configure system prompts, tools, and models.",
     order: 10,
     render: renderAgents,
 });

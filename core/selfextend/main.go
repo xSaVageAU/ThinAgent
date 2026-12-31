@@ -313,61 +313,61 @@ Nothing in the app is off limits. If core does something one way, a plugin can d
 5. A whole interface of your own: api.modes.register({ id, label, activate(root, ctx) }), or override the region "window".
 
 ## Regions
-- chat: The open chat: header, messages, and message box
-- chat.composer: The message box and the controls under it
-- chat.header: The line above the messages
-- chat.messages: The messages of the open chat
-- inspector: The side panel on the right
-- sidebar: The list of chats and projects
-- topbar: The title bar, with its menus and window buttons
-- window: The whole window, below the title bar
+- chat: Chat view
+- chat.composer: Message composer
+- chat.header: Chat header
+- chat.messages: Message list
+- inspector: Inspector
+- sidebar: Sidebar
+- topbar: Title bar
+- window: Main window content
 
 ## Views
 - about: About dialog
-- chat.activity: What a reply in progress says it is doing
-- chat.agentPicker: The agent button under the message box; gets the button and the agent
-- chat.commands: The list of slash commands
-- chat.empty: What a chat without messages shows
-- chat.message: A whole message
-- chat.messageActions: The buttons under a message
-- chat.notice: Notice about the conversation, such as a compaction
-- chat.part: Any piece of a message: text, reasoning, a tool call, a notice
-- chat.text: Text of a reply
-- chat.toolCard: Card of a tool call
-- chat.toolLabel: What a running tool call is called, such as Reading main.go
-- chat.workSummary: The line that sums up a group of tool calls
-- inspector.sections: Which side panel sections show, and in what order
-- markdown: Markdown to HTML
-- plugins.details: The details of a plugin on the Plugins page
-- project.dialog: Dialog for a project's name and folders
-- settings.control: The control of one plugin setting
-- settings.page: The whole Settings page
-- settings.pages: Which settings pages there are
-- settings.pluginCard: The card of a plugin on a settings page
-- settings.section: The contents of a settings page
-- sidebar.session: A chat in the sidebar
+- chat.activity: Response status indicator
+- chat.agentPicker: Agent selector button; receives the button and the agent
+- chat.commands: Slash command list
+- chat.empty: Empty chat state
+- chat.message: Message
+- chat.messageActions: Message actions
+- chat.notice: System notice
+- chat.part: Message part (text, reasoning, tool call, or notice)
+- chat.text: Response text
+- chat.toolCard: Tool call card
+- chat.toolLabel: Tool call label
+- chat.workSummary: Tool call group summary
+- inspector.sections: Inspector section list
+- markdown: Markdown renderer
+- plugins.details: Plugin details page
+- project.dialog: Edit project dialog
+- settings.control: Plugin setting control
+- settings.page: Settings window layout
+- settings.pages: Settings page list
+- settings.pluginCard: Plugin settings card
+- settings.section: Settings page content
+- sidebar.session: Sidebar chat item
 
 ## Actions
-- app.key: Keyboard shortcuts of the app; gets the keydown event
-- appearance.apply: Put the theme, colours, and sizes in effect; gets the values
-- chat.delete: Delete a chat
-- chat.new: Start a new chat
-- chat.open: Open a chat
-- chat.rename: Rename a chat
-- chat.retry: Run the last message again
-- chat.send: Send a message in the open chat
-- chat.setAgent: Choose the agent of the open chat; an empty id follows the tab's default
-- chat.stop: Stop the reply in the open chat
-- inspector.toggle: Show or hide the side panel
-- mode.show: Switch to a full-window mode, or back
+- app.key: Keyboard shortcuts; receives the keydown event
+- appearance.apply: Apply appearance settings; receives the values
+- chat.delete: Delete chat
+- chat.new: New chat
+- chat.open: Open chat
+- chat.rename: Rename chat
+- chat.retry: Regenerate response
+- chat.send: Send message
+- chat.setAgent: Set chat agent; an empty id uses the default
+- chat.stop: Stop response
+- inspector.toggle: Toggle Inspector
+- mode.show: Switch workspace mode
 - operation: Every request the interface makes to core, by operation name
-- project.add: Add a project
-- project.delete: Remove a project
-- project.edit: Edit a project
-- sidebar.toggle: Show or hide the sidebar
-- tab.select: Switch between Chats and Projects
-- view.show: Switch between chat, settings, and plugins
-- window.control: Minimise (min), maximise (max), or close the window`
+- project.add: Add project
+- project.delete: Remove project
+- project.edit: Edit project
+- sidebar.toggle: Toggle sidebar
+- tab.select: Switch sidebar tab
+- view.show: Switch view (chat, settings, or plugins)
+- window.control: Window controls: min, max, or close`
 
 	case "manifest":
 		return `# ThinAgent Plugin Manifest (plugin.json)

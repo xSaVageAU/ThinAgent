@@ -90,7 +90,7 @@ func (h *Host) discover() []found {
 			files := os.DirFS(dir)
 			m, err := loadManifest(files)
 			if err == nil && seen[m.ID] != "" {
-				err = fmt.Errorf("the id %q is already used by %s. To take over from another plugin, use your own id and list the other one under \"replaces\"", m.ID, seen[m.ID])
+				err = fmt.Errorf("plugin ID %q is already in use by %s. To replace a plugin, use a unique ID and list the original in \"replaces\"", m.ID, seen[m.ID])
 			}
 			f := found{id: m.ID, dir: dir, files: files, sig: signature(dir), manifest: m, err: err}
 			if err != nil {
@@ -499,7 +499,7 @@ func (h *Host) Remove(id string) (movedTo string, err error) {
 		return "", fmt.Errorf("no plugin %q", id)
 	}
 	if p.Core {
-		return "", errors.New("a core plugin is part of the app; turn it off instead")
+		return "", errors.New("core plugins cannot be uninstalled. Disable the plugin instead")
 	}
 	h.stopBackend(p)
 	root := filepath.Join(filepath.Dir(h.dataRoot), "plugins-removed")

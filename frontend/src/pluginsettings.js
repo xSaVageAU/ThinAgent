@@ -21,7 +21,7 @@ function secretControl(info, s) {
             show(value !== "");
         } catch (e) {
             input.value = "";
-            input.placeholder = `Could not save: ${e?.message ?? e}`;
+            input.placeholder = `Failed to save: ${e?.message ?? e}`;
         }
     };
     clear.addEventListener("click", () => save(""));
@@ -31,7 +31,7 @@ function secretControl(info, s) {
 }
 
 /** The control of one declared setting. */
-export const settingControl = view("settings.control", "The control of one plugin setting", (info, s) => {
+export const settingControl = view("settings.control", "Plugin setting control", (info, s) => {
     const key = `plugin.${info.manifest.id}.${s.key}`;
     const cur = getSetting(key) ?? s.default;
     const set = (v) => setSetting(key, v);

@@ -2,10 +2,10 @@
   "id": "core.overseer",
   "name": "Overseer",
   "version": "0.1.0",
-  "description": "Checks risky actions before they run. Harmless ones pass at once, disasters are never allowed, and a model judges the rest against what you asked for.",
+  "description": "Reviews tool calls before execution and blocks unsafe actions.",
   "apiVersion": "0",
   "settingsPage": "tools",
-  "offNote": "Shell commands will run without being checked. File tools stay inside the project's folders.",
+  "offNote": "Shell commands will run without review. File access will be limited to project folders.",
   "ui": {
     "entry": "ui/index.js"
   },
@@ -34,8 +34,8 @@
       {
         "key": "checker",
         "type": "enum",
-        "label": "Who checks",
-        "description": "A decision model is built for quick yes/no judgments. A chat model is slower, but works with any LLM provider.",
+        "label": "Review method",
+        "description": "Decision models are faster. Chat models work with any model provider.",
         "default": "decision",
         "options": [
           {
@@ -52,21 +52,21 @@
         "key": "decisionModel",
         "type": "string",
         "label": "Decision model",
-        "description": "Model id, used when a decision model checks.",
+        "description": "Model ID for the decision model method.",
         "default": "typesafe/jev-1.14"
       },
       {
         "key": "chatModel",
         "type": "string",
         "label": "Chat model",
-        "description": "Model id, used when a chat model checks. Empty uses the model you chat with.",
+        "description": "Model ID for the chat model method. Leave empty to use the current model.",
         "default": ""
       },
       {
         "key": "zeroRetention",
         "type": "bool",
-        "label": "Only servers that keep nothing",
-        "description": "Send checks only to decision-model servers that promise not to store them. Some models have none, and their checks then fail.",
+        "label": "Require zero data retention",
+        "description": "Use only decision model endpoints with zero data retention. Reviews fail if none are available.",
         "default": true
       }
     ]

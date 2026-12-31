@@ -88,7 +88,7 @@ export function registerSettingsSection(section) {
 }
 
 /** The pages to show, sorted. */
-const pages = view("settings.pages", "Which settings pages there are", () => {
+const pages = view("settings.pages", "Settings page list", () => {
     const byId = new Map();
     for (const s of sections) byId.set(s.id, s);
     return [...byId.values()].sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
@@ -113,7 +113,7 @@ export function setPluginInfos(infos) {
 
 let appliedVars = [];
 
-const apply = action("appearance.apply", "Put the theme, colours, and sizes in effect; gets the values", () => {
+const apply = action("appearance.apply", "Apply appearance settings; receives the values", () => {
     const root = document.documentElement;
     for (const k of appliedVars) root.style.removeProperty(k);
     appliedVars = [];
@@ -197,7 +197,7 @@ function renderAppearance(container) {
     sizeOut = sizeField.querySelector(".label span");
 
     const layoutCard = el("div", {className: "settings-card"},
-        field("Agent work display", seg(
+        field("Tool call display", seg(
             [
                 {id: "interleaved", label: "Interleaved"},
                 {id: "drawer", label: "Drawer"},
@@ -205,7 +205,7 @@ function renderAppearance(container) {
             ],
             values.workStyle,
             (v) => setAppearance("workStyle", v),
-        ), undefined, "Interleaved groups tool batches between text (Claude style). Drawer collapses all work when done (Antigravity style). Expanded shows every step inline."),
+        ), undefined, "Interleaved: grouped between text. Drawer: collapsed when complete. Expanded: every step shown inline."),
         field("Chat list density", seg(
             [{id: "compact", label: "Compact"}, {id: "comfortable", label: "Comfortable"}],
             values.density,
@@ -237,9 +237,9 @@ const page = document.getElementById("settings-page");
 const typing = () => page.contains(document.activeElement) &&
     document.activeElement.matches("textarea, select, input:not([type=checkbox], [type=range])");
 
-const drawSection = view("settings.section", "The contents of a settings page", (section, container) => section.render(container));
+const drawSection = view("settings.section", "Settings page content", (section, container) => section.render(container));
 
-const drawPage = view("settings.page", "The whole Settings page", (root, list, current, open) => {
+const drawPage = view("settings.page", "Settings window layout", (root, list, current, open) => {
     const nav = el("nav", {className: "page-nav", ariaLabel: "Settings pages"});
     let group;
     for (const s of list) {

@@ -319,12 +319,12 @@ export function activate(api) {
             btn.type = "button";
             btn.className = "si-compact-btn";
             btn.textContent = "Compact now";
-            btn.title = "Summarise the conversation so far to free up context (same as typing /compact)";
+            btn.title = "Compact conversation context (/compact)";
             btn.disabled = !session || msgs.length < 4 || running;
             const note = document.createElement("span");
             note.className = "si-compact-note";
-            note.textContent = !session ? "" : msgs.length < 4 ? "Nothing to compact yet"
-                : pct >= 70 && !compactedSince ? "Context is getting full" : "";
+            note.textContent = !session ? "" : msgs.length < 4 ? "Not enough messages to compact"
+                : pct >= 70 && !compactedSince ? "Context usage is high" : "";
             btn.addEventListener("click", async () => {
                 btn.disabled = true;
                 btn.textContent = "Compacting…";
@@ -351,7 +351,7 @@ export function activate(api) {
             if (total === 0) {
                 const empty = document.createElement("div");
                 empty.className = "inspector-empty";
-                empty.textContent = "No tool plugins enabled.";
+                empty.textContent = "No tools available.";
                 el.append(empty);
                 return;
             }
@@ -385,7 +385,7 @@ export function activate(api) {
 
     api.inspector.addSection({
         id: "files",
-        title: "Files touched",
+        title: "Modified files",
         order: 40,
         render(el, ctx) {
             const seen = new Map();

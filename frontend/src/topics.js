@@ -11,11 +11,11 @@ import {el, field, seg, toggle} from "./widgets.js";
 
 /** @type {{id: string, label: string, subtitle: string, order: number}[]} */
 const TOPICS = [
-    {id: "models", label: "Models", subtitle: "Where models come from, and how you choose one.", order: 20},
-    {id: "tools", label: "Tools", subtitle: "What agents can do, and what is checked before they do it.", order: 30},
-    {id: "memory", label: "Memory", subtitle: "What agents remember between chats.", order: 40},
-    {id: "panels", label: "Panels", subtitle: "What the side panel shows.", order: 50},
-    {id: "connections", label: "Connections", subtitle: "Other programs that can use this app.", order: 60},
+    {id: "models", label: "Models", subtitle: "Model providers and model selection.", order: 20},
+    {id: "tools", label: "Tools", subtitle: "Tools available to agents, and tool call review.", order: 30},
+    {id: "memory", label: "Memory", subtitle: "Persistent agent memory.", order: 40},
+    {id: "panels", label: "Panels", subtitle: "Inspector panels.", order: 50},
+    {id: "connections", label: "Integrations", subtitle: "Connections to external applications.", order: 60},
 ];
 
 /** @type {any[]} */
@@ -34,25 +34,25 @@ const onPage = (page) => infos.filter((i) => topicOf(i) === page && (i.core || i
 
 async function setEnabled(info, on, control) {
     const m = info.manifest;
-    if (!on && m.offNote && !(await confirmDialog(`Turn off ${m.name}?`, m.offNote, "Turn off"))) {
+    if (!on && m.offNote && !(await confirmDialog(`Disable ${m.name}?`, m.offNote, "Disable"))) {
         control.querySelector("input").checked = true;
         return;
     }
     await PluginSvc.SetEnabled(m.id, on).catch(console.error);
 }
 
-const pluginCard = view("settings.pluginCard", "The card of a plugin on a settings page", (info) => {
+const pluginCard = view("settings.pluginCard", "Plugin settings card", (info) => {
     const m = info.manifest;
     const card = el("div", {className: "settings-card plugin-card"});
     card.dataset.plugin = m.id;
     const name = el("div", {className: "plugin-title"}, m.name);
     if (!info.core) name.append(el("span", {className: "badge", textContent: "Plugin"}));
-    const control = info.state === "replaced" ? "" : toggle(info.enabled, (on) => setEnabled(info, on, control), `Turn ${m.name} on or off`);
+    const control = info.state === "replaced" ? "" : toggle(info.enabled, (on) => setEnabled(info, on, control), `Enable ${m.name}`);
     card.append(el("div", {className: "row"},
         el("div", {className: "row-text"}, name, el("div", {className: "hint", textContent: m.description ?? ""})), control));
 
     if (info.state === "replaced") {
-        card.append(el("div", {className: "note", textContent: `Replaced by the plugin ${pluginName(info.replacedBy)}. Turn that off under Plugins to use this one again.`}));
+        card.append(el("div", {className: "note", textContent: `Replaced by ${pluginName(info.replacedBy)}. Disable that plugin to restore this one.`}));
         return card;
     }
     if (info.error) card.append(el("div", {className: "hub-error", textContent: info.error}));
@@ -73,7 +73,7 @@ export function providerChoices(page) {
             seg(i.providers.map((id) => ({id, label: pluginName(id)})), i.active, (id) =>
                 operation("service.select", {interface: i.name, pluginId: id}).catch(console.error)),
             undefined,
-            "More than one plugin can do this. Choose the one to use.",
+            "Multiple providers are installed. Select the active provider.",
         )));
     }
     return out;
@@ -86,7 +86,7 @@ export function pluginCards(page) {
 function renderTopic(id, container) {
     const cards = [...providerChoices(id), ...pluginCards(id)];
     container.append(...cards);
-    if (!cards.length) container.append(el("div", {className: "hint", textContent: "Nothing here yet."}));
+    if (!cards.length) container.append(el("div", {className: "hint", textContent: "No settings available."}));
 }
 
 for (const t of TOPICS) registerSettingsSection({...t, render: (c) => renderTopic(t.id, c)});

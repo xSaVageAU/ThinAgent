@@ -1,8 +1,8 @@
 {
   "id": "example.my-layout",
-  "name": "My layout",
+  "name": "Custom Layout",
   "version": "0.1.0",
-  "description": "A sidebar of its own, a different look for your messages, and :shrug: as you send it.",
+  "description": "Sample UI overrides: sidebar, message style, and text substitution.",
   "apiVersion": "0",
   "ui": {
     "entry": "ui/index.js"

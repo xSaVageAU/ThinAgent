@@ -2,7 +2,7 @@
   "id": "example.trash",
   "name": "Trash",
   "version": "0.1.0",
-  "description": "Deleted chats go to a trash you can restore them from. Core deletes for good; this plugin says otherwise.",
+  "description": "Sample operation override: recoverable chat deletion.",
   "apiVersion": "0",
   "backend": {
     "command": "node",
@@ -23,7 +23,7 @@
       },
       {
         "name": "restore",
-        "description": "Bring a deleted chat back",
+        "description": "Restore a deleted chat",
         "usage": "/restore <number>"
       }
     ]

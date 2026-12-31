@@ -188,9 +188,7 @@ export function activate(api) {
                 ),
                 ui.el("p", {
                     className: "a2a-lead",
-                    textContent: "External agents delegate tasks over the local A2A endpoint. "
-                        + "Delegated sessions live here instead of Chats and Projects, and keep "
-                        + "running while you switch modes.",
+                    textContent: "Sessions started by external agents through the local A2A endpoint.",
                 }),
                 errorEl,
             );

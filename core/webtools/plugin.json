@@ -1,8 +1,8 @@
 {
   "id": "core.tools.web",
-  "name": "Web",
+  "name": "Web Tools",
   "version": "0.1.0",
-  "description": "Lets agents search the web and read pages.",
+  "description": "Web search and page retrieval.",
   "apiVersion": "0",
   "settingsPage": "tools",
   "provides": [
@@ -18,7 +18,7 @@
         "key": "searchProvider",
         "type": "enum",
         "label": "Search provider",
-        "description": "Service used by web_search. Each needs its own API key.",
+        "description": "Search API used by web_search. Requires an API key.",
         "default": "tavily",
         "options": [
           {
@@ -46,8 +46,8 @@
       {
         "key": "maxResults",
         "type": "number",
-        "label": "Search results",
-        "description": "Results returned per search when the model does not ask for a number.",
+        "label": "Maximum search results",
+        "description": "Default number of results per search.",
         "default": 5,
         "min": 1,
         "max": 10,
@@ -56,8 +56,8 @@
       {
         "key": "allowPrivateHosts",
         "type": "bool",
-        "label": "Allow local network fetches",
-        "description": "Let web_fetch read localhost and private-network addresses. Off keeps the model away from services on this machine and network.",
+        "label": "Allow local network access",
+        "description": "Allow web_fetch to access localhost and private network addresses.",
         "default": false
       }
     ]

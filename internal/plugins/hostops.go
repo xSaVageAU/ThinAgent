@@ -19,20 +19,20 @@ type none struct{}
 // secrets, reaching other plugins, and agents. UseChat adds chats and projects.
 func (h *Host) registerHostOperations() {
 	// ---- Settings ----
-	h.handle("settings.all", "Read every setting", typed(func(_ context.Context, _ string, _ none) (any, error) {
+	h.handle("settings.all", "Get all settings", typed(func(_ context.Context, _ string, _ none) (any, error) {
 		return h.settings(), nil
 	}))
 	type keyValue struct {
 		Key   string `json:"key"`
 		Value any    `json:"value"`
 	}
-	h.handle("settings.put", "Change any setting, by its full key", typed(func(_ context.Context, caller string, a keyValue) (any, error) {
+	h.handle("settings.put", "Set any setting by full key", typed(func(_ context.Context, caller string, a keyValue) (any, error) {
 		return done(h.putSetting(a.Key, a.Value, caller != ""))
 	}))
-	h.handle("settings.get", "Read one of the calling plugin's settings", typed(func(_ context.Context, caller string, a keyValue) (any, error) {
+	h.handle("settings.get", "Get plugin setting", typed(func(_ context.Context, caller string, a keyValue) (any, error) {
 		return h.settings()["plugin."+caller+"."+a.Key], nil
 	}))
-	h.handle("settings.set", "Change one of the calling plugin's settings", typed(func(_ context.Context, caller string, a keyValue) (any, error) {
+	h.handle("settings.set", "Set plugin setting", typed(func(_ context.Context, caller string, a keyValue) (any, error) {
 		if strings.TrimSpace(a.Key) == "" {
 			return nil, errors.New("settings.set: key required")
 		}
@@ -47,7 +47,7 @@ func (h *Host) registerHostOperations() {
 		Key      string `json:"key"`
 		Value    string `json:"value"`
 	}
-	h.handle("secrets.get", "Read one of the calling plugin's secrets", typed(func(_ context.Context, caller string, a secret) (any, error) {
+	h.handle("secrets.get", "Get plugin secret", typed(func(_ context.Context, caller string, a secret) (any, error) {
 		if h.deps.Secrets == nil {
 			return nil, errors.New("secrets store unavailable")
 		}
@@ -58,39 +58,39 @@ func (h *Host) registerHostOperations() {
 		return map[string]any{"value": v, "found": ok}, nil
 	}))
 	owner := func(caller string, a secret) string { return firstNonEmpty(a.PluginID, caller) }
-	h.handle("secrets.set", "Save or clear a plugin's secret", typed(func(_ context.Context, caller string, a secret) (any, error) {
+	h.handle("secrets.set", "Set or clear plugin secret", typed(func(_ context.Context, caller string, a secret) (any, error) {
 		if h.deps.Secrets == nil {
 			return nil, errors.New("secrets store unavailable")
 		}
 		return done(h.deps.Secrets.Set(owner(caller, a), a.Key, a.Value))
 	}))
-	h.handle("secrets.has", "Check whether a plugin's secret is set, without reading it", typed(func(_ context.Context, caller string, a secret) (any, error) {
+	h.handle("secrets.has", "Check if plugin secret exists", typed(func(_ context.Context, caller string, a secret) (any, error) {
 		return h.deps.Secrets != nil && h.deps.Secrets.Has(owner(caller, a), a.Key), nil
 	}))
 
 	// ---- Small per-plugin store (api.storage) ----
-	h.handle("state.get", "Read a value the calling plugin's UI stored", typed(func(_ context.Context, caller string, a keyValue) (any, error) {
+	h.handle("state.get", "Get plugin UI state", typed(func(_ context.Context, caller string, a keyValue) (any, error) {
 		return h.GetState(caller, a.Key)
 	}))
-	h.handle("state.set", "Store a value for the calling plugin's UI", typed(func(_ context.Context, caller string, a keyValue) (any, error) {
+	h.handle("state.set", "Set plugin UI state", typed(func(_ context.Context, caller string, a keyValue) (any, error) {
 		return done(h.SetState(caller, a.Key, a.Value))
 	}))
 
 	// ---- Agents ----
-	h.handle("agents.list", "List the agents, and the default one of each tab", typed(func(_ context.Context, _ string, _ none) (any, error) {
+	h.handle("agents.list", "List agents and defaults", typed(func(_ context.Context, _ string, _ none) (any, error) {
 		return h.Agents(), nil
 	}))
-	h.handle("agents.save", "Create or change an agent", typed(func(_ context.Context, _ string, a contracts.Agent) (any, error) {
+	h.handle("agents.save", "Create or update agent", typed(func(_ context.Context, _ string, a contracts.Agent) (any, error) {
 		return h.saveAgent(a)
 	}))
 	type agentID struct {
 		ID  string `json:"id"`
 		Tab string `json:"tab"`
 	}
-	h.handle("agents.delete", "Delete the user's agent, or undo their changes to a built-in one", typed(func(_ context.Context, _ string, a agentID) (any, error) {
+	h.handle("agents.delete", "Delete custom agent or reset modified agent", typed(func(_ context.Context, _ string, a agentID) (any, error) {
 		return done(h.deleteAgent(a.ID))
 	}))
-	h.handle("agents.setDefault", "Choose the default agent of a tab", typed(func(_ context.Context, _ string, a agentID) (any, error) {
+	h.handle("agents.setDefault", "Set default agent for tab", typed(func(_ context.Context, _ string, a agentID) (any, error) {
 		return done(h.setDefaultAgent(a.Tab, a.ID))
 	}))
 
@@ -104,21 +104,21 @@ func (h *Host) registerHostOperations() {
 		Params    json.RawMessage `json:"params"`
 	}
 	resolve := func(a target) (string, error) { return h.serviceTarget(a.PluginID, firstNonEmpty(a.Interface, a.Role)) }
-	h.handle("service.list", "List the plugins that provide an interface", typed(func(_ context.Context, _ string, a target) (any, error) {
+	h.handle("service.list", "List service providers", typed(func(_ context.Context, _ string, a target) (any, error) {
 		return h.ProvidersFor(firstNonEmpty(a.Interface, a.Role)), nil
 	}))
-	h.handle("service.active", "Tell which plugin provides a one-provider interface", typed(func(_ context.Context, _ string, a target) (any, error) {
+	h.handle("service.active", "Get active service provider", typed(func(_ context.Context, _ string, a target) (any, error) {
 		id, _ := h.ActiveProvider(firstNonEmpty(a.Interface, a.Role))
 		return id, nil
 	}))
-	h.handle("service.call", "Call another plugin's service", typed(func(ctx context.Context, _ string, a target) (any, error) {
+	h.handle("service.call", "Call service", typed(func(ctx context.Context, _ string, a target) (any, error) {
 		id, err := resolve(a)
 		if err != nil {
 			return nil, err
 		}
 		return h.CallContext(ctx, id, a.Method, a.Params)
 	}))
-	h.handle("service.stream", "Call another plugin's service and stream what it sends", typed(func(ctx context.Context, caller string, a target) (any, error) {
+	h.handle("service.stream", "Call service with streaming", typed(func(ctx context.Context, caller string, a target) (any, error) {
 		id, err := resolve(a)
 		if err != nil {
 			return nil, err
@@ -133,10 +133,10 @@ func (h *Host) registerHostOperations() {
 		defer unregister()
 		return h.CallContext(ctx, id, a.Method, a.Params)
 	}))
-	h.handle("service.select", "Choose the provider of a one-provider interface", typed(func(_ context.Context, _ string, a target) (any, error) {
+	h.handle("service.select", "Set active service provider", typed(func(_ context.Context, _ string, a target) (any, error) {
 		return done(h.SelectProvider(firstNonEmpty(a.Interface, a.Role), a.PluginID))
 	}))
-	h.handle("hook.run", "Run a hook", typed(func(ctx context.Context, _ string, a struct {
+	h.handle("hook.run", "Run hook", typed(func(ctx context.Context, _ string, a struct {
 		Hook    string         `json:"hook"`
 		Payload map[string]any `json:"payload"`
 		Skip    []string       `json:"skip"`
@@ -147,7 +147,7 @@ func (h *Host) registerHostOperations() {
 		}
 		return map[string]any{"handled": handled, "pluginId": pid, "result": res}, nil
 	}))
-	h.handle("ui.emit", "Send an event to the calling plugin's UI", typed(func(_ context.Context, caller string, a struct {
+	h.handle("ui.emit", "Send event to plugin UI", typed(func(_ context.Context, caller string, a struct {
 		Name string `json:"name"`
 		Data any    `json:"data"`
 	}) (any, error) {
@@ -161,7 +161,7 @@ func (h *Host) registerHostOperations() {
 	}))
 
 	// ---- The plugin host ----
-	h.handleFixed("stream.event", "Deliver a piece of a stream", typed(func(_ context.Context, _ string, a struct {
+	h.handleFixed("stream.event", "Send stream event", typed(func(_ context.Context, _ string, a struct {
 		StreamID string          `json:"streamId"`
 		Payload  json.RawMessage `json:"payload"`
 	}) (any, error) {
@@ -173,8 +173,8 @@ func (h *Host) registerHostOperations() {
 		}
 		return nil, nil
 	}))
-	h.handleFixed("process.track", "Record a process the plugin started, to clean up after a crash", typed(h.trackProcess))
-	h.handleFixed("process.untrack", "Forget a process that ended", typed(func(_ context.Context, _ string, a struct {
+	h.handleFixed("process.track", "Register child process", typed(h.trackProcess))
+	h.handleFixed("process.untrack", "Unregister child process", typed(func(_ context.Context, _ string, a struct {
 		PID int `json:"pid"`
 	}) (any, error) {
 		if h.procs == nil {
@@ -182,10 +182,10 @@ func (h *Host) registerHostOperations() {
 		}
 		return done(h.procs.Untrack(a.PID))
 	}))
-	h.handleFixed("plugins.status", "List the plugins, their state, and their problems", typed(func(_ context.Context, _ string, _ none) (any, error) {
+	h.handleFixed("plugins.status", "List plugin status and diagnostics", typed(func(_ context.Context, _ string, _ none) (any, error) {
 		return h.status(), nil
 	}))
-	h.handleFixed("plugins.reload", "Restart a plugin, or look for changes", typed(func(_ context.Context, _ string, a struct {
+	h.handleFixed("plugins.reload", "Reload plugin", typed(func(_ context.Context, _ string, a struct {
 		ID string `json:"id"`
 	}) (any, error) {
 		if a.ID != "" {
@@ -195,10 +195,10 @@ func (h *Host) registerHostOperations() {
 		}
 		return done(nil)
 	}))
-	h.handleFixed("core.operations", "List what core can do and who overrides it", typed(func(_ context.Context, _ string, _ none) (any, error) {
+	h.handleFixed("core.operations", "List operations and overrides", typed(func(_ context.Context, _ string, _ none) (any, error) {
 		return h.Operations(), nil
 	}))
-	h.handleFixed("log", "Write to the app's log", typed(func(_ context.Context, caller string, a struct {
+	h.handleFixed("log", "Write to application log", typed(func(_ context.Context, caller string, a struct {
 		Message string `json:"message"`
 	}) (any, error) {
 		log.Printf("[plugin %s] %s", caller, a.Message)

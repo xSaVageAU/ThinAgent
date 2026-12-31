@@ -1,8 +1,8 @@
 {
   "id": "example.tokens",
-  "name": "Plain token count",
+  "name": "Token Counter",
   "version": "0.1.0",
-  "description": "Takes the place of the built-in Chat details panel with a single number.",
+  "description": "Sample core plugin replacement for Session Info.",
   "apiVersion": "0",
   "replaces": [
     "core.session-info"

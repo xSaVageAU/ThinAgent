@@ -74,7 +74,7 @@ Frontend (`frontend/src`):
 | `parts.js` | The registry of regions, views, and actions, and their overrides |
 | `operation.js` | The one way the frontend asks core for something (`operation(name, params)`) |
 | `main.js` | Top bar, sidebar (projects, sessions, title search, rename), thread rendering, composer, run-event handling, Copy and Retry actions |
-| `agents.js` | The agent picker under the message box, and Settings > Agents |
+| `agents.js` | The agent selector in the composer, and Settings > Agents |
 | `topics.js`, `pluginsettings.js` | Settings pages by topic with a card per plugin; the controls of declared settings |
 | `settings.js` | Stored settings, appearance, themes, the Settings page and its list of pages |
 | `hub.js` | The Plugins page: third-party plugins, what each changes, and what plugins can change |
@@ -99,7 +99,7 @@ in, from narrow to wide.
 | One of the app's own plugins | `replaces` in the manifest | The whole plugin |
 | The whole workspace | `api.modes.register`, or overriding the region `window` | — |
 
-Plugins > "What plugins can change" lists every name and who changed it.
+Plugins > Extension points lists every name and which plugins override it.
 
 ### Operations
 
@@ -195,7 +195,7 @@ stay in place.
 | `core.memory` | Memory | `tools.provider` and `agent.beforeTurn`. Global and project Markdown memories, indexed in the prompt | Inspector |
 | `core.git` | Panels | `git.status`, `git.diff` for its own UI | Inspector: branch, ahead/behind, line stats, diff viewer |
 | `core.session-info` | Panels | — | Usage badges, composer context/cost pill, Inspector sections including the tool list from every `tools.provider`, context use against the provider's window (`models.current`), and a Compact now button |
-| `core.a2a.server` | Connections | Local A2A HTTP server; subscribes to run events | A2A mode |
+| `core.a2a.server` | Integrations | Local A2A HTTP server; subscribes to run events | A2A mode |
 
 A core plugin is an `sdk.Core`: its `plugin.json` and `ui/` embedded, and an `sdk.Plugin` that serves the
 same JSON-RPC protocol over an in-memory pipe instead of stdio. A panic in one becomes an error of that

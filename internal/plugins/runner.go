@@ -24,7 +24,7 @@ func (r AgentResponder) RespondStream(ctx context.Context, s chat.Session, proj 
 	}
 	if !ok {
 		if r.Fallback == nil {
-			return errors.New("no agent can run: turn on an agent engine in Settings > Agents")
+			return errors.New("no agent engine is running. Enable one in Settings > Agents")
 		}
 		return r.Fallback.RespondStream(ctx, s, proj, sink)
 	}

@@ -18,7 +18,7 @@ export function isNoticeOnly(message) {
     return parts.length > 0 && parts.every((p) => p.type === "notice");
 }
 
-export const createNoticePart = view("chat.notice", "Notice about the conversation, such as a compaction", (part) => {
+export const createNoticePart = view("chat.notice", "System notice", (part) => {
     const el = document.createElement("div");
     el.className = "part notice";
     el.dataset.partId = part.id;

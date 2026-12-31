@@ -2,8 +2,8 @@
 // Harmless calls that pass at once are not listed.
 
 const QUESTIONS = {
-    fits_request: "fits your request",
-    needs_permission: "needs your permission",
+    fits_request: "matches request",
+    needs_permission: "requires permission",
     unsafe: "unsafe",
 };
 
@@ -31,7 +31,7 @@ export function activate(api) {
         if (!checks?.length) {
             const none = document.createElement("div");
             none.className = "inspector-empty";
-            none.textContent = "No actions needed checking in this chat.";
+            none.textContent = "No reviewed tool calls.";
             el.append(none);
             return;
         }

@@ -26,6 +26,9 @@ Minimal Windows desktop AI agent app (Go + Wails v3, vanilla JS frontend). Three
 - **Core or core plugin?** See "Where something belongs" in `docs/VISION.md`.
 - **Core plugins import only `pkg/`.** They talk to core through the same protocol as third-party ones,
   so anything they can do, those can too.
+- **UI text uses standard application terms**, not conversational phrases: Enable/Disable, Uninstall,
+  Dependencies, Default provider, System prompt. Labels are short nouns or verbs; descriptions are one
+  factual sentence; errors say what failed and what to do. Do not address the reader ("your", "you").
 - **Docs:** `VISION.md` is direction, `ARCHITECTURE.md` is the present. Change `ARCHITECTURE.md`
   in the same change as the code it describes, and remove a Known gap when it is closed.
   `DECISIONS.md` records decisions; add one when you change direction.

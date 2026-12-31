@@ -2,7 +2,7 @@
   "id": "core.git",
   "name": "Git",
   "version": "0.1.0",
-  "description": "Branch, changed files, and diffs in the side panel.",
+  "description": "Repository status and diff viewer.",
   "apiVersion": "0",
   "settingsPage": "panels",
   "ui": {

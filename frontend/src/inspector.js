@@ -19,11 +19,11 @@ const panel = document.getElementById("inspector");
 const content = document.createElement("div");
 content.className = "inspector-content";
 panel.append(content);
-region("inspector", "The side panel on the right", panel);
+region("inspector", "Inspector", panel);
 const toggleBtn = document.getElementById("toggle-inspector");
 
 /** The sections to show, in order. */
-const sectionsToShow = view("inspector.sections", "Which side panel sections show, and in what order", (list) => list);
+const sectionsToShow = view("inspector.sections", "Inspector section list", (list) => list);
 
 function hiddenSet() {
     const raw = getSetting("inspector.hidden");
@@ -61,7 +61,7 @@ export function isInspectorOpen() {
     return isOpen;
 }
 
-export const toggleInspector = action("inspector.toggle", "Show or hide the side panel", (force) => {
+export const toggleInspector = action("inspector.toggle", "Toggle Inspector", (force) => {
     isOpen = typeof force === "boolean" ? force : !isOpen;
     setSetting("inspector.open", isOpen);
     syncOpenState();

@@ -26,7 +26,7 @@ function prettyArgs(rawArgs) {
 }
 
 /** Create a collapsible tool-call card for a tool_call part. */
-export const createToolCardPart = view("chat.toolCard", "Card of a tool call", (part) => {
+export const createToolCardPart = view("chat.toolCard", "Tool call card", (part) => {
     const d = part.data ?? {};
     const status = d.status || "running";
     const details = document.createElement("details");

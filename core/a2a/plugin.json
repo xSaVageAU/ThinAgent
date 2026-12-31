@@ -1,8 +1,8 @@
 {
   "id": "core.a2a.server",
-  "name": "Other agents (A2A)",
+  "name": "A2A Server",
   "version": "0.1.0",
-  "description": "Lets other agents on this computer, such as Claude Code, send work here and follow it.",
+  "description": "Local Agent2Agent (A2A) endpoint for external agents such as Claude Code.",
   "apiVersion": "0",
   "settingsPage": "connections",
   "ui": {
@@ -36,7 +36,7 @@
         "key": "port",
         "type": "number",
         "label": "Listen port",
-        "description": "Localhost port for the A2A HTTP server (127.0.0.1 only). Restart/reload plugin after changing.",
+        "description": "HTTP port on 127.0.0.1. Restart required.",
         "default": 19420,
         "min": 1024,
         "max": 65535,

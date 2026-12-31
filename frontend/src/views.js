@@ -22,7 +22,7 @@ export function onViewChange(cb) {
     return () => listeners.delete(cb);
 }
 
-export const showView = action("view.show", "Switch between chat, settings, and plugins", (name, ...args) => {
+export const showView = action("view.show", "Switch view (chat, settings, or plugins)", (name, ...args) => {
     const prev = current;
     if (prev !== name) {
         views.get(prev)?.onClose?.();

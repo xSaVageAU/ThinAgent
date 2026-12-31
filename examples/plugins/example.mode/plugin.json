@@ -1,8 +1,8 @@
 {
   "id": "example.mode",
-  "name": "Test mode",
+  "name": "Test Mode",
   "version": "0.1.0",
-  "description": "A full-window interface of its own, built from core renderers and theme colours.",
+  "description": "Sample workspace mode.",
   "apiVersion": "0",
   "ui": {
     "entry": "ui/index.js"
@@ -13,7 +13,7 @@
         "key": "greeting",
         "type": "string",
         "label": "Greeting",
-        "description": "Text shown in the test mode's settings card.",
+        "description": "Text displayed in the settings card.",
         "default": "Test mode online"
       }
     ]

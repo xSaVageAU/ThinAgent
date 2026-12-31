@@ -152,10 +152,10 @@ func (l AgentList) Agent(id string) (AgentInfo, bool) {
 func (h *Host) CheckAgent(id string) error {
 	a, ok := h.Agents().Agent(id)
 	if !ok {
-		return fmt.Errorf("there is no agent %q", id)
+		return fmt.Errorf("agent %q not found", id)
 	}
 	if a.RunsOn == "" {
-		return fmt.Errorf("the agent %s needs %s, which is not running", a.Name, a.Engine)
+		return fmt.Errorf("agent %s requires %s, which is not running", a.Name, a.Engine)
 	}
 	return nil
 }
@@ -172,15 +172,15 @@ func (h *Host) agentFor(s chat.Session) (a AgentInfo, ok bool, err error) {
 		}
 		a, ok = list.Agent(list.Defaults[tab])
 		if ok && a.RunsOn == "" && a.Engine != "" {
-			return a, false, fmt.Errorf("the default agent, %s, needs %s, which is not running. Choose another in Settings > Agents", a.Name, a.Engine)
+			return a, false, fmt.Errorf("default agent %s requires %s, which is not running. Select another agent in Settings > Agents", a.Name, a.Engine)
 		}
 		return a, ok && a.RunsOn != "", nil
 	}
 	if a, ok = list.Agent(id); !ok {
-		return a, false, fmt.Errorf("this chat's agent, %q, no longer exists. Choose another one below the message box", id)
+		return a, false, fmt.Errorf("agent %q not found. Select another agent for this chat", id)
 	}
 	if a.RunsOn == "" {
-		return a, false, fmt.Errorf("this chat's agent, %s, needs %s, which is not running", a.Name, a.Engine)
+		return a, false, fmt.Errorf("agent %s requires %s, which is not running", a.Name, a.Engine)
 	}
 	return a, true, nil
 }
@@ -234,7 +234,7 @@ func (h *Host) defaultAgents() map[string]string {
 func (h *Host) saveAgent(a contracts.Agent) (AgentInfo, error) {
 	a.Name = strings.TrimSpace(a.Name)
 	if a.Name == "" {
-		return AgentInfo{}, errors.New("give the agent a name")
+		return AgentInfo{}, errors.New("agent name is required")
 	}
 	if a.Tools == nil {
 		a.Tools = []string{}
@@ -279,7 +279,7 @@ func (h *Host) deleteAgent(id string) error {
 	custom := h.customAgents()
 	kept := slices.DeleteFunc(slices.Clone(custom), func(a contracts.Agent) bool { return a.ID == id })
 	if len(kept) == len(custom) {
-		return fmt.Errorf("%q is not one of your agents", id)
+		return fmt.Errorf("agent %q is not a custom or modified agent", id)
 	}
 	return h.putSetting(settingAgents, kept, true)
 }

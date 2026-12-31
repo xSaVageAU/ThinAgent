@@ -44,13 +44,13 @@ const STOP_ICON =
 const app = document.getElementById("app");
 
 for (const [name, description, el] of [
-    ["window", "The whole window, below the title bar", app.querySelector(".workspace")],
-    ["topbar", "The title bar, with its menus and window buttons", document.getElementById("topbar")],
-    ["sidebar", "The list of chats and projects", document.getElementById("sidebar")],
-    ["chat", "The open chat: header, messages, and message box", app.querySelector(".chat")],
-    ["chat.header", "The line above the messages", app.querySelector(".chat-top")],
-    ["chat.messages", "The messages of the open chat", document.getElementById("messages")],
-    ["chat.composer", "The message box and the controls under it", document.getElementById("composer")],
+    ["window", "Main window content", app.querySelector(".workspace")],
+    ["topbar", "Title bar", document.getElementById("topbar")],
+    ["sidebar", "Sidebar", document.getElementById("sidebar")],
+    ["chat", "Chat view", app.querySelector(".chat")],
+    ["chat.header", "Chat header", app.querySelector(".chat-top")],
+    ["chat.messages", "Message list", document.getElementById("messages")],
+    ["chat.composer", "Message composer", document.getElementById("composer")],
 ]) region(name, description, el);
 const sidebarToggle = document.getElementById("toggle-sidebar");
 const newProjectBtn = document.getElementById("new-project");
@@ -119,11 +119,11 @@ function scrollToBottom() {
 }
 
 /** The slash commands on offer. */
-const commands = view("chat.commands", "The list of slash commands", () => getCommands());
+const commands = view("chat.commands", "Slash command list", () => getCommands());
 
 // ----- Sidebar Rendering ---------------------------------------------------
 
-const makeSessionRow = view("sidebar.session", "A chat in the sidebar", (s) => {
+const makeSessionRow = view("sidebar.session", "Sidebar chat item", (s) => {
     const row = document.createElement("div");
     const isLive = activeRuns.has(s.id);
     row.className = "session"
@@ -305,7 +305,7 @@ function clearSearch() {
 
 // ----- Incremental Message & Part Rendering --------------------------------
 
-const createPartNode = view("chat.part", "Any piece of a message: text, reasoning, a tool call, a notice", (part, message) => {
+const createPartNode = view("chat.part", "Message part (text, reasoning, tool call, or notice)", (part, message) => {
     const custom = renderPluginPart(part, message);
     if (custom) {
         custom.dataset.partId = part.id;
@@ -351,7 +351,7 @@ function parseToolArgs(raw) {
     }
 }
 
-const toolActivityLabel = view("chat.toolLabel", "What a running tool call is called, such as Reading main.go", (part) => {
+const toolActivityLabel = view("chat.toolLabel", "Tool call label", (part) => {
     const d = part.data ?? {};
     const name = d.name || "";
     const args = parseToolArgs(d.arguments);
@@ -403,7 +403,7 @@ function isWorkPart(p) {
     return p.type === "tool_call" || p.type === "reasoning";
 }
 
-const summarizeWorkBatch = view("chat.workSummary", "The line that sums up a group of tool calls", (parts) => {
+const summarizeWorkBatch = view("chat.workSummary", "Tool call group summary", (parts) => {
     // If any tool in this batch is currently running, show its live activity label.
     for (let i = parts.length - 1; i >= 0; i--) {
         if (parts[i].type === "tool_call" && parts[i].data?.status === "running") {
@@ -449,7 +449,7 @@ const summarizeWorkBatch = view("chat.workSummary", "The line that sums up a gro
     return {text: joined.charAt(0).toUpperCase() + joined.slice(1), active: false};
 });
 
-const liveActivityFor = view("chat.activity", "What a reply in progress says it is doing", (m) => {
+const liveActivityFor = view("chat.activity", "Response status indicator", (m) => {
     const parts = m.parts ?? [];
     for (let i = parts.length - 1; i >= 0; i--) {
         if (parts[i].type === "tool_call" && parts[i].data?.status === "running") {
@@ -597,7 +597,7 @@ function messageText(m) {
 }
 
 /** Buttons under a message; returns an element, or null for none. */
-const messageActions = view("chat.messageActions", "The buttons under a message", (message) => {
+const messageActions = view("chat.messageActions", "Message actions", (message) => {
     if (isNoticeOnly(message)) return null;
     const bar = document.createElement("div");
     bar.className = "msg-actions";
@@ -619,7 +619,7 @@ const messageActions = view("chat.messageActions", "The buttons under a message"
         retry.type = "button";
         retry.className = "msg-retry";
         retry.textContent = "Retry";
-        retry.title = "Run your last message again. This reply is replaced; files its tools changed stay changed.";
+        retry.title = "Regenerate this response. File changes made by tools are not reverted.";
         retry.addEventListener("click", () => retryLast());
         bar.append(retry);
     }
@@ -633,7 +633,7 @@ function ensureMessageActions(entry, message) {
 }
 
 /** Core's message element. Its nodes are kept in msgNodes, so a reply can grow in place. */
-const buildMessage = view("chat.message", "A whole message", (m) => {
+const buildMessage = view("chat.message", "Message", (m) => {
     const wrap = document.createElement("div");
     wrap.className = `message ${m.role}` + (m.id === freshId ? " fresh" : "") + (isNoticeOnly(m) ? " notice-only" : "");
     wrap.dataset.msgId = m.id;
@@ -710,7 +710,7 @@ function renderChatHeader() {
     }
 }
 
-const emptyChat = view("chat.empty", "What a chat without messages shows", () => {
+const emptyChat = view("chat.empty", "Empty chat state", () => {
     const empty = document.createElement("div");
     empty.className = "empty";
     const line = document.createElement("p");
@@ -927,7 +927,7 @@ function applyMode(next, persist = true) {
     updateSendState();
 }
 
-const setMode = action("tab.select", "Switch between Chats and Projects", (next) => {
+const setMode = action("tab.select", "Switch sidebar tab", (next) => {
     if (next !== "chats" && next !== "projects") return;
     if (next === mode) return;
     applyMode(next);
@@ -947,7 +947,7 @@ function newChatInMode() {
     startNewChat(current || projects[0]?.id || "");
 }
 
-const selectSession = action("chat.open", "Open a chat", async (id) => {
+const selectSession = action("chat.open", "Open chat", async (id) => {
     showView("chat");
     freshId = null;
     error = "";
@@ -961,7 +961,7 @@ const selectSession = action("chat.open", "Open a chat", async (id) => {
     input.focus();
 });
 
-const startNewChat = action("chat.new", "Start a new chat", (projectId = "") => {
+const startNewChat = action("chat.new", "New chat", (projectId = "") => {
     showView("chat");
     freshId = null;
     error = "";
@@ -974,7 +974,7 @@ const startNewChat = action("chat.new", "Start a new chat", (projectId = "") => 
     input.focus();
 });
 
-const addProject = action("project.add", "Add a project", async () => {
+const addProject = action("project.add", "Add project", async () => {
     try {
         const folder = await operation("project.pickFolder");
         if (!folder) return;
@@ -988,7 +988,7 @@ const addProject = action("project.add", "Add a project", async () => {
     }
 });
 
-const editProject = action("project.edit", "Edit a project", (id) => {
+const editProject = action("project.edit", "Edit project", (id) => {
     const p = projectById(id);
     if (!p) return;
     openProjectDialog(p, {
@@ -1003,7 +1003,7 @@ const editProject = action("project.edit", "Edit a project", (id) => {
     });
 });
 
-const deleteProject = action("project.delete", "Remove a project", async (id) => {
+const deleteProject = action("project.delete", "Remove project", async (id) => {
     const activeDetached = active?.projectId === id;
     await operation("project.delete", {id});
     if (draftProjectId === id) draftProjectId = "";
@@ -1018,7 +1018,7 @@ const deleteProject = action("project.delete", "Remove a project", async (id) =>
     render();
 });
 
-const renameSession = action("chat.rename", "Rename a chat", async (id, title) => {
+const renameSession = action("chat.rename", "Rename chat", async (id, title) => {
     try {
         await operation("session.rename", {id, title});
     } catch (e) {
@@ -1034,7 +1034,7 @@ const renameSession = action("chat.rename", "Rename a chat", async (id, title) =
     refreshSessions().then(renderSidebar).catch(() => {});
 });
 
-const deleteSession = action("chat.delete", "Delete a chat", async (id) => {
+const deleteSession = action("chat.delete", "Delete chat", async (id) => {
     const removed = activeId() === id ? active : null;
     await operation("session.delete", {id});
     activeRuns.delete(id);
@@ -1049,7 +1049,7 @@ const deleteSession = action("chat.delete", "Delete a chat", async (id) => {
     render();
 });
 
-const stopRun = action("chat.stop", "Stop the reply in the open chat", async () => {
+const stopRun = action("chat.stop", "Stop response", async () => {
     const run = activeRun();
     if (run) await operation("chat.cancelRun", {runId: run.runId}).catch(() => {});
 });
@@ -1068,7 +1068,7 @@ async function sendOrStop() {
 }
 
 /** Sends text in the open chat (or starts a chat) exactly as if the user had typed it. */
-const sendText = action("chat.send", "Send a message in the open chat", async (text) => {
+const sendText = action("chat.send", "Send message", async (text) => {
     error = "";
     startingRun = true;
     bufferedEvents = [];
@@ -1114,14 +1114,14 @@ const sendText = action("chat.send", "Send a message in the open chat", async (t
 // Plugin UIs send in the open chat through api.chat.send (for example a "Compact" button).
 setChatSender(async (text) => {
     const t = String(text ?? "").trim();
-    if (!t) throw new Error("nothing to send");
+    if (!t) throw new Error("message is empty");
     if (!activeId()) throw new Error("no chat is open");
     if (activeRun() || startingRun) throw new Error("a reply is still running in this chat");
     await sendText(t);
 });
 
 /** Runs the active chat's last user message again, replacing the reply after it. */
-const retryLast = action("chat.retry", "Run the last message again", async () => {
+const retryLast = action("chat.retry", "Regenerate response", async () => {
     if (!active || activeRun() || startingRun) return;
     error = "";
     startingRun = true;
@@ -1145,7 +1145,7 @@ const retryLast = action("chat.retry", "Run the last message again", async () =>
     }
 });
 
-const toggleSidebar = action("sidebar.toggle", "Show or hide the sidebar", () => {
+const toggleSidebar = action("sidebar.toggle", "Toggle sidebar", () => {
     const collapsed = app.classList.toggle("collapsed");
     sidebarToggle.setAttribute("aria-expanded", String(!collapsed));
 });
@@ -1316,7 +1316,7 @@ sessionList.addEventListener("click", (e) => {
     if (main) selectSession(main.dataset.id);
 });
 
-const handleKey = action("app.key", "Keyboard shortcuts of the app; gets the keydown event", (e) => {
+const handleKey = action("app.key", "Keyboard shortcuts; receives the keydown event", (e) => {
     // A plugin mode owns its own interface and keyboard handling.
     if (isPluginMode()) return;
     if (e.key === "Escape") {
@@ -1350,7 +1350,7 @@ document.addEventListener("keydown", (e) => handleKey(e));
 async function syncMaximised() {
     document.body.classList.toggle("is-maximised", await Window.IsMaximised().catch(() => false));
 }
-const windowControl = action("window.control", "Minimise (min), maximise (max), or close the window", async (act) => {
+const windowControl = action("window.control", "Window controls: min, max, or close", async (act) => {
     if (act === "min") await Window.Minimise();
     else if (act === "max") { await Window.ToggleMaximise(); syncMaximised(); }
     else if (act === "close") await Window.Close();
@@ -1369,7 +1369,7 @@ const currentTab = () => ((active ? active.projectId : draftProjectId) ? "projec
 /** The agent the open chat runs on, or the one a new chat would. */
 const currentAgent = () => (active ? agentFor(active) : agentById(draftAgent) ?? agentFor({projectId: draftProjectId}));
 
-const pickAgent = action("chat.setAgent", "Choose the agent of the open chat; an empty id follows the tab's default", async (id) => {
+const pickAgent = action("chat.setAgent", "Set chat agent; an empty id uses the default", async (id) => {
     if (!active) {
         draftAgent = id;
     } else {

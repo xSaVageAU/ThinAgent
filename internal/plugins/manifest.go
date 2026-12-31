@@ -232,7 +232,7 @@ func (m *Manifest) validateInterfaces() error {
 	for i := range m.Contributes.Agents {
 		a := &m.Contributes.Agents[i]
 		if !idRe.MatchString(a.ID) || a.Name == "" {
-			return fmt.Errorf("agents: an agent needs a name and a lowercase id (got %q)", a.ID)
+			return fmt.Errorf("agents: name and lowercase id are required (got %q)", a.ID)
 		}
 		if a.Tools == nil {
 			a.Tools = []string{}

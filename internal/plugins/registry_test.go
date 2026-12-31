@@ -117,13 +117,13 @@ func TestInterfaceRegistry(t *testing.T) {
 
 	r := h.Interfaces()
 	for _, want := range []struct{ plugin, text string }{
-		{"p.d", "svc.one, which lib already defines"},
-		{"p.c", "provides svc.one version 3, but lib defines version 1"},
-		{"p.b", "provides hook.x version 1, but lib defines version 2"},
-		{"p.a", "needs svc.many, which nothing running provides"},
-		{"p.a", "needs nope, which nothing running defines"},
+		{"p.d", "duplicate definition of svc.one, already defined by lib"},
+		{"p.c", "provides svc.one version 3, but lib requires version 1"},
+		{"p.b", "provides hook.x version 1, but lib requires version 2"},
+		{"p.a", "missing dependency: no running provider for svc.many"},
+		{"p.a", "missing dependency: nope is not defined"},
 		// p.b runs hook.x, but p.b is not the selected svc.one provider.
-		{"p.a", "only run by p.b (not the active svc.one)"},
+		{"p.a", "only invoked by p.b (not the active svc.one)"},
 	} {
 		if !hasProblem(r, want.plugin, want.text) {
 			t.Errorf("missing problem %s: %q\ngot:\n%s", want.plugin, want.text, strings.Join(problemTexts(r), "\n"))

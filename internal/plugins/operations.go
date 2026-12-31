@@ -149,7 +149,7 @@ func (h *Host) Do(ctx context.Context, caller, name string, params json.RawMessa
 			Params  json.RawMessage `json:"params"`
 		}
 		if err := json.Unmarshal(raw, &res); err != nil {
-			return nil, fmt.Errorf("%s: unreadable answer to override.run: %w", id, err)
+			return nil, fmt.Errorf("%s: invalid override.run response: %w", id, err)
 		}
 		if res.Handled {
 			if len(res.Result) == 0 {

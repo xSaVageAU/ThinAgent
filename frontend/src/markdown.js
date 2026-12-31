@@ -30,7 +30,7 @@ function renderInline(text) {
     return s;
 }
 
-export const renderMarkdown = view("markdown", "Markdown to HTML", (src) => {
+export const renderMarkdown = view("markdown", "Markdown renderer", (src) => {
     const text = (src ?? "").replace(/\r\n/g, "\n");
     const lines = text.split("\n");
     const out = [];
@@ -141,7 +141,7 @@ export const renderMarkdown = view("markdown", "Markdown to HTML", (src) => {
  * @param {{id: string, text?: string}} part
  * @param {{role?: string, source?: string}} message
  */
-export const createMarkdownPart = view("chat.text", "Text of a reply", (part, message) => {
+export const createMarkdownPart = view("chat.text", "Response text", (part, message) => {
     if (message.role !== "assistant" || message.source) return null;
 
     const el = document.createElement("div");

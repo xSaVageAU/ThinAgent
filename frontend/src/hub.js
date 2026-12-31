@@ -10,7 +10,7 @@ import {backToChat, currentView, registerView, showView, toggleView} from "./vie
 import {backButton, el, toggle} from "./widgets.js";
 
 const page = document.getElementById("hub-page");
-const STATUS = {running: "On", disabled: "Off", failed: "Not working", starting: "Starting", replaced: "Replaced"};
+const STATUS = {running: "Running", disabled: "Disabled", failed: "Error", starting: "Starting", replaced: "Replaced"};
 const RELOAD_ICON = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>';
 const FOLDER_ICON = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
 const TRASH_ICON = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
@@ -26,7 +26,7 @@ let notice = "";
 
 const mine = () => infos.filter((i) => !i.core);
 
-/** What a plugin changes, in plain words: [[what, details], ...]. */
+/** What a plugin contributes, by type: [[type, items], ...]. */
 function changes(info) {
     const m = info.manifest;
     const c = m.contributes ?? {};
@@ -37,17 +37,17 @@ function changes(info) {
     const provided = m.provides ?? [];
     const kind = (p) => iface(p.interface)?.kind ?? "service";
     add("Replaces", (m.replaces ?? []).map(pluginName));
-    add("Handles", (m.overrides ?? []).map((o) => operations.find((x) => x.name === o.operation)?.description ?? o.operation));
+    add("Operation overrides", (m.overrides ?? []).map((o) => operations.find((x) => x.name === o.operation)?.description ?? o.operation));
     const parts = listParts().filter((p) => p.overrides.includes(m.id));
-    add("Changes on screen", parts.filter((p) => p.kind !== "action").map((p) => p.description));
-    add("Changes what happens on", parts.filter((p) => p.kind === "action").map((p) => p.description));
-    add("Adds agents", (c.agents ?? []).map((a) => a.name));
-    add("Adds commands", (c.commands ?? []).map((x) => `/${x.name}`));
-    add("Adds themes", (c.themes ?? []).map((t) => t.label));
-    add("Provides", provided.filter((p) => kind(p) === "service").map((p) => p.description ? `${named(p)}: ${p.description}` : named(p)));
-    add("Steps in", provided.filter((p) => kind(p) === "hook").map(named));
-    add("Listens to", provided.filter((p) => kind(p) === "event").map(named));
-    add("Adds for other plugins", (m.defines ?? []).map((d) => d.label || d.interface));
+    add("UI overrides", parts.filter((p) => p.kind !== "action").map((p) => p.description));
+    add("Action overrides", parts.filter((p) => p.kind === "action").map((p) => p.description));
+    add("Agents", (c.agents ?? []).map((a) => a.name));
+    add("Commands", (c.commands ?? []).map((x) => `/${x.name}`));
+    add("Themes", (c.themes ?? []).map((t) => t.label));
+    add("Services", provided.filter((p) => kind(p) === "service").map((p) => p.description ? `${named(p)}: ${p.description}` : named(p)));
+    add("Hooks", provided.filter((p) => kind(p) === "hook").map(named));
+    add("Events", provided.filter((p) => kind(p) === "event").map(named));
+    add("Defined interfaces", (m.defines ?? []).map((d) => d.label || d.interface));
     return out;
 }
 
@@ -64,17 +64,17 @@ function section(title, ...children) {
 
 async function removePlugin(info) {
     const m = info.manifest;
-    if (!(await confirmDialog(`Remove ${m.name}?`, "It stops now, and its folder is moved to plugins-removed next to the plugins folder, so you can put it back.", "Remove"))) return;
+    if (!(await confirmDialog(`Uninstall ${m.name}?`, "The plugin is stopped and its folder is moved to plugins-removed. Its settings and data are kept.", "Uninstall"))) return;
     try {
-        notice = `${m.name} was removed. Its folder is now ${await PluginSvc.Remove(m.id)}`;
+        notice = `${m.name} uninstalled. Files moved to ${await PluginSvc.Remove(m.id)}`;
         selected = null;
     } catch (e) {
-        notice = `Could not remove ${m.name}: ${e?.message ?? e}`;
+        notice = `Failed to uninstall ${m.name}: ${e?.message ?? e}`;
     }
     await load();
 }
 
-const drawPlugin = view("plugins.details", "The details of a plugin on the Plugins page", (info, container) => {
+const drawPlugin = view("plugins.details", "Plugin details page", (info, container) => {
     const m = info.manifest;
     const icon = (title, innerHTML, onclick, disabled = false) => el("button", {type: "button", className: "icon-btn", title, ariaLabel: title, innerHTML, disabled, onclick});
     const broken = m.id.startsWith("invalid:");
@@ -85,39 +85,39 @@ const drawPlugin = view("plugins.details", "The details of a plugin on the Plugi
                 el("span", {className: `pill ${info.state}`, textContent: STATUS[info.state] ?? info.state})),
             el("div", {className: "hub-desc", textContent: m.description ?? ""})),
         el("div", {className: "plugin-actions"},
-            icon("Open its folder", FOLDER_ICON, () => PluginSvc.OpenFolder(m.id).catch(console.error)),
-            icon("Remove", TRASH_ICON, () => removePlugin(info)),
+            icon("Open folder", FOLDER_ICON, () => PluginSvc.OpenFolder(m.id).catch(console.error)),
+            icon("Uninstall", TRASH_ICON, () => removePlugin(info)),
             ...(broken ? [] : [
                 icon("Reload", RELOAD_ICON, () => PluginSvc.Reload(m.id), !info.enabled || safeMode),
-                toggle(info.enabled, (on) => PluginSvc.SetEnabled(m.id, on).catch(console.error), `Turn ${m.name} on or off`)]))));
+                toggle(info.enabled, (on) => PluginSvc.SetEnabled(m.id, on).catch(console.error), `Enable ${m.name}`)]))));
     if (info.error) container.append(el("div", {className: "hub-error", textContent: info.error}));
     for (const p of problemsOf(m.id)) container.append(el("div", {className: "hub-warn", textContent: p.message}));
 
     const rows = changes(info);
-    if (rows.length) container.append(section(info.state === "running" ? "What it changes" : "What it changes when on", table(rows)));
+    if (rows.length) container.append(section("Contributions", table(rows)));
     const settings = m.contributes?.settings ?? [];
     if (settings.length) {
         container.append(section("Settings", ...(info.state === "running"
             ? settings.map((s) => settingControl(info, s))
-            : [el("div", {className: "hint", textContent: "Turn the plugin on to change its settings."})])));
+            : [el("div", {className: "hint", textContent: "Enable the plugin to configure it."})])));
     }
-    container.append(el("details", {className: "tech"}, el("summary", {textContent: "Technical details"}),
+    container.append(el("details", {className: "tech"}, el("summary", {textContent: "Advanced"}),
         table([
-            ["Id", [m.id]],
+            ["ID", [m.id]],
             ["Folder", [info.dir ?? ""]],
-            ["Runs", [m.backend ? "A program of its own" : "No program of its own", ...(m.ui ? ["Code in the app's window"] : [])]],
+            ["Runtime", [m.backend ? "Backend process" : "", m.ui ? "UI module" : "", !m.backend && !m.ui ? "Manifest only" : ""].filter(Boolean)],
             ...[["Operations", (m.overrides ?? []).map((o) => o.operation)],
-                ["Parts", listParts().filter((p) => p.overrides.includes(m.id)).map((p) => p.name)],
-                ["Provides", (m.provides ?? []).map((p) => p.interface)],
-                ["Needs", (m.consumes ?? []).map((x) => x.interface + (x.optional ? " (optional)" : ""))]].filter(([, v]) => v.length),
+                ["UI components", listParts().filter((p) => p.overrides.includes(m.id)).map((p) => p.name)],
+                ["Provided interfaces", (m.provides ?? []).map((p) => p.interface)],
+                ["Dependencies", (m.consumes ?? []).map((x) => x.interface + (x.optional ? " (optional)" : ""))]].filter(([, v]) => v.length),
         ])));
 });
 
 function drawReference(container) {
     container.append(el("div", {className: "page-head"},
-        el("h1", {className: "page-title", textContent: "What plugins can change"}),
-        el("p", {className: "page-subtitle", textContent: "Everything below can be wrapped or replaced by a plugin. The name in small type is what it uses in its code."})));
-    const by = (ids) => ids.length ? el("span", {className: "badge on", textContent: `Changed by ${ids.map(pluginName).join(", ")}`}) : "";
+        el("h1", {className: "page-title", textContent: "Extension points"}),
+        el("p", {className: "page-subtitle", textContent: "Components and operations that plugins can override, with their API identifiers."})));
+    const by = (ids) => ids.length ? el("span", {className: "badge on", textContent: `Overridden by ${ids.map(pluginName).join(", ")}`}) : "";
     const list = (title, rows, hint) => {
         const s = section(title, ...rows.map(([what, name, ids]) => el("div", {className: "ref-row"},
             el("div", {}, what, " ", by(ids)), el("code", {textContent: name}))));
@@ -126,22 +126,22 @@ function drawReference(container) {
     };
     const parts = listParts();
     const partRows = (kind) => parts.filter((p) => p.kind === kind).map((p) => [p.description, p.name, p.overrides]);
-    list("The app's own plugins", infos.filter((i) => i.core).map((i) => [i.manifest.name, i.manifest.id, i.replacedBy ? [i.replacedBy] : []]),
-        "Each can be replaced as a whole by a plugin that lists it under replaces.");
-    list("Areas of the window", partRows("region"));
-    list("What is shown", partRows("view"));
-    list("What the window does", partRows("action"));
-    list("What the app does", operations.filter((o) => !o.fixed).map((o) => [o.description, o.name, o.overrides]),
-        "For every caller: the window, agents, and other plugins.");
-    list("Fixed", operations.filter((o) => o.fixed).map((o) => [o.description, o.name, []]),
-        "How plugins are run and reached. These stay the app's, so that you can always turn a plugin off.");
+    list("Core plugins", infos.filter((i) => i.core).map((i) => [i.manifest.name, i.manifest.id, i.replacedBy ? [i.replacedBy] : []]),
+        "Replaceable through the replaces field in plugin.json.");
+    list("UI regions", partRows("region"));
+    list("UI views", partRows("view"));
+    list("UI actions", partRows("action"));
+    list("Core operations", operations.filter((o) => !o.fixed).map((o) => [o.description, o.name, o.overrides]),
+        "Overrides apply to all callers: the UI, agents, and other plugins.");
+    list("Reserved operations", operations.filter((o) => o.fixed).map((o) => [o.description, o.name, []]),
+        "Used by the plugin host. Cannot be overridden.");
 }
 
 function drawEmpty(container) {
     container.append(el("div", {className: "hub-empty"},
-        el("div", {className: "hub-empty-title", textContent: "No plugins yet"}),
-        el("div", {className: "hub-empty-sub", textContent: "A plugin is a folder. Put one in the plugins folder and it starts at once. You can also ask an agent to write one for you."}),
-        el("div", {}, el("button", {type: "button", className: "pd-save", textContent: "Open the plugins folder", onclick: () => PluginSvc.OpenFolder("").catch(console.error)}))));
+        el("div", {className: "hub-empty-title", textContent: "No plugins installed"}),
+        el("div", {className: "hub-empty-sub", textContent: "To install a plugin, copy its folder into the plugins folder. Plugins load automatically."}),
+        el("div", {}, el("button", {type: "button", className: "pd-save", textContent: "Open plugins folder", onclick: () => PluginSvc.OpenFolder("").catch(console.error)}))));
 }
 
 function draw() {
@@ -167,11 +167,11 @@ function draw() {
                 problemsOf(i.manifest.id).length ? el("span", {className: "hub-warn-mark", textContent: "!"}) : "",
                 el("span", {className: `dot ${i.state}`, title: STATUS[i.state] ?? i.state})))),
             el("nav", {className: "page-nav rail-links"},
-                el("button", {type: "button", className: "page-nav-item", textContent: "Open the plugins folder", onclick: () => PluginSvc.OpenFolder("").catch(console.error)}),
-                el("button", {type: "button", className: "page-nav-item" + (selected === REFERENCE ? " on" : ""), textContent: "What plugins can change", onclick: pick(REFERENCE)}))));
+                el("button", {type: "button", className: "page-nav-item", textContent: "Open plugins folder", onclick: () => PluginSvc.OpenFolder("").catch(console.error)}),
+                el("button", {type: "button", className: "page-nav-item" + (selected === REFERENCE ? " on" : ""), textContent: "Extension points", onclick: pick(REFERENCE)}))));
 
     const inner = el("div", {className: "page-inner"});
-    if (safeMode) inner.append(el("div", {className: "hub-warn", textContent: "Safe mode: your plugins are off until you start the app normally."}));
+    if (safeMode) inner.append(el("div", {className: "hub-warn", textContent: "Safe mode is active. Third-party plugins are not loaded."}));
     if (notice) inner.append(el("div", {className: "note", textContent: notice}));
     if (selected === REFERENCE) drawReference(inner);
     else if (!selected) drawEmpty(inner);
