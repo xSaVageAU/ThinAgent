@@ -425,7 +425,7 @@ The session's last message is the user's new turn. The runner sends `stream.even
 | `part.updated` | `part` | Replaces the part with the same id |
 | `meta` | `key`, `value` | Sets a key on the assistant message's `meta` |
 
-A part is `{id, type, text, data}`. Core renders `text` (Markdown), `reasoning`, `tool_call`, and
+A part is `{id, type, text, data}`. Core renders `text` (Markdown, with tables), `reasoning`, `tool_call`, and
 `notice`. A notice (`NoticeData {title, status: running|done|error, detailLabel?, agentNote?}`) is a system
 notice about the conversation rather than part of it: a slim row with a status icon, its `text`
 (Markdown) hidden behind a toggle. A reply made only of notices renders without message chrome.

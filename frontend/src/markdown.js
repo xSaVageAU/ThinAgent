@@ -30,6 +30,42 @@ function renderInline(text) {
     return s;
 }
 
+/** The cells of a table row. A pipe inside inline code, or written \\|, belongs to its cell. */
+function tableCells(line) {
+    let row = line.trim();
+    if (row.startsWith("|")) row = row.slice(1);
+    const cells = [];
+    let cell = "";
+    for (let i = 0; i < row.length; i++) {
+        const c = row[i];
+        if (c === "\\" && row[i + 1] === "|") {
+            cell += "|";
+            i++;
+        } else if (c === "`" && row.indexOf("`", i + 1) > 0) {
+            const end = row.indexOf("`", i + 1);
+            cell += row.slice(i, end + 1).replaceAll("\\|", "|");
+            i = end;
+        } else if (c === "|") {
+            cells.push(cell.trim());
+            cell = "";
+        } else {
+            cell += c;
+        }
+    }
+    if (cell.trim() || !cells.length) cells.push(cell.trim()); // no closing pipe
+    return cells;
+}
+
+/** The column alignments when a table starts at lines[i]: a header row, then one like |---|:-:|. */
+function tableAt(lines, i) {
+    if (!lines[i].includes("|") || !lines[i + 1]?.includes("-")) return null;
+    const marks = tableCells(lines[i + 1]);
+    if (!marks.every((m) => /^:?-+:?$/.test(m)) || marks.length !== tableCells(lines[i]).length) return null;
+    return marks.map((m) => m.endsWith(":") ? (m.startsWith(":") ? "center" : "right") : "");
+}
+
+const startsBlock = (line) => /^\s*([-*+]|\d+\.)\s|^#{1,4}\s|^>|^```/.test(line);
+
 export const renderMarkdown = view("markdown", "Markdown renderer", (src) => {
     const text = (src ?? "").replace(/\r\n/g, "\n");
     const lines = text.split("\n");
@@ -93,6 +129,23 @@ export const renderMarkdown = view("markdown", "Markdown renderer", (src) => {
             continue;
         }
 
+        // Table
+        const align = tableAt(lines, i);
+        if (align) {
+            const row = (tag, line) => {
+                const cells = tableCells(line);
+                return `<tr>${align.map((a, n) => {
+                    const html = renderInline(cells[n] ?? "").replace(/&lt;br\s*\/?&gt;/gi, "<br>");
+                    return `<${tag}${a ? ` style="text-align:${a}"` : ""}>${html}</${tag}>`;
+                }).join("")}</tr>`;
+            };
+            const head = row("th", line);
+            const body = [];
+            for (i += 2; i < lines.length && lines[i].includes("|") && !startsBlock(lines[i]); i++) body.push(row("td", lines[i]));
+            out.push(`<div class="md-table"><table><thead>${head}</thead><tbody>${body.join("")}</tbody></table></div>`);
+            continue;
+        }
+
         // Unordered list
         if (/^\s*[-*+]\s+/.test(line)) {
             const items = [];
@@ -124,7 +177,8 @@ export const renderMarkdown = view("markdown", "Markdown renderer", (src) => {
             !/^#{1,4}\s+/.test(lines[i]) &&
             !/^>\s?/.test(lines[i]) &&
             !/^\s*[-*+]\s+/.test(lines[i]) &&
-            !/^\s*\d+\.\s+/.test(lines[i])
+            !/^\s*\d+\.\s+/.test(lines[i]) &&
+            !(para.length && tableAt(lines, i))
         ) {
             para.push(renderInline(lines[i]));
             i++;

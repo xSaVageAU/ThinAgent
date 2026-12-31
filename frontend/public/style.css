@@ -1229,6 +1229,14 @@ dialog.about { width: min(340px, calc(100vw - 32px)); }
     background: var(--surface); border: 1px solid var(--border);
     font: 0.9em ui-monospace, Consolas, monospace;
 }
+.md-table { margin: 0.7em 0; overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+.md-table table { width: 100%; border-collapse: collapse; font-size: 0.95em; line-height: 1.45; }
+.md-table th, .md-table td { padding: 6px 11px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+/* Messages may break anywhere; in a narrow column that would cut every word. */
+.md-table :is(th, td, code) { overflow-wrap: normal; word-break: normal; }
+.md-table th { font-weight: 600; background: var(--surface); }
+.md-table th + th, .md-table td + td { border-left: 1px solid var(--border); }
+.md-table tbody tr:last-child td { border-bottom: 0; }
 .md-code {
     margin: 0.7em 0; border: 1px solid var(--border); border-radius: 10px;
     background: var(--sidebar-bg); overflow: hidden;
