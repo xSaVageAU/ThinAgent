@@ -65,7 +65,20 @@ type CompleteResult struct {
 	// Upstream is the server that answered, for providers that route between
 	// several (OpenRouter: "Wafer", "Alibaba", ...). Optional.
 	Upstream string `json:"upstream,omitempty"`
+	// CutOff says why the answer ended before the model was done; empty when it is
+	// complete. What arrived is in the result, but a tool call may be half-written,
+	// so none of a cut-off answer's may be run.
+	CutOff string `json:"cutOff,omitempty"`
+	// CutOffDetail describes it, e.g. the provider's error message. Optional.
+	CutOffDetail string `json:"cutOffDetail,omitempty"`
 }
+
+// CompleteResult.CutOff values.
+const (
+	CutOffLength = "length" // the model's output limit was reached
+	CutOffFilter = "filter" // a content filter ended the answer
+	CutOffError  = "error"  // the provider failed, or the connection was lost
+)
 
 // LLMChunk types.
 const (

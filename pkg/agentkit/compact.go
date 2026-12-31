@@ -1,6 +1,7 @@
 package agentkit
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -445,6 +446,9 @@ func (l *Loop) Compact(ctx context.Context, sess contracts.Session, opts Compact
 		l.usage.Add(resp.Usage)
 	}
 	l.steps++
+	if resp.CutOff != "" { // what is missing from it would be forgotten without a trace
+		return fail(fmt.Errorf("the summary is incomplete (%s)", cmp.Or(resp.CutOffDetail, resp.CutOff)))
+	}
 	summary := strings.TrimSpace(resp.Content)
 	if summary == "" {
 		return fail(fmt.Errorf("the model returned an empty summary"))

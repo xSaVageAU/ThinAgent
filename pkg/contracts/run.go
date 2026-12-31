@@ -46,6 +46,9 @@ type Part struct {
 // crashed. What it had done until then is kept.
 const StatusInterrupted = "interrupted"
 
+// StatusError is the Status of a reply that ended with an error; see Message.Error.
+const StatusError = "error"
+
 // Message is a stored chat message, as core sends it to a runner.
 type Message struct {
 	ID     string         `json:"id"`

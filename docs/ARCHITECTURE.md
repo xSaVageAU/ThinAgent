@@ -519,6 +519,18 @@ first provider wins (defaults first, then by id).
 **Run events** (`pkg/contracts/events.go`). The payload is `RunEvent {type, runId, sessionId,
 messageId, partId?, part?, delta?, status?, error?, source?, meta?}`.
 
+### Answers that are cut off
+
+An `llm.provider` sets `cutOff` in the result of `llm.complete` when an answer ended before the model was
+done: `length` (the model's output limit), `filter` (a content filter), or `error` (the provider failed or
+the connection was lost; `cutOffDetail` says how). What arrived is still returned. OpenRouter's counts as
+complete only with a finish reason or `[DONE]`.
+
+`agentkit.Loop` never runs the tool calls of such an answer, since they may be half-written. After `length`
+and `error` it tells the agent to go on where it stopped, up to five times in a row; the user sees a notice.
+After that, and after `filter`, the reply ends as an error that says it is incomplete, and
+`agentkit.History` tells the agent so on the next turn. A summary for compaction that is cut off is not used.
+
 ### Saving a running reply
 
 A reply is written to its session every three seconds while it changes (less often when a chat is so large

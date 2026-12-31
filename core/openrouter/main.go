@@ -573,16 +573,35 @@ func complete(ctx context.Context, host *sdk.Host, req contracts.CompleteRequest
 		return contracts.CompleteResult{}, fmt.Errorf("OpenRouter HTTP %d: %s", resp.StatusCode, msg)
 	}
 
+	out, err := readStream(resp.Body, func(kind, delta string) {
+		if req.StreamID != "" {
+			_ = host.EmitStream(req.StreamID, contracts.LLMChunk{Type: kind, Delta: delta})
+		}
+	})
+	if ctx.Err() != nil {
+		return contracts.CompleteResult{}, ctx.Err()
+	}
+	if out.Model == "" {
+		out.Model = model
+	}
+	return out, err
+}
+
+// readStream reads a streamed answer, passing on its text and reasoning as they
+// arrive. An answer that breaks off is returned as far as it came, with CutOff
+// set; it is an error only when the provider reports one before sending anything.
+func readStream(body io.Reader, emit func(kind, delta string)) (contracts.CompleteResult, error) {
 	var (
 		out        contracts.CompleteResult
 		contentBuf strings.Builder
 		reasonBuf  strings.Builder
 		toolMap    = map[int]*contracts.ToolCall{}
 		maxToolIdx = -1
+		ended      bool // the provider said that the answer is over
+		failure    string
 	)
-	out.Model = model
 
-	scanner := bufio.NewScanner(resp.Body)
+	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 
 	for scanner.Scan() {
@@ -596,6 +615,7 @@ func complete(ctx context.Context, host *sdk.Host, req contracts.CompleteRequest
 		}
 		data = strings.TrimSpace(data)
 		if data == "[DONE]" {
+			ended = true
 			break
 		}
 
@@ -622,13 +642,15 @@ func complete(ctx context.Context, host *sdk.Host, req contracts.CompleteRequest
 						} `json:"function"`
 					} `json:"tool_calls"`
 				} `json:"delta"`
+				FinishReason string `json:"finish_reason"`
 			} `json:"choices"`
 		}
 		if json.Unmarshal([]byte(data), &chunk) != nil {
 			continue
 		}
 		if chunk.Error != nil && chunk.Error.Message != "" {
-			return contracts.CompleteResult{}, errors.New("OpenRouter: " + chunk.Error.Message)
+			failure = "OpenRouter: " + chunk.Error.Message
+			break
 		}
 		if chunk.Model != "" {
 			out.Model = chunk.Model
@@ -642,6 +664,17 @@ func complete(ctx context.Context, host *sdk.Host, req contracts.CompleteRequest
 		if len(chunk.Choices) == 0 {
 			continue
 		}
+		switch chunk.Choices[0].FinishReason {
+		case "":
+		case "length":
+			ended, out.CutOff = true, contracts.CutOffLength
+		case "content_filter":
+			ended, out.CutOff = true, contracts.CutOffFilter
+		case "error":
+			failure = "OpenRouter: the provider reported an error"
+		default:
+			ended = true
+		}
 		d := chunk.Choices[0].Delta
 		reason := d.Reasoning
 		if reason == "" {
@@ -649,15 +682,11 @@ func complete(ctx context.Context, host *sdk.Host, req contracts.CompleteRequest
 		}
 		if reason != "" {
 			reasonBuf.WriteString(reason)
-			if req.StreamID != "" {
-				_ = host.EmitStream(req.StreamID, contracts.LLMChunk{Type: contracts.ChunkReasoningDelta, Delta: reason})
-			}
+			emit(contracts.ChunkReasoningDelta, reason)
 		}
 		if d.Content != "" {
 			contentBuf.WriteString(d.Content)
-			if req.StreamID != "" {
-				_ = host.EmitStream(req.StreamID, contracts.LLMChunk{Type: contracts.ChunkTextDelta, Delta: d.Content})
-			}
+			emit(contracts.ChunkTextDelta, d.Content)
 		}
 		for _, tc := range d.ToolCalls {
 			acc := toolMap[tc.Index]
@@ -682,8 +711,16 @@ func complete(ctx context.Context, host *sdk.Host, req contracts.CompleteRequest
 			}
 		}
 	}
-	if err := scanner.Err(); err != nil {
-		return contracts.CompleteResult{}, err
+	if failure == "" && !ended {
+		failure = "the connection to OpenRouter was lost"
+		if err := scanner.Err(); err != nil {
+			failure += ": " + err.Error()
+		}
+	} else if failure != "" && contentBuf.Len() == 0 && reasonBuf.Len() == 0 && maxToolIdx < 0 {
+		return contracts.CompleteResult{}, errors.New(failure)
+	}
+	if failure != "" {
+		out.CutOff, out.CutOffDetail = contracts.CutOffError, failure
 	}
 
 	out.Content = contentBuf.String()

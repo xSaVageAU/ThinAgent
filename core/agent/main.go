@@ -161,6 +161,9 @@ func run(ctx context.Context, host *sdk.Host, req contracts.RunRequest) (any, er
 		}
 	}
 	if err := loop.Run(ctx, msgs); err != nil {
+		if ctx.Err() == nil {
+			loop.Finish() // what was used so far still counts
+		}
 		return nil, err
 	}
 	return loop.Finish(), nil

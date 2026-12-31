@@ -27,6 +27,8 @@ type longRun struct {
 	summary  int                         // compaction calls
 	sink     *recSink
 	host     *Host
+	folder   string             // the project folder
+	raw      func(n int) string // when set, the whole body of the n-th main-loop answer
 }
 
 // step answers the n-th main-loop call (from 1): a path to read, or "" and text.
@@ -57,6 +59,10 @@ func startLongRun(t *testing.T, settings memStore, step func(n int) (path, text 
 			} else {
 				lr.requests = append(lr.requests, req)
 				n := len(lr.requests)
+				if lr.raw != nil {
+					fmt.Fprint(w, lr.raw(n))
+					return
+				}
 				if usage != nil {
 					tokens = usage(n)
 				}
@@ -85,6 +91,7 @@ func startLongRun(t *testing.T, settings memStore, step func(n int) (path, text 
 	t.Cleanup(h.Stop)
 	lr.host = h
 	proj := &chat.Project{ID: "p", Name: "P", RootPath: t.TempDir()}
+	lr.folder = proj.RootPath
 	for i := range 200 {
 		if err := os.WriteFile(filepath.Join(proj.RootPath, fmt.Sprintf("f%d.txt", i)), fmt.Appendf(nil, "content %d", i), 0o644); err != nil {
 			t.Fatal(err)

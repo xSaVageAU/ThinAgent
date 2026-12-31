@@ -53,6 +53,19 @@ func TestHistoryTellsAboutAnInterruptedReply(t *testing.T) {
 	}
 }
 
+func TestHistoryTellsAboutAFailedReply(t *testing.T) {
+	sess := contracts.Session{Messages: []contracts.Message{
+		{Role: "user", Text: "go"},
+		{Role: "assistant", Status: contracts.StatusError, Error: "no key"}, // nothing was written
+		{Role: "user", Text: "go"},
+		{Role: "assistant", Parts: []contracts.Part{{Type: "text", Text: "Half"}}, Status: contracts.StatusError, Error: "provider down"},
+	}}
+	msgs := History(sess, "SYS")
+	if len(msgs) != 5 || !strings.Contains(msgs[4].Content.(string), "provider down") {
+		t.Fatalf("%+v", msgs)
+	}
+}
+
 func TestStreamsRouteByID(t *testing.T) {
 	var s Streams
 	var got []string

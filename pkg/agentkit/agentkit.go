@@ -7,6 +7,7 @@ package agentkit
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -55,6 +56,9 @@ const MaxHistoryToolOutput = 12 * 1024
 
 // interruptedNote follows a reply that ended with the app.
 const interruptedNote = "The app closed or crashed while you were working on this reply, so it ends here. Anything not shown above did not reach you; check before relying on it."
+
+// failedNote follows a reply that ended with an error after it had begun.
+const failedNote = "Your reply ended here because of an error, so it may be incomplete: "
 
 // History rebuilds OpenAI-format messages from a session: the system prompt,
 // then each user message and each assistant message with its interleaved text,
@@ -151,6 +155,8 @@ func History(sess contracts.Session, systemPrompt string) []contracts.ChatMessag
 		flush()
 		if m.Status == contracts.StatusInterrupted {
 			out = append(out, appMessage(interruptedNote))
+		} else if m.Status == contracts.StatusError && len(m.Parts) > 0 {
+			out = append(out, appMessage(failedNote+m.Error))
 		}
 	}
 	return out
@@ -270,6 +276,7 @@ type Loop struct {
 
 	calls       []contracts.StepCall // the latest finished tool calls
 	step        int                  // model calls of the main loop so far
+	nextCompact int                  // the first step after which compacting is worth trying
 	parts       int
 	usage       contracts.Usage
 	model       string
@@ -338,9 +345,12 @@ func (l *Loop) nextPartID() string {
 // on the number of steps: AfterStep decides when a run should not go on. Text and
 // reasoning stream into parts as they arrive.
 func (l *Loop) Run(ctx context.Context, msgs []contracts.ChatMessage) error {
-	nextCompact := 0 // the first step after which compacting is worth trying
 	for {
-		resp, err := l.modelCall(ctx, msgs)
+		var (
+			resp contracts.CompleteResult
+			err  error
+		)
+		resp, msgs, err = l.answer(ctx, msgs)
 		if err != nil {
 			return err
 		}
@@ -373,16 +383,84 @@ func (l *Loop) Run(ctx context.Context, msgs []contracts.ChatMessage) error {
 			}
 		}
 
-		if l.Recompact != nil && l.ContextLimit > 0 && l.step >= nextCompact && l.contextAfter(msgs, answered) >= l.ContextLimit {
-			// Not again right away: a failure, or a prompt that is large by itself,
-			// would otherwise compact after every step.
-			nextCompact = l.step + 5
-			fresh, err := l.Recompact(ctx)
-			if ctx.Err() != nil {
-				return ctx.Err()
+		if msgs, err = l.fit(ctx, msgs, answered); err != nil {
+			return err
+		}
+	}
+}
+
+// fit compacts the run when its next request would pass ContextLimit. from is the
+// index of the first message added since the last model call.
+func (l *Loop) fit(ctx context.Context, msgs []contracts.ChatMessage, from int) ([]contracts.ChatMessage, error) {
+	if l.Recompact == nil || l.ContextLimit <= 0 || l.step < l.nextCompact || l.contextAfter(msgs, from) < l.ContextLimit {
+		return msgs, nil
+	}
+	// Not again right away: a failure, or a prompt that is large by itself, would
+	// otherwise compact after every step.
+	l.nextCompact = l.step + 5
+	fresh, err := l.Recompact(ctx)
+	if ctx.Err() != nil {
+		return msgs, ctx.Err()
+	}
+	if err == nil && len(fresh) > 0 {
+		msgs = fresh
+	}
+	return msgs, nil
+}
+
+// maxCutOffs is how many cut-off answers in a row are continued. A model that is
+// still not done by then is most likely repeating itself.
+const maxCutOffs = 5
+
+// answer calls the model until it completes an answer: one that is cut off is
+// continued from where it stopped. It returns msgs with what was added for that.
+func (l *Loop) answer(ctx context.Context, msgs []contracts.ChatMessage) (contracts.CompleteResult, []contracts.ChatMessage, error) {
+	for n := 1; ; n++ {
+		resp, err := l.modelCall(ctx, msgs)
+		if err != nil || resp.CutOff == "" {
+			return resp, msgs, err
+		}
+		why, title := resp.CutOffDetail, "Connection problem"
+		switch resp.CutOff {
+		case contracts.CutOffFilter:
+			return resp, msgs, errors.New("response incomplete: stopped by the provider's content filter")
+		case contracts.CutOffLength:
+			why, title = "the model's output limit was reached", "Output limit reached"
+		default:
+			if why == "" {
+				why = "the model provider failed"
 			}
-			if err == nil && len(fresh) > 0 {
-				msgs = fresh
+		}
+		if n > maxCutOffs {
+			return resp, msgs, fmt.Errorf("response incomplete: cut off %d times in a row, last because %s", n, why)
+		}
+
+		note := "Your last answer was cut off: " + why + "."
+		if resp.Content != "" {
+			note += " The user has what you wrote so far. Continue exactly where it stops, without repeating it or commenting on the cut."
+		} else {
+			note += " None of it reached the user. Answer again."
+		}
+		if len(resp.ToolCalls) > 0 {
+			note += " The tool calls in it were not run. Make them again."
+		}
+		if resp.CutOff == contracts.CutOffLength {
+			note += " Keep to the limit: think briefly, and split large tool calls, such as writing a long file, into several smaller ones."
+		}
+		l.tell(title+", response continued", contracts.NoticeDone, why, note)
+		from := len(msgs)
+		if resp.Content != "" {
+			msgs = append(msgs, contracts.ChatMessage{Role: "assistant", Content: resp.Content})
+		}
+		msgs = append(msgs, appMessage(note))
+		if msgs, err = l.fit(ctx, msgs, from); err != nil {
+			return resp, msgs, err
+		}
+		if resp.CutOff == contracts.CutOffError { // it may need a moment
+			select {
+			case <-ctx.Done():
+				return resp, msgs, ctx.Err()
+			case <-time.After(time.Duration(n) * time.Second):
 			}
 		}
 	}
@@ -420,7 +498,7 @@ func (l *Loop) modelCall(ctx context.Context, msgs []contracts.ChatMessage) (con
 func (l *Loop) wrapUp(ctx context.Context, msgs []contracts.ChatMessage, reason string) error {
 	note := "The app has ended this run: " + reason + " Do not call any more tools. Tell the user what you finished, what is unfinished, what got in the way, and what you suggest next."
 	l.tell("Run stopped", contracts.NoticeError, reason, note)
-	_, err := l.modelCall(ctx, append(msgs, appMessage(note)))
+	_, _, err := l.answer(ctx, append(msgs, appMessage(note)))
 	return err
 }
 
